@@ -90,7 +90,11 @@ async function connect(): Promise<void> {
         .then((result) => sendMsg({ type: "response", id: msg.id, ok: true, result }))
         .catch((err: unknown) => {
           log.warn({ err, method: msg.method }, "Auftrag fehlgeschlagen");
-          sendMsg({ type: "error", id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+          const code = (err as { code?: string }).code;
+          const p = (msg.params as { path?: string } | null)?.path ?? "";
+          const text =
+            code === "ENOENT" ? `Datei oder Ordner nicht gefunden: ${p}` : code === "EISDIR" ? `Das ist ein Ordner: ${p}` : code === "EACCES" ? `Keine Berechtigung: ${p}` : err instanceof Error ? err.message : String(err);
+          sendMsg({ type: "error", id: msg.id, ok: false, error: text });
         });
     }
   });

@@ -3,8 +3,14 @@ import { terminalLog } from "@bibu/db";
 import { db } from "../../db";
 import { defineTool, truncate, type ToolContext } from "../types";
 
+let lastTs = 0;
+function nextTs(): Date {
+  lastTs = Math.max(Date.now(), lastTs + 1);
+  return new Date(lastTs);
+}
+
 export function terminalWriter(ctx: ToolContext) {
-  const buffer: Array<{ stream: "stdout" | "stderr" | "cmd"; data: string }> = [];
+  const buffer: Array<{ stream: "stdout" | "stderr" | "cmd"; data: string; at: Date }> = [];
   let flushing: Promise<void> = Promise.resolve();
   const flush = () => {
     if (!buffer.length) return flushing;
@@ -12,7 +18,7 @@ export function terminalWriter(ctx: ToolContext) {
     flushing = flushing.then(() =>
       db
         .insert(terminalLog)
-        .values(rows.map((r) => ({ userId: ctx.userId, threadId: ctx.threadId, toolCallId: ctx.toolCallId, stream: r.stream, data: r.data })))
+        .values(rows.map((r) => ({ userId: ctx.userId, threadId: ctx.threadId, toolCallId: ctx.toolCallId, stream: r.stream, data: r.data, createdAt: r.at })))
         .then(() => undefined, () => undefined),
     );
     return flushing;
@@ -20,8 +26,9 @@ export function terminalWriter(ctx: ToolContext) {
   const timer = setInterval(() => void flush(), 500);
   return {
     write(stream: "stdout" | "stderr" | "cmd", data: string) {
-      buffer.push({ stream, data });
-      ctx.emit({ type: "terminal", toolCallId: ctx.toolCallId, stream, data, at: new Date().toISOString() });
+      const at = nextTs();
+      buffer.push({ stream, data, at });
+      ctx.emit({ type: "terminal", toolCallId: ctx.toolCallId, stream, data, at: at.toISOString() });
     },
     async close() {
       clearInterval(timer);
