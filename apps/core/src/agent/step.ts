@@ -1,4 +1,4 @@
-import type { LanguageModelV4, LanguageModelV4FunctionTool, LanguageModelV4Prompt } from "@ai-sdk/provider";
+import type { LanguageModelV4, LanguageModelV4FunctionTool, LanguageModelV4Prompt, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import type { MessagePart, ProviderMeta, ReasoningPart, TextPart, ToolCallPart } from "@bibu/shared";
 import type { ToolDef } from "../tools/types";
 import { toolJsonSchema } from "../tools/types";
@@ -45,13 +45,27 @@ export async function runModelStep(opts: {
   let error: string | null = null;
   const fnTools = opts.tools && opts.tools.size ? functionTools(opts.tools) : undefined;
 
-  const { stream } = await opts.model.doStream({
-    prompt: opts.prompt,
-    tools: fnTools,
-    toolChoice: fnTools ? { type: "auto" } : undefined,
-    abortSignal: opts.signal,
-    maxOutputTokens: opts.maxOutputTokens ?? 32_000,
-  });
+  let stream: ReadableStream<LanguageModelV4StreamPart> | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      stream = (
+        await opts.model.doStream({
+          prompt: opts.prompt,
+          tools: fnTools,
+          toolChoice: fnTools ? { type: "auto" } : undefined,
+          abortSignal: opts.signal,
+          maxOutputTokens: opts.maxOutputTokens ?? 32_000,
+        })
+      ).stream;
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.message} ${String((err as { cause?: { code?: string } }).cause?.code ?? "")}` : String(err);
+      const statusCode = (err as { statusCode?: number }).statusCode;
+      const transient = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|overloaded/i.test(msg) || statusCode === 429 || (statusCode !== undefined && statusCode >= 500);
+      if (!transient || attempt >= 3 || opts.signal.aborted) throw err;
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
+    }
+  }
   const reader = stream.getReader();
   try {
     while (true) {

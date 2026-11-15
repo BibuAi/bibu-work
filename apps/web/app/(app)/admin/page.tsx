@@ -1,0 +1,330 @@
+"use client";
+
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { del, get, patch, post, put } from "@/lib/api";
+import { dateTime, initials, money, relTime, tokens } from "@/lib/format";
+import type { ProviderId } from "@/lib/types";
+import { PageShell } from "@/components/PageShell";
+import { Icon } from "@/components/Icon";
+import { Empty, Menu, PageHead, Row, Seg, Switch, Tabs, useConfirm } from "@/components/ui";
+import { FormDialog, type FormField } from "@/components/FormDialog";
+import { useApp } from "@/components/AppContext";
+
+type AdminUser = { id: string; name: string; email: string; role: string; disabled: boolean; createdAt: string; monthCostUsd: number; monthTokens: number; limitCostUsd: number | null; limitTokens: number | null };
+type Invite = { id: string; email: string | null; role: string; url: string; usedAt: string | null; expiresAt: string; createdAt: string };
+type Models = {
+  hasAnthropicKey: boolean;
+  anthropicFromEnv: boolean;
+  openaiBaseUrl: string | null;
+  hasOpenaiKey: boolean;
+  openaiFromEnv: boolean;
+  defaultProvider: ProviderId | null;
+  defaultModels: { anthropic: string; openai: string; chatgpt: string | null };
+  allowUserKeys: boolean;
+  prices: Record<string, { input: number; output: number }>;
+  monitor: { maxSteps: number; maxStepCostUsd: number; maxJobCostUsd: number; maxConsecutiveErrors: number; maxRepeatedCalls: number };
+};
+type Audit = { id: string; userName: string | null; tool: string; category: string; permissionMode: string; decision: string; status: string; durationMs: number | null; input: unknown; output: string | null; createdAt: string; threadId: string | null };
+type Runner = { id: string; name: string; labels: string[]; capabilities: string[]; version: string; connected: boolean; lastSeenAt: string; boxes: Array<{ threadId: string; running: boolean; lastUsedAt: string }> };
+
+type Tab = "users" | "invites" | "models" | "audit" | "runners";
+
+function UsersTab() {
+  const { me, toast } = useApp();
+  const [list, setList] = useState<AdminUser[] | null>(null);
+  const [budget, setBudget] = useState<AdminUser | null>(null);
+  const { confirm, node } = useConfirm();
+  const load = () => get<AdminUser[]>("/admin/users").then(setList);
+  useEffect(() => {
+    void load();
+  }, []);
+  const fields = useMemo<FormField[]>(
+    () => [
+      { key: "cost", label: "Monatliches Kostenlimit in $ (leer für kein Limit)", type: "number", value: budget?.limitCostUsd?.toString() ?? "" },
+      { key: "tokens", label: "Monatliches Tokenlimit (leer für kein Limit)", type: "number", value: budget?.limitTokens?.toString() ?? "" },
+    ],
+    [budget],
+  );
+  return (
+    <>
+      {list && (
+        <div className="pg-list">
+          {list.map((u) => (
+            <Row
+              key={u.id}
+              main={<><span className="avatar sm">{initials(u.name)}</span>{u.name}<span className="tag soft">{u.role === "admin" ? "Admin" : "Nutzer"}</span>{u.disabled && <span className="tag warn">Gesperrt</span>}</>}
+              sub={`${u.email}. Diesen Monat ${money(u.monthCostUsd)} und ${tokens(u.monthTokens)} Tokens. Limit ${u.limitCostUsd !== null ? money(u.limitCostUsd) : "keins"}${u.limitTokens !== null ? `, ${tokens(u.limitTokens)} Tokens` : ""}.`}
+              right={
+                <>
+                  <button className="btn ghost sm" onClick={() => setBudget(u)}>Budget</button>
+                  {u.id !== me?.user.id && (
+                    <Menu
+                      align="right"
+                      items={[
+                        { label: u.role === "admin" ? "Zum Nutzer machen" : "Zum Admin machen", icon: "shield", onClick: () => void patch(`/admin/users/${u.id}`, { role: u.role === "admin" ? "user" : "admin" }).then(load) },
+                        { label: u.disabled ? "Entsperren" : "Sperren", icon: "x", onClick: () => void patch(`/admin/users/${u.id}`, { disabled: !u.disabled }).then(load) },
+                        { sep: true },
+                        { label: "Entfernen", icon: "trash", danger: true, onClick: () => confirm("Nutzer entfernen", `${u.name} und alle Daten dieses Kontos werden gelöscht.`, "Entfernen", () => void del(`/admin/users/${u.id}`).then(load).then(() => toast("Entfernt"))) },
+                      ]}
+                      trigger={({ onClick }) => <button className="icon-btn sm" onClick={onClick} aria-label="Mehr"><Icon name="more" /></button>}
+                    />
+                  )}
+                </>
+              }
+            />
+          ))}
+        </div>
+      )}
+      <p className="pg-foot">Bei Erreichen des Limits werden neue Aufgaben gesperrt und laufende Jobs am nächsten Prüfpunkt pausiert. Der Nutzer sieht den Grund.</p>
+      <FormDialog
+        open={Boolean(budget)}
+        title={`Budget für ${budget?.name ?? ""}`}
+        fields={fields}
+        okLabel="Speichern"
+        onClose={() => setBudget(null)}
+        onSubmit={async (v) => {
+          if (!budget) return;
+          await put(`/admin/users/${budget.id}/budget`, { monthlyCostUsd: v.cost ? Number(v.cost) : null, monthlyTokens: v.tokens ? Math.round(Number(v.tokens)) : null });
+          await load();
+        }}
+      />
+      {node}
+    </>
+  );
+}
+
+const INVITE_FIELDS: FormField[] = [
+  { key: "email", label: "E-Mail (optional, bindet die Einladung an diese Adresse)", placeholder: "name@beispiel.de" },
+  { key: "role", label: "Rolle", type: "select", options: [["user", "Nutzer"], ["admin", "Admin"]] },
+  { key: "days", label: "Gültig für Tage", type: "number", value: "7" },
+];
+
+function InvitesTab() {
+  const { toast } = useApp();
+  const [list, setList] = useState<Invite[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const load = () => get<Invite[]>("/admin/invites").then(setList);
+  useEffect(() => {
+    void load();
+  }, []);
+  const copy = (url: string) => {
+    void navigator.clipboard?.writeText(url);
+    toast("Einladungslink kopiert");
+  };
+  return (
+    <>
+      <div><button className="btn solid" onClick={() => setOpen(true)}>Einladung erstellen</button></div>
+      {list === null ? null : list.length === 0 ? <Empty>Noch keine Einladungen.</Empty> : (
+        <div className="pg-list">
+          {list.map((i) => {
+            const expired = new Date(i.expiresAt).getTime() < Date.now();
+            return (
+              <Row
+                key={i.id}
+                main={<>{i.email ?? "Offene Einladung"}<span className="tag soft">{i.role === "admin" ? "Admin" : "Nutzer"}</span>{i.usedAt ? <span className="tag">Genutzt</span> : expired ? <span className="tag warn">Abgelaufen</span> : null}</>}
+                sub={<><span className="mono">{i.url}</span><br />{i.usedAt ? `Genutzt ${relTime(i.usedAt)}` : `Gültig bis ${dateTime(i.expiresAt)}`}</>}
+                right={
+                  <>
+                    {!i.usedAt && !expired && <button className="icon-btn sm" title="Kopieren" aria-label="Kopieren" onClick={() => copy(i.url)}><Icon name="copy" /></button>}
+                    <button className="icon-btn sm" title="Löschen" aria-label="Löschen" onClick={() => void del(`/admin/invites/${i.id}`).then(load)}><Icon name="trash" /></button>
+                  </>
+                }
+              />
+            );
+          })}
+        </div>
+      )}
+      <FormDialog
+        open={open}
+        title="Einladung erstellen"
+        fields={INVITE_FIELDS}
+        okLabel="Erstellen"
+        onClose={() => setOpen(false)}
+        onSubmit={async (v) => {
+          const r = await post<{ url: string }>("/admin/invites", { email: v.email || undefined, role: v.role || "user", expiresInDays: Number(v.days) || 7 });
+          copy(r.url);
+          await load();
+        }}
+      />
+    </>
+  );
+}
+
+function ModelsTab() {
+  const { toast, reloadMe } = useApp();
+  const [m, setM] = useState<Models | null>(null);
+  const [anthropicKey, setAnthropicKey] = useState("");
+  const [openaiKey, setOpenaiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [prices, setPrices] = useState("");
+  const load = () =>
+    get<Models>("/admin/models").then((r) => {
+      setM(r);
+      setBaseUrl(r.openaiBaseUrl ?? "");
+      setPrices(Object.entries(r.prices).map(([k, v]) => `${k}: ${v.input} / ${v.output}`).join("\n"));
+    });
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!m) return null;
+  const save = async (body: Record<string, unknown>) => {
+    try {
+      await patch("/admin/models", body);
+      toast("Gespeichert");
+      await load();
+      await reloadMe();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+  const mon = m.monitor;
+  const num = (k: keyof Models["monitor"], label: string, sub: string, step = 1) => (
+    <Row key={k} main={label} sub={sub} right={<input className="fld sm" style={{ width: 100 }} type="number" step={step} defaultValue={mon[k]} onBlur={(e) => void save({ monitor: { [k]: Number(e.target.value) } })} />} />
+  );
+  return (
+    <>
+      <h3 className="pg-h3">Anbieter</h3>
+      <div className="pg-list">
+        <div className="pg-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+          <div className="pg-main">Anthropic API</div>
+          <div className="row-gap">
+            <input className="fld sm grow mono" type="password" placeholder={m.hasAnthropicKey ? (m.anthropicFromEnv ? "Aus ANTHROPIC_API_KEY, neu eintragen zum Überschreiben" : "•••••••• gespeichert") : "sk-ant-…"} value={anthropicKey} onChange={(e) => setAnthropicKey(e.target.value)} style={{ flex: 1 }} />
+            <button className="btn ghost sm" disabled={!anthropicKey} onClick={() => void save({ anthropicApiKey: anthropicKey }).then(() => setAnthropicKey(""))}>Speichern</button>
+            {m.hasAnthropicKey && !m.anthropicFromEnv && <button className="btn danger sm" onClick={() => void save({ anthropicApiKey: null })}>Entfernen</button>}
+          </div>
+          <div className="row-gap"><span className="muted small">Standardmodell</span><input className="fld sm mono" defaultValue={m.defaultModels.anthropic} onBlur={(e) => void save({ defaultModels: { anthropic: e.target.value } })} /></div>
+        </div>
+        <div className="pg-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+          <div className="pg-main">OpenAI kompatibel</div>
+          <div className="row-gap">
+            <input className="fld sm mono" placeholder="https://api.beispiel.de/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} style={{ flex: 1 }} />
+            <input className="fld sm mono" type="password" placeholder={m.hasOpenaiKey ? "•••••••• gespeichert" : "API Schlüssel"} value={openaiKey} onChange={(e) => setOpenaiKey(e.target.value)} style={{ flex: 1 }} />
+            <button className="btn ghost sm" onClick={() => void save({ openaiBaseUrl: baseUrl || null, ...(openaiKey ? { openaiApiKey: openaiKey } : {}) }).then(() => setOpenaiKey(""))}>Speichern</button>
+          </div>
+          <div className="row-gap"><span className="muted small">Standardmodell</span><input className="fld sm mono" defaultValue={m.defaultModels.openai} onBlur={(e) => void save({ defaultModels: { openai: e.target.value } })} /></div>
+        </div>
+        <div className="pg-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+          <div className="pg-main">ChatGPT Konto</div>
+          <div className="pg-sub">Jede Person verbindet ihr eigenes Konto in den Einstellungen. Ohne Eintrag nimmt BibuWork das erste Modell aus der Liste des Kontos.</div>
+          <div className="row-gap"><span className="muted small">Standardmodell</span><input className="fld sm mono" placeholder="automatisch" defaultValue={m.defaultModels.chatgpt ?? ""} onBlur={(e) => void save({ defaultModels: { chatgpt: e.target.value } })} /></div>
+        </div>
+        <Row main="Standard Anbieter" sub="Für Nutzer, die selbst keinen gewählt haben" right={<Seg<string> value={m.defaultProvider ?? "auto"} options={[["auto", "Automatisch"], ["chatgpt", "ChatGPT"], ["anthropic", "Anthropic"], ["openai", "OpenAI"]]} onChange={(v) => void save({ defaultProvider: v === "auto" ? null : v })} />} />
+        <Row main="Eigene Schlüssel erlauben" sub="Nutzer dürfen eigene API Schlüssel und Adressen eintragen" right={<Switch on={m.allowUserKeys} label="Eigene Schlüssel" onChange={(v) => void save({ allowUserKeys: v })} />} />
+      </div>
+      <h3 className="pg-h3">Monitor</h3>
+      <div className="pg-list">
+        {num("maxSteps", "Schritte pro Job", "Danach pausiert der Job und kann fortgesetzt werden")}
+        {num("maxStepCostUsd", "Kostenspitze pro Schritt in $", "Ein teurerer Schritt pausiert den Job", 0.1)}
+        {num("maxJobCostUsd", "Kostengrenze pro Job in $", "Ab diesem Betrag pausiert der Job", 0.5)}
+        {num("maxConsecutiveErrors", "Fehlerschleife", "Schritte hintereinander, in denen alle Werkzeuge scheitern")}
+        {num("maxRepeatedCalls", "Wiederholungen", "Gleicher Werkzeugaufruf so oft hintereinander")}
+      </div>
+      <h3 className="pg-h3">Preise pro Million Tokens</h3>
+      <div className="pg-card">
+        <textarea className="fld area mono" value={prices} onChange={(e) => setPrices(e.target.value)} placeholder={"modell: eingabe / ausgabe\nmein-modell: 0.5 / 1.5"} />
+        <div className="row-gap">
+          <button
+            className="btn ghost sm"
+            onClick={() => {
+              const out: Record<string, { input: number; output: number }> = {};
+              for (const line of prices.split("\n")) {
+                const mm = /^\s*([^:]+):\s*([\d.]+)\s*\/\s*([\d.]+)/.exec(line);
+                if (mm?.[1] && mm[2] && mm[3]) out[mm[1].trim()] = { input: Number(mm[2]), output: Number(mm[3]) };
+              }
+              void save({ prices: out });
+            }}
+          >
+            Preise speichern
+          </button>
+          <span className="muted small">Eigene Preise überschreiben die eingebauten Listenpreise.</span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function AuditTab() {
+  const [list, setList] = useState<Audit[] | null>(null);
+  const [tool, setTool] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const load = (before?: string) => get<Audit[]>(`/admin/audit?limit=100${tool ? `&tool=${encodeURIComponent(tool)}` : ""}${before ? `&before=${encodeURIComponent(before)}` : ""}`).then((r) => setList((l) => (before && l ? [...l, ...r] : r)));
+  useEffect(() => {
+    void load();
+  }, [tool]);
+  return (
+    <>
+      <div className="row-gap">
+        <input className="fld sm" placeholder="Nach Werkzeug filtern, zum Beispiel shell" value={tool} onChange={(e) => setTool(e.target.value)} style={{ width: 280 }} />
+        <button className="btn ghost sm" onClick={() => void load()}>Neu laden</button>
+      </div>
+      {list === null ? null : list.length === 0 ? <Empty>Noch keine Einträge.</Empty> : (
+        <div className="table-wrap">
+          <table className="log-table">
+            <thead><tr><th>Zeit</th><th>Nutzer</th><th>Werkzeug</th><th>Mode</th><th>Entscheidung</th><th>Status</th><th>Dauer</th></tr></thead>
+            <tbody>
+              {list.map((a) => (
+                <Fragment key={a.id}>
+                  <tr onClick={() => setOpen(open === a.id ? null : a.id)} style={{ cursor: "pointer" }}>
+                    <td>{dateTime(a.createdAt)}</td>
+                    <td>{a.userName}</td>
+                    <td className="mono">{a.tool}</td>
+                    <td>{a.permissionMode}</td>
+                    <td>{a.decision}</td>
+                    <td>{a.status === "ok" ? "ok" : <span style={{ color: "#B3261E" }}>Fehler</span>}</td>
+                    <td>{a.durationMs !== null ? `${(a.durationMs / 1000).toFixed(1)} s` : ""}</td>
+                  </tr>
+                  {open === a.id && (
+                    <tr>
+                      <td colSpan={7}>
+                        <div className="mono-box">{JSON.stringify(a.input, null, 2)}</div>
+                        <div className="mono-box" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{a.output}</div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list && list.length >= 100 && <div><button className="btn ghost sm" onClick={() => void load(list[list.length - 1]?.createdAt)}>Mehr laden</button></div>}
+    </>
+  );
+}
+
+function RunnersTab() {
+  const [list, setList] = useState<Runner[] | null>(null);
+  useEffect(() => {
+    void get<Runner[]>("/admin/runners").then(setList);
+  }, []);
+  return list === null ? null : list.length === 0 ? (
+    <Empty>Kein Runner hat sich bisher verbunden.</Empty>
+  ) : (
+    <div className="pg-list">
+      {list.map((r) => (
+        <Row
+          key={r.id}
+          main={<><span className={`status-dot ${r.connected ? "running" : "failed"}`} />{r.name}{r.labels.map((l) => <span key={l} className="tag soft">{l}</span>)}</>}
+          sub={`${r.id} · Fähigkeiten ${r.capabilities.join(", ")} · Version ${r.version} · ${r.connected ? "verbunden" : `zuletzt ${relTime(r.lastSeenAt)}`} · ${r.boxes.filter((b) => b.running).length} Boxen laufen`}
+        />
+      ))}
+    </div>
+  );
+}
+
+export default function AdminPage() {
+  const { me } = useApp();
+  const [tab, setTab] = useState<Tab>("users");
+  if (me && me.user.role !== "admin") return <PageShell title="Admin"><Empty>Nur für Admins.</Empty></PageShell>;
+  return (
+    <PageShell title="Admin">
+      <PageHead title="Admin" sub="Verwalte Nutzer, Einladungen, Modelle, Limits und sieh das Protokoll." />
+      <Tabs<Tab> value={tab} options={[["users", "Nutzer"], ["invites", "Einladungen"], ["models", "Modelle"], ["audit", "Protokoll"], ["runners", "Runner"]]} onChange={setTab} />
+      {tab === "users" && <UsersTab />}
+      {tab === "invites" && <InvitesTab />}
+      {tab === "models" && <ModelsTab />}
+      {tab === "audit" && <AuditTab />}
+      {tab === "runners" && <RunnersTab />}
+    </PageShell>
+  );
+}

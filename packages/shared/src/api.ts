@@ -174,7 +174,7 @@ export const AdminModelSettingsInput = z.object({
   anthropicApiKey: z.string().max(400).nullable().optional(),
   openaiBaseUrl: z.string().max(400).nullable().optional(),
   openaiApiKey: z.string().max(400).nullable().optional(),
-  defaultProvider: ProviderId.optional(),
+  defaultProvider: ProviderId.nullable().optional(),
   defaultModels: z.object({ anthropic: z.string(), openai: z.string(), chatgpt: z.string() }).partial().optional(),
   allowUserKeys: z.boolean().optional(),
   prices: z.record(z.string(), PriceOverride).optional(),

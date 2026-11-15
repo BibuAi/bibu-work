@@ -1,0 +1,162 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { get, post, put } from "@/lib/api";
+import { dateTime, jobStatusLabel } from "@/lib/format";
+import type { PermissionMode, WorkflowParam, WorkflowStep } from "@/lib/types";
+import type { Workflow, WorkflowRun } from "@/lib/workflows";
+import { PageShell } from "@/components/PageShell";
+import { Icon } from "@/components/Icon";
+import { Seg, Switch } from "@/components/ui";
+import { RunWorkflowDialog } from "@/components/RunWorkflowDialog";
+import { useApp } from "@/components/AppContext";
+
+type Draft = { name: string; description: string; projectId: string | null; permissionMode: PermissionMode; params: WorkflowParam[]; steps: WorkflowStep[] };
+
+const newId = () => Math.random().toString(36).slice(2, 10);
+const blank: Draft = { name: "", description: "", projectId: null, permissionMode: "text", params: [], steps: [{ id: newId(), title: "", instruction: "" }] };
+
+export default function WorkflowEditPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const { projects, toast } = useApp();
+  const isNew = id === "new";
+  const [draft, setDraft] = useState<Draft | null>(isNew ? blank : null);
+  const [saved, setSaved] = useState<Workflow | null>(null);
+  const [runs, setRuns] = useState<WorkflowRun[]>([]);
+  const [run, setRun] = useState<Workflow | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (isNew) return;
+    get<{ workflow: Workflow; runs: WorkflowRun[] }>(`/workflows/${id}`).then((r) => {
+      setSaved(r.workflow);
+      setRuns(r.runs);
+      setDraft({ name: r.workflow.name, description: r.workflow.description, projectId: r.workflow.projectId, permissionMode: r.workflow.permissionMode, params: r.workflow.params, steps: r.workflow.steps });
+    });
+  }, [id, isNew]);
+
+  if (!draft) return <PageShell title="Workflow">{null}</PageShell>;
+  const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const setStep = (i: number, patch: Partial<WorkflowStep>) => set({ steps: draft.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const setParam = (i: number, patch: Partial<WorkflowParam>) => set({ params: draft.params.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const move = (i: number, d: number) => {
+    const next = [...draft.steps];
+    const [s] = next.splice(i, 1);
+    if (s) next.splice(i + d, 0, s);
+    set({ steps: next });
+  };
+
+  async function save(): Promise<Workflow | null> {
+    if (!draft) return null;
+    setBusy(true);
+    setError(null);
+    try {
+      const body = { ...draft, steps: draft.steps.map((s) => ({ ...s, title: s.title.trim() || "Schritt" })) };
+      const w = isNew ? await post<Workflow>("/workflows", body) : await put<Workflow>(`/workflows/${id}`, body);
+      setSaved(w);
+      toast("Gespeichert");
+      if (isNew) router.replace(`/workflows/${w.id}`);
+      return w;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <PageShell title={draft.name || "Neuer Workflow"}>
+      <div className="ed-bar">
+        <Link className="btn ghost sm" href="/workflows"><Icon name="chev" className="back" />Workflows</Link>
+        <span className="ed-sp" />
+        <button className="btn ghost sm" disabled={busy} onClick={() => void save()}>Speichern</button>
+        <button
+          className="btn solid sm"
+          disabled={busy}
+          onClick={async () => {
+            const w = await save();
+            if (w) setRun(w);
+          }}
+        >
+          <Icon name="play" />Speichern und starten
+        </button>
+      </div>
+      <div className="ed-meta">
+        <input className="fld ed-title" placeholder="Name des Workflows" value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+        <textarea className="fld area" style={{ minHeight: 60 }} placeholder="Ziel und Zusammenhang, den der Agent bei jedem Schritt kennen soll" value={draft.description} onChange={(e) => set({ description: e.target.value })} />
+        <div className="ed-row">
+          <span>Projekt</span>
+          <select className="fld sm" value={draft.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null })}>
+            <option value="">Kein Projekt</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <span style={{ marginLeft: 12 }}>Mode</span>
+          <Seg<PermissionMode> value={draft.permissionMode} options={[["text", "Text"], ["browser", "Browser"], ["full", "Voll"]]} onChange={(v) => set({ permissionMode: v })} />
+        </div>
+      </div>
+
+      <h3 className="pg-h3">Parameter</h3>
+      <div className="ed-list">
+        {draft.params.map((p, i) => (
+          <div className="ed-sub" key={i} style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr) auto auto" }}>
+            <input className="fld sm grow" placeholder="Schlüssel, zum Beispiel monat" value={p.key} onChange={(e) => setParam(i, { key: e.target.value.replace(/[^a-zA-Z0-9_]/g, "") })} />
+            <input className="fld sm grow" placeholder="Beschriftung" value={p.label} onChange={(e) => setParam(i, { label: e.target.value })} />
+            <label className="check"><Switch on={p.required} label="Pflicht" onChange={(v) => setParam(i, { required: v })} />Pflicht</label>
+            <button className="icon-btn sm" onClick={() => set({ params: draft.params.filter((_, j) => j !== i) })} aria-label="Entfernen"><Icon name="trash" /></button>
+            <input className="fld sm grow" style={{ gridColumn: "1 / -1" }} placeholder="Standardwert" value={p.defaultValue} onChange={(e) => setParam(i, { defaultValue: e.target.value })} />
+          </div>
+        ))}
+        <div><button className="btn ghost sm" onClick={() => set({ params: [...draft.params, { key: `wert${draft.params.length + 1}`, label: "", defaultValue: "", required: false }] })}><Icon name="plus" />Parameter</button></div>
+        <p className="pg-foot">In den Anweisungen mit {"{{schlüssel}}"} einsetzen. Auslöser liefern ihre Daten zusätzlich als {"{{payload}}"}.</p>
+      </div>
+
+      <h3 className="pg-h3">Schritte</h3>
+      <div className="ed-list">
+        {draft.steps.map((s, i) => {
+          const active = runs.find((r) => r.status === "running")?.currentStep === i;
+          return (
+            <div className={`ed-step${active ? " run" : ""}`} key={s.id}>
+              <div className="ed-top">
+                <span className="ed-n">{i + 1}</span>
+                <input className="fld sm grow" placeholder="Titel des Schritts" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} />
+                <button className="icon-btn sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Nach oben"><Icon name="up" /></button>
+                <button className="icon-btn sm" disabled={i === draft.steps.length - 1} onClick={() => move(i, 1)} aria-label="Nach unten"><Icon name="up" className="flip" /></button>
+                <button className="icon-btn sm" disabled={draft.steps.length === 1} onClick={() => set({ steps: draft.steps.filter((_, j) => j !== i) })} aria-label="Löschen"><Icon name="trash" /></button>
+              </div>
+              <textarea className="fld area sm" placeholder="Anweisung für den Agenten" value={s.instruction} onChange={(e) => setStep(i, { instruction: e.target.value })} />
+            </div>
+          );
+        })}
+        <div><button className="btn ghost sm" onClick={() => set({ steps: [...draft.steps, { id: newId(), title: "", instruction: "" }] })}><Icon name="plus" />Schritt</button></div>
+      </div>
+      {error && <div className="errline">{error}</div>}
+
+      {!isNew && (
+        <>
+          <h3 className="pg-h3">Letzte Läufe</h3>
+          {runs.length === 0 ? (
+            <div className="pg-empty">Noch keine Läufe</div>
+          ) : (
+            <div className="pg-list">
+              {runs.map((r) => (
+                <div className="pg-row" key={r.id}>
+                  <div className="pg-main">
+                    <div className="pg-t"><span className={`status-dot ${r.status}`} />{dateTime(r.createdAt)}<span className="tag soft">{r.trigger}</span></div>
+                    <div className="pg-sub">{jobStatusLabel[r.status] ?? r.status}, Schritt {Math.min(r.currentStep + 1, saved?.steps.length ?? 1)} von {saved?.steps.length ?? 0}</div>
+                  </div>
+                  <div className="pg-right">{r.threadId && <Link className="btn ghost sm" href={`/t/${r.threadId}`} style={{ display: "inline-flex", alignItems: "center" }}>Öffnen</Link>}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <RunWorkflowDialog wf={run} onClose={() => setRun(null)} />
+    </PageShell>
+  );
+}

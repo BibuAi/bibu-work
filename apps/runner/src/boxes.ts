@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PassThrough } from "node:stream";
 import { existsSync } from "node:fs";
 import Docker from "dockerode";
@@ -11,6 +12,11 @@ const docker = new Docker({ socketPath: env.DOCKER_SOCKET });
 const LABEL_THREAD = "bibu.thread";
 const LABEL_USER = "bibu.user";
 const LABEL_RUNNER = "bibu.runner";
+const LABEL_MOUNTS = "bibu.mounts";
+
+function mountSignature(mount: WorkspaceMount): string {
+  return createHash("sha1").update(JSON.stringify([mount.workspace, [...mount.plugins].sort((a, b) => a.name.localeCompare(b.name))])).digest("hex").slice(0, 16);
+}
 const MAX_CAPTURE = 256 * 1024;
 
 const lastUsed = new Map<string, number>();
@@ -85,7 +91,13 @@ function mountFor(sub: string, target: string, readOnly: boolean): Docker.MountS
 
 export async function ensureBox(threadId: string, userId: string, mount: WorkspaceMount): Promise<{ containerId: string; created: boolean }> {
   lastUsed.set(threadId, Date.now());
-  const existing = await findContainer(threadId);
+  const signature = mountSignature(mount);
+  let existing = await findContainer(threadId);
+  if (existing && existing.Labels[LABEL_MOUNTS] !== signature) {
+    log.info({ threadId }, "Mounts geändert, Box wird neu erstellt");
+    await docker.getContainer(existing.Id).remove({ force: true }).catch(() => undefined);
+    existing = null;
+  }
   if (existing) {
     if (existing.State !== "running") {
       events.onStatus(threadId, "starting");
@@ -105,7 +117,7 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
     Cmd: ["sleep", "infinity"],
     WorkingDir: "/workspace",
     Tty: false,
-    Labels: { [LABEL_THREAD]: threadId, [LABEL_USER]: userId, [LABEL_RUNNER]: env.RUNNER_ID },
+    Labels: { [LABEL_THREAD]: threadId, [LABEL_USER]: userId, [LABEL_RUNNER]: env.RUNNER_ID, [LABEL_MOUNTS]: signature },
     Env: ["HOME=/root", "LANG=C.UTF-8", "BIBU_WORKSPACE=/workspace"],
     HostConfig: {
       Mounts: mounts,
