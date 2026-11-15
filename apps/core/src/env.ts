@@ -26,7 +26,7 @@ const Env = z.object({
   CHATGPT_AUTH_ISSUER: z.string().default("https://auth.openai.com"),
   CHATGPT_CLIENT_ID: z.string().default("app_EMoamEEZ73f0CkXaXp7hrann"),
   CHATGPT_BASE_URL: z.string().default("https://chatgpt.com/backend-api/codex"),
-  CHATGPT_CLIENT_VERSION: z.string().default("0.99.0"),
+  CHATGPT_CLIENT_VERSION: z.string().default("0.169.0"),
   FIRECRAWL_API_URL: z.string().default("http://firecrawl-api:3002"),
   FIRECRAWL_API_KEY: optional,
   BROWSERLESS_URL: z.string().default("ws://browserless:3000"),
