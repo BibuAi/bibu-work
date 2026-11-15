@@ -4,7 +4,8 @@ import { CronExpressionParser } from "cron-parser";
 import { and, eq, lte } from "drizzle-orm";
 import { automations } from "@bibu/db";
 import { normalizeRelPath, userRoot, type AutomationTarget, type JobKind } from "@bibu/shared";
-import { db } from "../db";
+import { db, sysDb } from "../db";
+import { withUser } from "@bibu/db";
 import { env } from "../env";
 import { log } from "../log";
 import { boss, QUEUES } from "../queue";
@@ -132,6 +133,12 @@ async function scanFolder(a: Row): Promise<Array<{ path: string; size: number; m
 }
 
 export async function runAutomation(automationId: string, payload: Record<string, unknown> | null): Promise<void> {
+  const [owner] = await sysDb.select({ userId: automations.userId }).from(automations).where(eq(automations.id, automationId));
+  if (!owner) return;
+  await withUser(owner.userId, () => runAutomationAsOwner(automationId, payload));
+}
+
+async function runAutomationAsOwner(automationId: string, payload: Record<string, unknown> | null): Promise<void> {
   const [a] = await db.select().from(automations).where(eq(automations.id, automationId));
   if (!a || !a.enabled) return;
   const now = new Date();
@@ -178,19 +185,19 @@ export async function runAutomation(automationId: string, payload: Record<string
 }
 
 export async function tick(): Promise<void> {
-  const due = await db
+  const due = await sysDb
     .select({ id: automations.id, kind: automations.kind, config: automations.config, nextRunAt: automations.nextRunAt })
     .from(automations)
     .where(and(eq(automations.enabled, true), lte(automations.nextRunAt, new Date())));
   for (const a of due) {
     const following = a.kind === "wake" ? null : computeNextRun(a.kind, a.config, new Date());
-    await db.update(automations).set({ nextRunAt: following }).where(eq(automations.id, a.id));
+    await sysDb.update(automations).set({ nextRunAt: following }).where(eq(automations.id, a.id));
     await boss.send(QUEUES.automationRun, { automationId: a.id, payload: null }, { singletonKey: `${a.id}:${a.nextRunAt?.getTime() ?? 0}` });
   }
 }
 
 export async function triggerWebhook(token: string, payload: Record<string, unknown>): Promise<boolean> {
-  const [a] = await db.select().from(automations).where(and(eq(automations.webhookToken, token), eq(automations.kind, "webhook")));
+  const [a] = await sysDb.select().from(automations).where(and(eq(automations.webhookToken, token), eq(automations.kind, "webhook")));
   if (!a || !a.enabled) return false;
   await boss.send(QUEUES.automationRun, { automationId: a.id, payload });
   return true;

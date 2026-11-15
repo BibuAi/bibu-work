@@ -8,7 +8,7 @@ import {
   type PermissionMode,
   type ProviderId,
 } from "@bibu/shared";
-import { db } from "../db";
+import { db, sysDb } from "../db";
 import { env } from "../env";
 import { decryptOptional } from "../crypto";
 
@@ -32,12 +32,12 @@ const defaultMonitor: MonitorSettings = {
 };
 
 async function getRaw<T>(key: string): Promise<T | null> {
-  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, key));
+  const [row] = await sysDb.select().from(appSettings).where(eq(appSettings.key, key));
   return row ? (row.value as T) : null;
 }
 
 export async function setRaw(key: string, value: unknown): Promise<void> {
-  await db
+  await sysDb
     .insert(appSettings)
     .values({ key, value: value as object })
     .onConflictDoUpdate({ target: appSettings.key, set: { value: value as object, updatedAt: new Date() } });
@@ -102,5 +102,5 @@ export async function getUserSettings(userId: string): Promise<ResolvedUserSetti
 }
 
 export async function ensureUserSettings(userId: string): Promise<void> {
-  await db.insert(userSettings).values({ userId }).onConflictDoNothing();
+  await sysDb.insert(userSettings).values({ userId }).onConflictDoNothing();
 }

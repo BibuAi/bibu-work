@@ -2,7 +2,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { invitations, user } from "@bibu/db";
 import { RegisterInput } from "@bibu/shared";
-import { db } from "../../db";
+import { sysDb as db } from "../../db";
 import { auth, registration } from "../../auth";
 import { body, router } from "../context";
 import { ensureUserSettings } from "../../services/settings";

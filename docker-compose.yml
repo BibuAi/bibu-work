@@ -23,29 +23,69 @@ services:
       retries: 20
     logging: *logging
 
+  migrate:
+    build:
+      context: .
+      target: core
+    image: bibuwork-core:latest
+    restart: "no"
+    command: ["node", "dist/migrate.js"]
+    environment:
+      DATABASE_ADMIN_URL: postgres://${POSTGRES_USER:-bibu}:${POSTGRES_PASSWORD:-bibu}@postgres:5432/${POSTGRES_DB:-bibu}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?DB_OWNER_PASSWORD fehlt}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD fehlt}
+      DB_SYSTEM_PASSWORD: ${DB_SYSTEM_PASSWORD:?DB_SYSTEM_PASSWORD fehlt}
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
   core:
     build:
       context: .
       target: core
     image: bibuwork-core:latest
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-bibu}:${POSTGRES_PASSWORD:-bibu}@postgres:5432/${POSTGRES_DB:-bibu}
+      DATABASE_URL: postgres://bibu_app:${DB_APP_PASSWORD:?DB_APP_PASSWORD fehlt}@postgres:5432/${POSTGRES_DB:-bibu}
+      DATABASE_SYSTEM_URL: postgres://bibu_system:${DB_SYSTEM_PASSWORD:?DB_SYSTEM_PASSWORD fehlt}@postgres:5432/${POSTGRES_DB:-bibu}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET fehlt}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
       DATA_DIR: /data
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-}
+      DEFAULT_MODEL_ANTHROPIC: ${DEFAULT_MODEL_ANTHROPIC:-claude-opus-5-5}
+      DEFAULT_MODEL_OPENAI: ${DEFAULT_MODEL_OPENAI:-gpt-4o-mini}
+      DEFAULT_MODEL_CHATGPT: ${DEFAULT_MODEL_CHATGPT:-}
+      CHATGPT_AUTH_ISSUER: ${CHATGPT_AUTH_ISSUER:-https://auth.openai.com}
+      CHATGPT_CLIENT_ID: ${CHATGPT_CLIENT_ID:-app_EMoamEEZ73f0CkXaXp7hrann}
+      CHATGPT_BASE_URL: ${CHATGPT_BASE_URL:-https://chatgpt.com/backend-api/codex}
+      CHATGPT_CLIENT_VERSION: ${CHATGPT_CLIENT_VERSION:-0.169.0}
       FIRECRAWL_API_URL: ${FIRECRAWL_API_URL:-http://firecrawl-api:3002}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
       BROWSERLESS_URL: ${BROWSERLESS_URL:-ws://browserless:3000}
       BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN:-bibu-browserless}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@localhost}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-BibuWork <bibu@localhost>}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     volumes:
       - bibu-data:/data
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     logging: *logging
 
   runner:

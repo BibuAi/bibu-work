@@ -2,7 +2,7 @@ import * as webpush from "web-push";
 import nodemailer from "nodemailer";
 import { eq } from "drizzle-orm";
 import { notifications, pushSubscriptions, user } from "@bibu/db";
-import { db } from "../db";
+import { db, sysDb } from "../db";
 import { env } from "../env";
 import { log } from "../log";
 import { bus } from "../bus";
@@ -18,7 +18,7 @@ export async function initPush(): Promise<void> {
   if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
     vapid = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY };
   } else {
-    const [row] = await db.select().from(appSettings).where(eq(appSettings.key, "vapid"));
+    const [row] = await sysDb.select().from(appSettings).where(eq(appSettings.key, "vapid"));
     if (row) vapid = row.value as { publicKey: string; privateKey: string };
     else {
       vapid = webpush.generateVAPIDKeys();

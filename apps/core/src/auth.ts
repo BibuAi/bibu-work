@@ -4,7 +4,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { account, session, user, verification } from "@bibu/db";
-import { db } from "./db";
+import { sysDb } from "./db";
 import { env } from "./env";
 
 export const registration = new AsyncLocalStorage<{ role: "admin" | "user" }>();
@@ -15,7 +15,7 @@ export const auth = betterAuth({
   baseURL: env.APP_URL,
   basePath: "/api/auth",
   trustedOrigins: [env.APP_URL, ...env.TRUSTED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)],
-  database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
+  database: drizzleAdapter(sysDb, { provider: "pg", schema: { user, session, account, verification } }),
   emailAndPassword: { enabled: true, autoSignIn: true, minPasswordLength: 8 },
   user: {
     additionalFields: {
@@ -28,7 +28,7 @@ export const auth = betterAuth({
     user: {
       create: {
         before: async (u) => {
-          const count = await db.$count(user);
+          const count = await sysDb.$count(user);
           if (count === 0) return { data: { ...u, role: "admin" } };
           const reg = registration.getStore();
           if (!reg) throw new APIError("FORBIDDEN", { message: "Registrierung ist nur mit Einladungslink möglich." });
@@ -39,7 +39,7 @@ export const auth = betterAuth({
     session: {
       create: {
         before: async (s) => {
-          const [u] = await db.select({ disabled: user.disabled }).from(user).where(eq(user.id, s.userId));
+          const [u] = await sysDb.select({ disabled: user.disabled }).from(user).where(eq(user.id, s.userId));
           if (u?.disabled) throw new APIError("FORBIDDEN", { message: "Dieses Konto ist gesperrt." });
         },
       },

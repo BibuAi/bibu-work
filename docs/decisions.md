@@ -45,3 +45,14 @@ Kurz festgehalten, wo die Vorgaben Spielraum ließen. Jeweils die einfachste Lö
 - **Budget:** Monatslimit für Kosten und Tokens pro Nutzer in `user_limits`. Bei Erreichen werden neue Nachrichten mit HTTP 402 abgelehnt und laufende Jobs am nächsten Prüfpunkt pausiert. Die Oberfläche zeigt den Grund.
 - **Box Rechte:** Box, Core und Runner laufen in dieser Runde als root im Container, damit es keine Rechteprobleme auf dem gemeinsamen Volume gibt. Das wird mit dem gehärteten Runner geändert.
 - **Nur helles Design**, Schriften wie im Prototyp über Google Fonts.
+
+# Entscheidungen Runde 2
+
+## Row Level Security
+
+- **Drei Rollen.** `bibu_owner` besitzt Schema und Tabellen und führt Migrationen aus. `bibu_app` ist die Rolle der App für alle Nutzeranfragen. `bibu_system` ist der Systemzugang für Login, Zeitplaner, Webhooks, Runner Verwaltung, pg-boss und Admin Ansichten. Keine der Rollen ist Superuser oder hat BYPASSRLS. Der Postgres Verwaltungszugang wird nur vom einmaligen Dienst `migrate` benutzt, der Core bekommt ihn nicht.
+- **Nutzer Id pro Transaktion.** Der Datenbank Client des Core ist so gekapselt, dass jede Abfrage in einer Transaktion mit `set_config('app.user_id', …, true)` läuft. Die Id kommt aus einem AsyncLocalStorage Kontext, den die Anmeldung pro Anfrage setzt. Eine Abfrage ohne Kontext wird verweigert, statt still alle oder keine Zeilen zu liefern.
+- **Jobs laufen als Besitzer.** Der Worker liest mit der System Rolle nur, wem ein Job gehört, und führt ihn dann im Kontext dieses Nutzers aus (`withJobOwner`). Gleiches gilt für Automatisierungen und die Token Erneuerung.
+- **System Rolle eng begrenzt.** Sie darf Auth Tabellen, Einladungen, Einstellungen und Runner verwalten, Jobs, Threads, Workflow Läufe und Automatisierungen lesen und aktualisieren und Nutzungsdaten lesen. Nachrichten, Dateien, Memory, Projekte und Postfächer der Nutzer kann sie nicht lesen.
+- **Protokoll nur anhängbar.** `audit_log` erlaubt der App nur Lesen und Anlegen, Ändern und Löschen sind für App und System verboten.
+- **pg-boss** liegt im Schema `pgboss`, das der System Rolle gehört.

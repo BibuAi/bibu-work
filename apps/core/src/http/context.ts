@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
+import { withUser } from "@bibu/db";
 import { sessionUser, type SessionUser } from "../auth";
 
 export type AppEnv = { Variables: { user: SessionUser } };
@@ -10,7 +11,7 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   const u = await sessionUser(c.req.raw.headers);
   if (!u) throw new HTTPException(401, { message: "Nicht angemeldet" });
   c.set("user", u);
-  await next();
+  await withUser(u.id, () => next());
 });
 
 export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {

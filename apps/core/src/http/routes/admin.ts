@@ -2,7 +2,7 @@ import { and, desc, eq, gte, lt, sql as dsql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, invitations, runners, session, usage, user, userLimits } from "@bibu/db";
 import { AdminModelSettingsInput, BudgetInput, CreateInviteInput } from "@bibu/shared";
-import { db } from "../../db";
+import { sysDb as db } from "../../db";
 import { env } from "../../env";
 import { encrypt, randomToken } from "../../crypto";
 import { body, notFound, router, bad } from "../context";

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { auth } from "../auth";
 import { log } from "../log";
-import { sql } from "../db";
+import { sysSql } from "../db";
 import { runnerHub } from "../runner/hub";
 import { requireAdmin, requireUser, type AppEnv } from "./context";
 import { authRoutes } from "./routes/auth";
@@ -24,11 +24,11 @@ export function createApp() {
   });
 
   app.get("/health", async (c) => {
-    await sql`select 1`;
+    await sysSql`select 1`;
     return c.json({ ok: true, runners: runnerHub.list().length });
   });
   app.get("/api/health", async (c) => {
-    await sql`select 1`;
+    await sysSql`select 1`;
     return c.json({ ok: true, runners: runnerHub.list().length });
   });
 

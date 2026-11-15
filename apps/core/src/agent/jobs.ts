@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { files, inbox, jobs, threads } from "@bibu/db";
 import type { JobKind, MessagePart, ProviderId } from "@bibu/shared";
-import { db } from "../db";
+import { db, sysDb } from "../db";
 import { bus } from "../bus";
 import { log } from "../log";
 import { enqueueJob } from "../queue";
@@ -167,13 +167,13 @@ export async function cancelJob(userId: string, jobId: string) {
 }
 
 export async function recoverJobs(): Promise<void> {
-  const stuck = await db.select().from(jobs).where(eq(jobs.status, "running"));
+  const stuck = await sysDb.select().from(jobs).where(eq(jobs.status, "running"));
   for (const j of stuck) {
-    await db.update(jobs).set({ status: "queued" }).where(eq(jobs.id, j.id));
+    await sysDb.update(jobs).set({ status: "queued" }).where(eq(jobs.id, j.id));
     await enqueueJob(j.id);
     log.info({ jobId: j.id }, "Job nach Neustart wieder eingereiht");
   }
-  const queued = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.status, "queued"));
+  const queued = await sysDb.select({ id: jobs.id }).from(jobs).where(eq(jobs.status, "queued"));
   for (const j of queued) await enqueueJob(j.id);
 }
 

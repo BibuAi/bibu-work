@@ -1,6 +1,7 @@
 import { eq, lt } from "drizzle-orm";
 import { chatgptTokens } from "@bibu/db";
-import { db } from "../../db";
+import { db, sysDb } from "../../db";
+import { withUser } from "@bibu/db";
 import { env } from "../../env";
 import { decrypt, encrypt } from "../../crypto";
 import { log } from "../../log";
@@ -238,10 +239,10 @@ export function forceChatgptRefresh(userId: string): Promise<ChatGptAccess> {
 
 export async function refreshExpiringChatgptTokens(): Promise<void> {
   const horizon = new Date(Date.now() + 60 * 60 * 1000);
-  const rows = await db.select({ userId: chatgptTokens.userId }).from(chatgptTokens).where(lt(chatgptTokens.expiresAt, horizon));
+  const rows = await sysDb.select({ userId: chatgptTokens.userId }).from(chatgptTokens).where(lt(chatgptTokens.expiresAt, horizon));
   for (const r of rows) {
     try {
-      await refreshOnce(r.userId, "scheduled");
+      await withUser(r.userId, () => refreshOnce(r.userId, "scheduled"));
     } catch (err) {
       log.warn({ err, userId: r.userId }, "Geplante ChatGPT Token Erneuerung fehlgeschlagen");
     }

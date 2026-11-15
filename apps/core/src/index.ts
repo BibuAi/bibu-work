@@ -1,9 +1,10 @@
 import { mkdir } from "node:fs/promises";
 import { serve } from "@hono/node-server";
-import { runMigrations } from "@bibu/db";
+import { withJobOwner } from "@bibu/db";
 import { env } from "./env";
 import { log } from "./log";
 import { createApp } from "./http/app";
+import { sysDb } from "./db";
 import { attachRunnerHub, markAllRunnersDisconnected } from "./runner/hub";
 import { boss, QUEUES, startQueue } from "./queue";
 import { runJob } from "./agent/loop";
@@ -14,14 +15,12 @@ import { initPush } from "./services/notify";
 
 async function main(): Promise<void> {
   await mkdir(env.DATA_DIR, { recursive: true });
-  log.info("Starte Migrationen");
-  await runMigrations(env.DATABASE_URL);
   await markAllRunnersDisconnected();
   await initPush();
   await startQueue();
 
   await boss.work<{ jobId: string }>(QUEUES.agentRun, { localConcurrency: 8 }, async ([job]) => {
-    if (job) await runJob(job.data.jobId);
+    if (job) await withJobOwner(sysDb, job.data.jobId, () => runJob(job.data.jobId));
   });
   await boss.work<{ automationId: string; payload: Record<string, unknown> | null }>(QUEUES.automationRun, { localConcurrency: 4 }, async ([job]) => {
     if (job) await runAutomation(job.data.automationId, job.data.payload);

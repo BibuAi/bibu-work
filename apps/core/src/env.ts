@@ -9,6 +9,7 @@ const optional = z
 const Env = z.object({
   NODE_ENV: z.string().default("development"),
   DATABASE_URL: z.string().min(1),
+  DATABASE_SYSTEM_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z.string().min(16),
   APP_URL: z.string().url().default("http://localhost:3000"),
   TRUSTED_ORIGINS: z.string().default(""),

@@ -14,7 +14,7 @@ import {
   type RunnerResult,
   type WorkspaceMount,
 } from "@bibu/shared";
-import { db } from "../db";
+import { sysDb as db } from "../db";
 import { env } from "../env";
 import { log } from "../log";
 import { bus } from "../bus";
