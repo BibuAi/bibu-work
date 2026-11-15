@@ -62,12 +62,13 @@ async function sendNtfy(url: string, topic: string, token: string, title: string
 }
 
 export async function notify(opts: { userId: string; kind: NotifyKind; title: string; body: string; threadId?: string | null; jobId?: string | null; force?: boolean }): Promise<void> {
+  const prefs = (await getUserSettings(opts.userId)).notifications;
+  if (opts.kind === "checkpoint" && !prefs.events.checkpoint && !opts.force) return;
   const [row] = await db
     .insert(notifications)
     .values({ userId: opts.userId, kind: opts.kind, title: opts.title, body: opts.body, threadId: opts.threadId ?? null, jobId: opts.jobId ?? null })
     .returning();
   if (row) bus.user(opts.userId, { type: "notification", notification: notificationDTO(row) });
-  const prefs = (await getUserSettings(opts.userId)).notifications;
   if (!opts.force && !prefs.events[opts.kind]) return;
   const url = `${env.APP_URL}${opts.threadId ? `/t/${opts.threadId}` : "/"}`;
   const tasks: Array<Promise<void>> = [];

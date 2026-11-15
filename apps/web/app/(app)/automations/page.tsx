@@ -47,7 +47,7 @@ const CRON_PRESETS: Array<[string, string]> = [
 
 function describe(a: Automation, threads: Array<{ id: string; title: string }>): string {
   const c = a.config;
-  if (a.kind === "cron") return `${CRON_PRESETS.find((p) => p[0] === c.cron)?.[1] ?? String(c.cron)} (${String(c.timezone)})`;
+  if (a.kind === "cron") return `${CRON_PRESETS.find((p) => p[0] === c.cron)?.[1] ?? `Cron ${String(c.cron)}`} (${String(c.timezone)})`;
   if (a.kind === "watch_mail") return `Postfach ${String(c.user)} auf ${String(c.host)}, alle ${String(c.intervalMinutes)} min${c.fromFilter ? `, von ${String(c.fromFilter)}` : ""}${c.subjectFilter ? `, Betreff ${String(c.subjectFilter)}` : ""}`;
   if (a.kind === "watch_folder") return `Ordner ${String(c.path)}${c.pattern ? `, Muster ${String(c.pattern)}` : ""}, alle ${String(c.intervalMinutes)} min`;
   if (a.kind === "wake") return `Thread „${threads.find((t) => t.id === c.threadId)?.title ?? "gelöscht"}“, ${dateTime(String(c.at))}`;
