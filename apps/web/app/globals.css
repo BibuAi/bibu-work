@@ -114,3 +114,13 @@ body:has(.auth-page) { overflow: auto; }
   .perm-dock { justify-content: center; padding-left: 6px; }
   .perm-seg { flex: 1; }
 }
+
+.qdot-sm { width: 8px; height: 8px; margin: 0 1.5px; border-radius: 50%; background: var(--warn); flex: none; box-shadow: 0 0 0 0 rgba(154, 95, 14, .35); animation: ring 1.8s ease-out infinite; }
+.wk-row.on { background: var(--active); }
+.wk-row .item-col .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-row.waiting .item-col .sub { color: var(--warn); }
+.wk-more { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 2px; }
+.wk-more .item-text { color: var(--ink-3); font-size: 12.5px !important; }
+.wk-list > .wk-row { animation: rise .3s var(--ease) backwards; }
+.chat-row.waiting .chat { color: var(--ink); font-weight: 500; }
+.chat-row.waiting .when { color: var(--warn); font-weight: 500; }

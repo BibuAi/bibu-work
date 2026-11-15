@@ -17,7 +17,7 @@ function ThreadRow({ t, free, active, onMenu }: { t: ThreadDTO; free: boolean; a
   const working = t.status === "running";
   const paused = t.status === "paused";
   return (
-    <div className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " input" : ""}`}>
+    <div className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}`}>
       <Link className={`chat${free ? " free" : ""}`} href={`/t/${t.id}`}>
         <span className={`st${working || paused || t.pinned || t.status === "error" ? " on" : ""}`}>
           {working ? <span className="spin" /> : paused ? <span className="qdot" /> : t.status === "error" ? <Icon name="alert" /> : t.pinned ? <Icon name="pin" className="pin-ic" /> : null}
@@ -77,7 +77,7 @@ function useThreadMenu(setForm: (f: Form | null) => void, confirm: ReturnType<ty
 }
 
 export function Sidebar() {
-  const { me, threads, projects, sideOpen, setSideOpen, setSearchOpen, openSettings, reloadProjects, toast } = useApp();
+  const { me, threads, projects, jobs, sideOpen, setSideOpen, setSearchOpen, openSettings, reloadProjects, toast } = useApp();
   const pathname = usePathname();
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
@@ -89,6 +89,8 @@ export function Sidebar() {
   const pinned = useMemo(() => threads.filter((t) => t.pinned), [threads]);
   const free = useMemo(() => threads.filter((t) => !t.pinned && !t.projectId), [threads]);
   const working = useMemo(() => threads.filter((t) => t.status === "running"), [threads]);
+  const active = useMemo(() => threads.filter((t) => t.status === "running" || t.status === "paused"), [threads]);
+  const [wkOpen, setWkOpen] = useState(false);
   const activeId = pathname.startsWith("/t/") ? pathname.slice(3) : null;
   const activeThread = threads.find((t) => t.id === activeId);
   const activeProject = pathname.startsWith("/p/") ? pathname.slice(3) : (activeThread?.projectId ?? null);
@@ -217,13 +219,36 @@ export function Sidebar() {
           </div>
         </div>
 
-        <div className={`wk${working.length ? " show" : ""}`}>
+        <div className={`wk${active.length ? " show" : ""}${wkOpen && active.length ? " open" : ""}`}>
           <div className="wk-in">
             <div className="wk-box">
-              <button className="wk-head" onClick={() => navTo("/monitor")}>
-                <span className="spin" />
-                <span className="wk-t">Arbeitet</span>
-                <span className="wk-n">{working.length}</span>
+              <div className="wk-listw">
+                <div className="wk-list" inert={!wkOpen}>
+                  {active.map((t) => {
+                    const job = jobs[t.id];
+                    const paused = t.status === "paused";
+                    const project = projects.find((p) => p.id === t.projectId);
+                    return (
+                      <button key={t.id} className={`wk-row${paused ? " waiting" : ""}${t.id === activeId ? " on" : ""}`} onClick={() => navTo(`/t/${t.id}`)}>
+                        {paused ? <span className="qdot-sm" /> : <span className="spin" />}
+                        <span className="item-col">
+                          <span className="item-text">{t.title}</span>
+                          <span className="sub">{paused && job?.pauseReason ? job.pauseReason : (project?.name ?? "Ohne Projekt")}</span>
+                        </span>
+                        <span className="sl-t">{paused ? "Pausiert" : job && job.step > 0 ? `Schritt ${job.step}` : ""}</span>
+                      </button>
+                    );
+                  })}
+                  <button className="wk-row wk-more" onClick={() => navTo("/monitor")}>
+                    <Icon name="monitor" />
+                    <span className="item-col"><span className="item-text">Im Monitor öffnen</span></span>
+                  </button>
+                </div>
+              </div>
+              <button className="wk-head" aria-expanded={wkOpen} onClick={() => setWkOpen(!wkOpen)}>
+                {working.length ? <span className="spin" /> : <span className="qdot-sm" />}
+                <span className="wk-t">{working.length ? "Arbeitet" : "Pausiert"}</span>
+                <span className="wk-n">{active.length}</span>
                 <Icon name="chev" className="chev" />
               </button>
             </div>
