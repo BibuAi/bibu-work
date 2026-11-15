@@ -11,6 +11,7 @@ const Env = z.object({
   DATABASE_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z.string().min(16),
   APP_URL: z.string().url().default("http://localhost:3000"),
+  TRUSTED_ORIGINS: z.string().default(""),
   CORE_PORT: z.coerce.number().int().default(4000),
   DATA_DIR: z.string().default("./data"),
   RUNNER_TOKEN: z.string().min(8),

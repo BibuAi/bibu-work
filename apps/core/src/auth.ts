@@ -14,7 +14,7 @@ export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.APP_URL,
   basePath: "/api/auth",
-  trustedOrigins: [env.APP_URL],
+  trustedOrigins: [env.APP_URL, ...env.TRUSTED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)],
   database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
   emailAndPassword: { enabled: true, autoSignIn: true, minPasswordLength: 8 },
   user: {
