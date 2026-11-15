@@ -82,7 +82,7 @@ export async function runJob(jobId: string): Promise<void> {
   try {
     let resolved;
     try {
-      resolved = await resolveModel(userId, threadId);
+      resolved = await resolveModel(userId, threadId, { provider: thread.provider, model: thread.model });
     } catch (err) {
       if (err instanceof ModelConfigError) throw new StopLoop("failed", err.message);
       throw err;

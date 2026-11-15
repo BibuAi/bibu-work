@@ -82,7 +82,8 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
 }
 
 async function reception(userId: string, threadId: string, job: typeof jobs.$inferSelect, text: string): Promise<void> {
-  const resolved = await resolveModel(userId, `reception-${threadId}`);
+  const t = await getThread(userId, threadId);
+  const resolved = await resolveModel(userId, `reception-${threadId}`, { provider: t?.provider, model: t?.model });
   const history = (await threadHistory(threadId)).filter((m) => m.kind === "chat" || m.kind === "steering").slice(-8);
   const textOnly = history.map((m) => ({ ...m, parts: m.parts.filter((p) => p.type === "text") }));
   const system = [

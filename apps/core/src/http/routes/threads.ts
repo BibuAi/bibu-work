@@ -36,7 +36,7 @@ threadRoutes.post("/", async (c) => {
   const settings = await getUserSettings(u.id);
   const [t] = await db
     .insert(threads)
-    .values({ userId: u.id, projectId: input.projectId ?? null, title: input.title || "Neuer Thread", permissionMode: input.permissionMode ?? settings.defaultPermissionMode })
+    .values({ userId: u.id, projectId: input.projectId ?? null, title: input.title || "Neuer Thread", permissionMode: input.permissionMode ?? settings.defaultPermissionMode, provider: input.provider ?? null, model: input.model ?? null })
     .returning();
   if (!t) throw new Error("Thread konnte nicht angelegt werden");
   bus.user(u.id, { type: "thread.updated", thread: threadDTO(t) });

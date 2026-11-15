@@ -77,6 +77,8 @@ export type ThreadDTO = {
   projectId: string | null;
   title: string;
   permissionMode: "text" | "browser" | "full";
+  provider: "chatgpt" | "anthropic" | "openai" | null;
+  model: string | null;
   status: ThreadStatus;
   pinned: boolean;
   runnerId: string | null;

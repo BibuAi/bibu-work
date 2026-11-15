@@ -145,6 +145,8 @@ export const threads = pgTable(
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     title: text("title").notNull().default("Neuer Thread"),
     permissionMode: text("permission_mode").$type<"text" | "browser" | "full">().notNull().default("text"),
+    provider: text("provider").$type<"chatgpt" | "anthropic" | "openai">(),
+    model: text("model"),
     status: text("status").$type<ThreadStatus>().notNull().default("idle"),
     pinned: boolean("pinned").notNull().default(false),
     runnerId: text("runner_id"),

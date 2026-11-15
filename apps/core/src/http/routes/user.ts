@@ -10,7 +10,7 @@ import { body, notFound, router, bad } from "../context";
 import { getModelSettings, getUserSettings, ensureUserSettings, instanceAnthropicKey, instanceOpenAI } from "../../services/settings";
 import { budgetState, monthStart } from "../../services/budget";
 import { cancelDeviceFlow, chatgptStatus, disconnectChatgpt, startDeviceFlow } from "../../models/chatgpt/auth";
-import { effectiveProvider, listChatgptModels } from "../../models/registry";
+import { availableProviders, defaultModelFor, effectiveProvider, listChatgptModels, modelsFor } from "../../models/registry";
 import { emailAvailable, notify, vapidPublicKey } from "../../services/notify";
 import { checkpointDTO, jobDTO, notificationDTO, threadDTO } from "../../services/dto";
 import { runnerHub } from "../../runner/hub";
@@ -95,6 +95,20 @@ userRoutes.get("/models", async (c) => {
     }
   }
   return c.json({ provider, models: [], error: "Kein Anbieter eingerichtet" });
+});
+
+userRoutes.get("/model-options", async (c) => {
+  const u = c.get("user");
+  const labels: Record<string, string> = { chatgpt: "ChatGPT Konto", anthropic: "Anthropic", openai: "OpenAI kompatibel" };
+  const providers = await availableProviders(u.id);
+  const eff = await effectiveProvider(u.id);
+  const out = await Promise.all(
+    providers.map(async (p) => {
+      const [models, def] = await Promise.all([modelsFor(u.id, p).catch(() => []), defaultModelFor(u.id, p).catch(() => null)]);
+      return { id: p, label: labels[p], defaultModel: def, models };
+    }),
+  );
+  return c.json({ defaultProvider: eff.provider, providers: out });
 });
 
 userRoutes.get("/chatgpt", async (c) => c.json(await chatgptStatus(c.get("user").id)));

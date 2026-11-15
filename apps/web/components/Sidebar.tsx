@@ -14,8 +14,6 @@ import { FormDialog, type FormField } from "./FormDialog";
 type Form = { title: string; fields: FormField[]; ok: string; submit: (v: Record<string, string>) => Promise<void> };
 
 function ThreadRow({ t, free, active, onMenu }: { t: ThreadDTO; free: boolean; active: boolean; onMenu: ReturnType<typeof useThreadMenu> }) {
-  const { jobs } = useApp();
-  const job = jobs[t.id];
   const working = t.status === "running";
   const paused = t.status === "paused";
   return (
@@ -26,7 +24,7 @@ function ThreadRow({ t, free, active, onMenu }: { t: ThreadDTO; free: boolean; a
         </span>
         <span className="item-text">{t.title}</span>
       </Link>
-      <span className="when">{paused ? "Pausiert" : working && job ? `Schritt ${job.step}` : relTime(t.lastActivityAt)}</span>
+      <span className="when">{paused ? "Pausiert" : working ? "" : relTime(t.lastActivityAt)}</span>
       <div className="row-btns">
         <Menu
           align="right"

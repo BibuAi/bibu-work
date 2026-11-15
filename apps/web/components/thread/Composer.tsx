@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { permissionModeLabels } from "@bibu/shared";
-import type { JobDTO, PermissionMode, ProjectDTO } from "@/lib/types";
+import type { JobDTO, ProjectDTO } from "@/lib/types";
 import { Icon } from "../Icon";
-import { Menu } from "../ui";
+import { Menu, type MenuItem } from "../ui";
 
 export type PendingAttachment = { key: string; name: string; file?: File; fileId?: string; uploading?: boolean };
 
@@ -14,8 +13,8 @@ export function Composer(props: {
   attachments: PendingAttachment[];
   onAddFiles: (files: File[]) => void;
   onRemoveAttachment: (key: string) => void;
-  mode: PermissionMode;
-  onMode: (m: PermissionMode) => void;
+  modelLabel: string;
+  modelItems: MenuItem[];
   project: ProjectDTO | null;
   projects: ProjectDTO[] | null;
   onProject?: (id: string | null) => void;
@@ -117,14 +116,10 @@ export function Composer(props: {
         <Menu
           dir="up"
           align="right"
-          items={[
-            { heading: "Permission Mode" },
-            ...(["text", "browser", "full"] as const).map((m) => ({ label: permissionModeLabels[m].label, sub: permissionModeLabels[m].description, checked: props.mode === m, onClick: () => props.onMode(m) })),
-          ]}
+          items={props.modelItems}
           trigger={({ onClick, open }) => (
-            <button className="model-btn" onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Permission Mode">
-              <Icon name={props.mode === "full" ? "terminal" : props.mode === "browser" ? "globe" : "file"} />
-              <span>{permissionModeLabels[props.mode].label}</span>
+            <button className="model-btn" onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Modell wählen">
+              <span>{props.modelLabel}</span>
               <Icon name="chev" />
             </button>
           )}

@@ -4,13 +4,17 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError, get, patch, post, subscribe, upload } from "@/lib/api";
-import type { CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ThreadDTO, ThreadEvent } from "@/lib/types";
+import type { CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ProviderId, ThreadDTO, ThreadEvent } from "@/lib/types";
+import type { MenuItem } from "../ui";
+import { PermissionDock } from "./PermissionDock";
 import { useApp } from "../AppContext";
 import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
 import { Composer, type PendingAttachment } from "./Composer";
 import { MessageList, type OpenTarget } from "./Messages";
 import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
+
+type ModelOptions = { defaultProvider: ProviderId | null; providers: Array<{ id: ProviderId; label: string; defaultModel: string | null; models: Array<{ id: string; name: string }> }> };
 
 type ThreadData = { thread: ThreadDTO; messages: MessageDTO[]; job: JobDTO | null; checkpoints: CheckpointDTO[]; files: FileDTO[] };
 
@@ -34,7 +38,7 @@ function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" 
 
 export function ThreadView({ threadId, projectId: initialProject }: { threadId?: string; projectId?: string }) {
   const router = useRouter();
-  const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe } = useApp();
+  const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings } = useApp();
   const [data, setData] = useState<ThreadData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [files, setFiles] = useState<Map<string, FileDTO>>(new Map());
@@ -48,6 +52,8 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   const [focus, setFocus] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [newMode, setNewMode] = useState<PermissionMode | null>(null);
+  const [newModel, setNewModel] = useState<{ provider: ProviderId; model: string } | null>(null);
+  const [modelOptions, setModelOptions] = useState<ModelOptions | null>(null);
   const [newProject, setNewProject] = useState<string | null>(initialProject ?? null);
   const [dragging, setDragging] = useState(false);
   const [root, setRoot] = useState<HTMLElement | null>(null);
@@ -62,6 +68,14 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   }, [setPanel]);
 
   useEffect(() => setNewProject(initialProject ?? null), [initialProject]);
+
+  useEffect(() => {
+    let alive = true;
+    get<ModelOptions>("/model-options").then((o) => alive && setModelOptions(o), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [me?.provider, me?.chatgpt.connected, me?.instance.hasAnthropic, me?.instance.hasOpenai]);
 
   const load = useCallback(async () => {
     if (!threadId) return;
@@ -152,6 +166,28 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   const thread = data?.thread ?? null;
   const project = useMemo(() => projects.find((p) => p.id === (thread ? thread.projectId : newProject)) ?? null, [projects, thread, newProject]);
   const mode: PermissionMode = thread?.permissionMode ?? newMode ?? me?.settings.defaultPermissionMode ?? "text";
+  const selProvider: ProviderId | null = (thread ? thread.provider : newModel?.provider) ?? modelOptions?.defaultProvider ?? null;
+  const selProviderInfo = modelOptions?.providers.find((p) => p.id === selProvider) ?? null;
+  const selModel = (thread ? (thread.provider === selProvider ? thread.model : null) : newModel?.provider === selProvider ? newModel.model : null) ?? selProviderInfo?.defaultModel ?? null;
+  const modelLabel = selModel ?? (modelOptions && !modelOptions.providers.length ? "Kein Modell" : "Modell");
+  const modelItems: MenuItem[] = !modelOptions
+    ? [{ heading: "Lädt…" }]
+    : modelOptions.providers.length === 0
+      ? [{ heading: "Kein Anbieter eingerichtet" }, { label: "Einstellungen öffnen", icon: "gear", onClick: () => openSettings("model") }]
+      : [
+          ...modelOptions.providers.flatMap<MenuItem>((p, i) => [
+            ...(i > 0 ? [{ sep: true as const }] : []),
+            { heading: p.label },
+            ...(p.models.length ? p.models : p.defaultModel ? [{ id: p.defaultModel, name: p.defaultModel }] : []).map<MenuItem>((m) => ({
+              label: m.name,
+              sub: m.id === p.defaultModel ? "Standard" : undefined,
+              checked: p.id === selProvider && m.id === selModel,
+              onClick: () => void changeModel(p.id, m.id),
+            })),
+          ]),
+          { sep: true },
+          { label: "Anbieter verwalten", icon: "gear", onClick: () => openSettings("model") },
+        ];
   const job = data?.job ?? null;
 
   const openTarget = useCallback(
@@ -186,7 +222,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
       let id = threadId;
       let fileIds = attachments.filter((a) => a.fileId).map((a) => a.fileId as string);
       if (!id) {
-        const t = await post<ThreadDTO>("/threads", { projectId: newProject, permissionMode: mode });
+        const t = await post<ThreadDTO>("/threads", { projectId: newProject, permissionMode: mode, provider: newModel?.provider ?? null, model: newModel?.model ?? null });
         id = t.id;
         const pending = attachments.filter((a) => a.file).map((a) => a.file as File);
         if (pending.length) fileIds = (await upload<FileDTO[]>(`/threads/${id}/uploads`, pending)).map((f) => f.id);
@@ -213,11 +249,16 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
     }
   }
 
+  async function changeModel(provider: ProviderId, model: string) {
+    if (!threadId) return setNewModel({ provider, model });
+    const t = await patch<ThreadDTO>(`/threads/${threadId}`, { provider, model });
+    setData((d) => (d ? { ...d, thread: t } : d));
+  }
+
   async function changeMode(m: PermissionMode) {
     if (!threadId) return setNewMode(m);
     const t = await patch<ThreadDTO>(`/threads/${threadId}`, { permissionMode: m });
     setData((d) => (d ? { ...d, thread: t } : d));
-    toast(`Mode: ${m === "text" ? "Text" : m === "browser" ? "Browser" : "Voll"}`);
   }
 
   const blockReason = me?.budget.exceeded ? me.budget.reason : null;
@@ -290,14 +331,15 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           {job?.status === "paused" && job.pauseReason && !blockReason && (
             <div className="banner"><Icon name="pause" />{job.pauseReason}<button className="btn solid sm" onClick={() => void control("resume")}>Fortsetzen</button></div>
           )}
+          <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} />
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
             disabledReason={blockReason ? "Budget erreicht" : null}
             attachments={attachments}
             onAddFiles={(f) => void addFiles(f)}
             onRemoveAttachment={(k) => setAttachments((a) => a.filter((x) => x.key !== k))}
-            mode={mode}
-            onMode={(m) => void changeMode(m)}
+            modelLabel={modelLabel}
+            modelItems={modelItems}
             project={project}
             projects={threadId ? null : projects}
             onProject={threadId ? undefined : setNewProject}
@@ -309,7 +351,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             onSend={send}
             onControl={(a) => void control(a)}
           />
-          <p className="hint">Mode {mode === "text" ? "Text: Web lesen und Dateien" : mode === "browser" ? "Browser: zusätzlich Browser und Verbindungen" : "Voll: zusätzlich Shell in der Box"}</p>
+          <p className="hint">{job?.status === "running" ? "Neue Nachrichten liest BibuWork am nächsten Prüfpunkt." : "BibuWork arbeitet in Schritten und meldet sich, wenn er fertig ist."}</p>
         </div>
       </div>
       <div className={`drop-ov${dragging ? " show" : ""}`}><span><Icon name="clip" />Dateien hier ablegen</span></div>

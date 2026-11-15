@@ -4,6 +4,7 @@ import { PermissionMode } from "./permissions";
 export const ProviderId = z.enum(["chatgpt", "anthropic", "openai"]);
 export type ProviderId = z.infer<typeof ProviderId>;
 
+
 export const RegisterInput = z.object({
   name: z.string().trim().min(1).max(80),
   email: z.email(),
@@ -21,6 +22,8 @@ export const CreateThreadInput = z.object({
   projectId: z.string().nullable().optional(),
   title: z.string().trim().max(200).optional(),
   permissionMode: PermissionMode.optional(),
+  provider: ProviderId.nullable().optional(),
+  model: z.string().trim().max(120).nullable().optional(),
 });
 
 export const UpdateThreadInput = z.object({
@@ -28,6 +31,8 @@ export const UpdateThreadInput = z.object({
   projectId: z.string().nullable().optional(),
   permissionMode: PermissionMode.optional(),
   pinned: z.boolean().optional(),
+  provider: ProviderId.nullable().optional(),
+  model: z.string().trim().max(120).nullable().optional(),
 });
 
 export const SendMessageInput = z.object({

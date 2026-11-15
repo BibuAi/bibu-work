@@ -6,6 +6,8 @@ export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   projectId: t.projectId,
   title: t.title,
   permissionMode: t.permissionMode,
+  provider: t.provider,
+  model: t.model,
   status: t.status,
   pinned: t.pinned,
   runnerId: t.runnerId,

@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
-import { renderMarkdown } from "@/lib/markdown";
+import { useMemo, useState } from "react";
+import { StreamText } from "./StreamText";
 import { bytes } from "@/lib/format";
 import type { FileDTO, JobDTO, MessageDTO, MessagePart, ToolCallPart } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
@@ -53,10 +53,7 @@ function metaFor(c: ToolCallPart): string {
   return String(v).split("\n")[0]?.slice(0, 120) ?? "";
 }
 
-const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
-  const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className={`md${streaming ? " caret" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
-});
+
 
 function Step({ c }: { c: ToolCallPart }) {
   const [open, setOpen] = useState(false);
@@ -120,23 +117,24 @@ function groupMessages(list: MessageDTO[]): Group[] {
 }
 
 function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: MessageDTO[]; job: JobDTO | null; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; streamingId: string | null; autoOpen: boolean }) {
-  const [open, setOpen] = useState(autoOpen);
+  const [open, setOpen] = useState(false);
   const work: Array<{ kind: "thought"; text: string; key: string } | { kind: "step"; c: ToolCallPart; key: string }> = [];
   const body: Array<{ kind: "text"; text: string; key: string; streaming: boolean } | { kind: "html"; part: Extract<MessagePart, { type: "html" }>; key: string }> = [];
   const fileIds: string[] = [];
-  ms.forEach((m, mi) => {
-    const hasCalls = m.parts.some((p) => p.type === "tool-call");
-    const isLast = mi === ms.length - 1;
-    m.parts.forEach((p, pi) => {
-      const key = `${m.id}-${pi}`;
-      if (p.type === "reasoning" && p.text.trim()) work.push({ kind: "thought", text: p.text, key });
-      else if (p.type === "tool-call") {
-        work.push({ kind: "step", c: p, key });
+  ms.forEach((m) => {
+    let ri = 0;
+    let ti = 0;
+    m.parts.forEach((p) => {
+      if (p.type === "reasoning") {
+        const key = `${m.id}-r${ri++}`;
+        if (p.text.trim()) work.push({ kind: "thought", text: p.text, key });
+      } else if (p.type === "tool-call") {
+        work.push({ kind: "step", c: p, key: p.toolCallId });
         for (const id of p.fileIds ?? []) if (!fileIds.includes(id)) fileIds.push(id);
-      } else if (p.type === "text" && p.text) {
-        if (hasCalls && !isLast) work.push({ kind: "thought", text: p.text, key });
-        else body.push({ kind: "text", text: p.text, key, streaming: m.id === streamingId });
-      } else if (p.type === "html") body.push({ kind: "html", part: p, key });
+      } else if (p.type === "text") {
+        const key = `${m.id}-t${ti++}`;
+        if (p.text) body.push({ kind: "text", text: p.text, key, streaming: m.id === streamingId });
+      } else if (p.type === "html") body.push({ kind: "html", part: p, key: `h-${p.id}` });
     });
   });
   const running = job !== null && ms[0]?.jobId === job.id && (job.status === "running" || job.status === "queued");
@@ -147,11 +145,14 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: Messa
   if (runningStep && runningStep.kind === "step") label = `${labelFor(runningStep.c)}${metaFor(runningStep.c) ? ` · ${metaFor(runningStep.c)}` : ""}`;
   else if (paused) label = "Pausiert";
   else if (!running) {
-    const start = new Date(ms[0]?.createdAt ?? Date.now()).getTime();
-    const end = new Date(ms[ms.length - 1]?.createdAt ?? Date.now()).getTime();
-    label = steps ? `Gearbeitet · ${steps} ${steps === 1 ? "Schritt" : "Schritte"}${end > start ? ` · ${Math.max(1, Math.round((end - start) / 1000))} s` : ""}` : "Fertig";
+    const ownJob = job !== null && ms[0]?.jobId === job.id ? job : null;
+    const start = new Date(ownJob?.startedAt ?? ms[0]?.createdAt ?? Date.now()).getTime();
+    const end = new Date(ownJob?.finishedAt ?? ms[ms.length - 1]?.createdAt ?? Date.now()).getTime();
+    const secs = Math.max(1, Math.round((end - start) / 1000));
+    const stopped = ownJob?.status === "cancelled" ? "Abgebrochen" : ownJob?.status === "failed" ? "Fehlgeschlagen" : null;
+    label = stopped ?? `Gearbeitet für ${secs} s${steps ? ` · ${steps} ${steps === 1 ? "Schritt" : "Schritte"}` : ""}`;
   }
-  const showWork = work.length > 0 || running;
+  const showWork = true;
   return (
     <div className="msg bot">
       <div className="body">
@@ -170,7 +171,7 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: Messa
           </div>
         )}
         {body.map((b) =>
-          b.kind === "text" ? <Markdown key={b.key} text={b.text} streaming={b.streaming} /> : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
+          b.kind === "text" ? <StreamText key={b.key} text={b.text} streaming={b.streaming} /> : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
         )}
         {fileIds.length > 0 && (
           <div className="files-row">
@@ -246,7 +247,7 @@ export function MessageList({ messages, job, files, onOpen, streamingId, autoOpe
           return (
             <div className="reception" key={g.m.id}>
               <small>Empfang</small>
-              <span className={g.m.id === streamingId ? "caret" : ""}>{text}</span>
+              <StreamText text={text} streaming={g.m.id === streamingId} />
             </div>
           );
         }
