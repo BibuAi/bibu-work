@@ -104,7 +104,7 @@ async function scanFolder(a: Row): Promise<Array<{ path: string; size: number; m
   const changes: Array<{ path: string; size: number; mtime: string; change: "neu" | "geändert" }> = [];
   const first = !a.state.files;
   async function walk(d: string, depth: number) {
-    let names: string[] = [];
+    let names: string[];
     try {
       names = await readdir(d);
     } catch {

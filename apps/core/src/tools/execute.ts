@@ -20,7 +20,7 @@ export async function executeTool(ctx: ToolContext, call: ToolCall, tools: Map<s
   const started = Date.now();
   const tool = tools.get(call.toolName);
   let result: ToolResult;
-  let decision = "allow";
+  let decision: string;
   if (!tool) {
     decision = "unknown";
     result = { output: `Werkzeug ${call.toolName} ist in diesem Thread nicht verfügbar.`, isError: true };

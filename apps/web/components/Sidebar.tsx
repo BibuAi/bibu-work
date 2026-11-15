@@ -104,7 +104,7 @@ function ThreadRow({ t, free, active, unread, two, projectName, items }: RowProp
 }
 
 export function Sidebar() {
-  const { me, threads, projects, jobs, sideOpen, setSideOpen, setSearchOpen, openSettings, reloadProjects, toast, prefs, wakeups, reloadWakeups, seen } = useApp();
+  const { me, threads, projects, jobs, setSideOpen, setSearchOpen, openSettings, reloadProjects, toast, prefs, wakeups, reloadWakeups, seen } = useApp();
   const pathname = usePathname();
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);

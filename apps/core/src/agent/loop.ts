@@ -76,8 +76,8 @@ export async function runJob(jobId: string): Promise<void> {
   const monitor = settings.monitor;
   let consecutiveErrors = 0;
   const recentCalls: string[] = [];
-  let finalStatus: "paused" | "cancelled" | "done" | "failed" = "done";
-  let finalReason: string | null = null;
+  let finalStatus: "paused" | "cancelled" | "done" | "failed";
+  let finalReason: string | null;
 
   try {
     let resolved;

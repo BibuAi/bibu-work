@@ -1,5 +1,5 @@
 import { and, eq, isNull, or } from "drizzle-orm";
-import { memories, projects, threads } from "@bibu/db";
+import { memories, projects, type threads } from "@bibu/db";
 import { permissionModeLabels, type PermissionMode } from "@bibu/shared";
 import { db } from "../db";
 import { getUserSettings } from "../services/settings";

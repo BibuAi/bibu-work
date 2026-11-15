@@ -4,7 +4,7 @@ self.addEventListener("push", (event) => {
   let data = { title: "BibuWork", body: "", url: "/" };
   try {
     data = Object.assign(data, event.data ? event.data.json() : {});
-  } catch (e) {
+  } catch {
     data.body = event.data ? event.data.text() : "";
   }
   event.waitUntil(self.registration.showNotification(data.title, { body: data.body, icon: "/icon.svg", badge: "/icon.svg", data: { url: data.url } }));

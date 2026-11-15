@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { WebSocketServer, type WebSocket } from "ws";
 import { runners } from "@bibu/db";
 import {
-  CoreToRunner,
+  type CoreToRunner,
   RunnerToCore,
   runnerMethods,
   type RunnerInfo,

@@ -45,7 +45,7 @@ export async function runModelStep(opts: {
   let error: string | null = null;
   const fnTools = opts.tools && opts.tools.size ? functionTools(opts.tools) : undefined;
 
-  let stream: ReadableStream<LanguageModelV4StreamPart> | null = null;
+  let stream: ReadableStream<LanguageModelV4StreamPart>;
   for (let attempt = 0; ; attempt++) {
     try {
       stream = (

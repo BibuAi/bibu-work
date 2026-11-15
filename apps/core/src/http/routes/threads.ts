@@ -261,7 +261,7 @@ export async function listWorkspace(root: string) {
   const base = path.resolve(env.DATA_DIR, normalizeRelPath(root));
   const entries: Array<{ name: string; path: string; type: "file" | "dir"; size: number; mtime: string }> = [];
   async function walk(dir: string, depth: number) {
-    let names: string[] = [];
+    let names: string[];
     try {
       names = await readdir(dir);
     } catch {
