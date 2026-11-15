@@ -186,6 +186,7 @@ export async function runJob(jobId: string): Promise<void> {
         call.isError = Boolean(result.isError);
         call.durationMs = Date.now() - started;
         if (result.fileIds?.length) call.fileIds = result.fileIds;
+        if (result.preview) call.preview = result.preview;
         if (result.html) parts.push({ type: "html", id: call.toolCallId, title: result.html.title, html: result.html.html });
         if (result.isError) stepErrors++;
         recentCalls.push(callSignature(call));

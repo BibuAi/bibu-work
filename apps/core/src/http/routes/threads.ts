@@ -12,7 +12,9 @@ import { getThread } from "../../agent/threads";
 import { getUserSettings } from "../../services/settings";
 import { runnerHub } from "../../runner/hub";
 import { closeBrowserSession } from "../../services/browser";
-import { removeWorkspace, storeUpload, toFileDTO, absPath, mediaTypeFor, fileHeaders } from "../../services/files";
+import { removeWorkspace, storeUpload, toFileDTO, absPath, mediaTypeFor, fileHeaders, fileExists, registerAgentFile } from "../../services/files";
+import { z } from "zod";
+import { markdownToDocx } from "../../services/docx";
 import { env } from "../../env";
 import { readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -214,6 +216,31 @@ threadRoutes.post("/:id/uploads", async (c) => {
   }
   bus.thread(t.id, { type: "files.changed" });
   return c.json(out);
+});
+
+threadRoutes.post("/:id/export-docx", async (c) => {
+  const u = c.get("user");
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  const input = await body(c, z.object({ markdown: z.string().min(1).max(500_000), title: z.string().max(200).optional() }));
+  const buf = await markdownToDocx(input.title, input.markdown);
+  const name = `${(input.title || t.title).replace(/[^\p{L}\p{N} ._-]+/gu, "").trim().slice(0, 80) || "Antwort"}.docx`;
+  return new Response(new Uint8Array(buf), {
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+    },
+  });
+});
+
+threadRoutes.post("/:id/attach", async (c) => {
+  const u = c.get("user");
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  const { path: rel } = await body(c, z.object({ path: z.string().min(1) }));
+  const root = workspaceFor(u.id, t);
+  if (!(await fileExists(root, rel))) notFound("Datei");
+  return c.json(await registerAgentFile({ userId: u.id, root, rel, threadId: t.id, projectId: t.projectId }));
 });
 
 threadRoutes.get("/:id/workspace", async (c) => {

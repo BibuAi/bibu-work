@@ -18,6 +18,8 @@ const TABS: Array<[string, string]> = [
   ["model", "Modell"],
   ["notif", "Benachrichtigungen"],
   ["general", "Allgemein"],
+  ["look", "Darstellung"],
+  ["side", "Seitenleiste"],
   ["keys", "Tastenkürzel"],
 ];
 
@@ -301,6 +303,46 @@ function GeneralPane() {
   );
 }
 
+function LookPane() {
+  const { prefs, setPrefs } = useApp();
+  return (
+    <div>
+      <div className="pref">
+        <div><div className="pref-t">Schriftgröße</div><div className="pref-s">Gilt für die gesamte Oberfläche auf diesem Gerät</div></div>
+        <Seg value={prefs.fs} options={[["Klein", "Klein"], ["Normal", "Normal"], ["Groß", "Groß"]]} onChange={(v) => setPrefs({ fs: v })} />
+      </div>
+      <div className="pref">
+        <div><div className="pref-t">Arbeitsverlauf aufgeklappt</div><div className="pref-s">Zeigt die Schritte im Chat von Anfang an</div></div>
+        <Switch on={prefs.autoOpen} label="Arbeitsverlauf aufgeklappt" onChange={(v) => setPrefs({ autoOpen: v })} />
+      </div>
+    </div>
+  );
+}
+
+function SidePane() {
+  const { prefs, setPrefs } = useApp();
+  return (
+    <>
+      <p className="dlg-sub">Wähle, wie deine Threads in der Seitenleiste angezeigt werden.</p>
+      <div className="side-opts">
+        {([["flat", "Nur Threads", "Eine einfache Liste, sortiert nach Aktivität"], ["projects", "Mit Projekten", "Threads sind nach Projekten gruppiert"]] as const).map(([v, t, d]) => (
+          <button key={v} className="side-opt" aria-pressed={prefs.sideMode === v} onClick={() => setPrefs({ sideMode: v })}>
+            <span className={`so-prev so-${v}`}><i /><i /><i /><i /></span>
+            <span className="pref-t">{t}</span>
+            <span className="pref-s">{d}</span>
+          </button>
+        ))}
+      </div>
+      <div>
+        <div className="pref">
+          <div><div className="pref-t">Projektname anzeigen</div><div className="pref-s">Zeigt in der einfachen Liste unter jedem Thread das Projekt</div></div>
+          <Switch on={prefs.pTag} label="Projektname anzeigen" onChange={(v) => setPrefs({ pTag: v })} />
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function SettingsDialog() {
   const { settingsOpen, closeSettings, openSettings } = useApp();
   return (
@@ -315,6 +357,8 @@ export function SettingsDialog() {
           {settingsOpen === "model" && <ModelPane />}
           {settingsOpen === "notif" && <NotifPane />}
           {settingsOpen === "general" && <GeneralPane />}
+          {settingsOpen === "look" && <LookPane />}
+          {settingsOpen === "side" && <SidePane />}
           {settingsOpen === "keys" && (
             <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span>{a}</span><span className="kb">{b}</span></div>)}</div>
           )}

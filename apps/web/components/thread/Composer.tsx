@@ -5,7 +5,7 @@ import type { JobDTO, ProjectDTO } from "@/lib/types";
 import { Icon } from "../Icon";
 import { Menu, type MenuItem } from "../ui";
 
-export type PendingAttachment = { key: string; name: string; file?: File; fileId?: string; uploading?: boolean };
+export type PendingAttachment = { key: string; name: string; file?: File; fileId?: string; path?: string; uploading?: boolean };
 
 export function Composer(props: {
   disabled: boolean;
@@ -19,6 +19,8 @@ export function Composer(props: {
   projects: ProjectDTO[] | null;
   onProject?: (id: string | null) => void;
   onProjectClick?: () => void;
+  projectFileItems: MenuItem[];
+  filesMenuItems: MenuItem[];
   job: JobDTO | null;
   onSend: (text: string) => Promise<boolean>;
   onControl: (a: "pause" | "resume" | "cancel") => void;
@@ -96,7 +98,16 @@ export function Composer(props: {
             if (files.length) props.onAddFiles(files);
           }}
         />
-        <button className="icon-btn sm" onClick={() => fileInput.current?.click()} aria-label="Datei anhängen" title="Datei anhängen"><Icon name="clip" /></button>
+        <Menu
+          dir="up"
+          items={[
+            { label: "Vom Gerät hochladen", icon: "clip", sub: "Oder Dateien ins Fenster ziehen", onClick: () => fileInput.current?.click() },
+            ...(props.projectFileItems.length ? [{ sep: true as const }, ...props.projectFileItems] : []),
+          ]}
+          trigger={({ onClick, open }) => (
+            <button className="icon-btn sm" onClick={onClick} aria-haspopup="menu" aria-expanded={open} aria-label="Datei anhängen" title="Datei anhängen"><Icon name="clip" /></button>
+          )}
+        />
         {props.projects && props.onProject ? (
           <Menu
             dir="up"
@@ -110,7 +121,13 @@ export function Composer(props: {
             )}
           />
         ) : (
-          <button className="proj-chip" onClick={props.onProjectClick} title="Dateien"><Icon name="folder" /><span>{props.project?.name ?? "Dateien"}</span></button>
+          <Menu
+            dir="up"
+            items={props.filesMenuItems}
+            trigger={({ onClick, open }) => (
+              <button className="proj-chip" onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Dateien"><Icon name="folder" /><span>{props.project?.name ?? "Dateien"}</span></button>
+            )}
+          />
         )}
         <span className="spacer" />
         <Menu

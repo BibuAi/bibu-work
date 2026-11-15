@@ -27,7 +27,37 @@ type Models = {
 type Audit = { id: string; userName: string | null; tool: string; category: string; permissionMode: string; decision: string; status: string; durationMs: number | null; input: unknown; output: string | null; createdAt: string; threadId: string | null };
 type Runner = { id: string; name: string; labels: string[]; capabilities: string[]; version: string; connected: boolean; lastSeenAt: string; boxes: Array<{ threadId: string; running: boolean; lastUsedAt: string }> };
 
-type Tab = "users" | "invites" | "models" | "audit" | "runners";
+type Tab = "users" | "invites" | "models" | "audit" | "runners" | "inst";
+type Instance = { appUrl: string; version: string; users: number; threads: number; firecrawl: string; browserless: string; dataDir: string };
+
+function InstanceTab() {
+  const [i, setI] = useState<Instance | null>(null);
+  useEffect(() => {
+    void get<Instance>("/admin/instance").then(setI);
+  }, []);
+  if (!i) return null;
+  const rows: Array<[string, string]> = [
+    ["Betrieb", "Selbst gehostet auf deinem Server"],
+    ["Adresse", i.appUrl],
+    ["Version", i.version],
+    ["Lizenz", "Open Source, MIT"],
+    ["Nutzer", String(i.users)],
+    ["Threads", String(i.threads)],
+    ["Firecrawl", i.firecrawl],
+    ["Browserless", i.browserless],
+    ["Daten", i.dataDir],
+  ];
+  return (
+    <>
+      <div className="pg-list">
+        {rows.map(([k, v]) => (
+          <Row key={k} main={k} sub={<span className={k === "Adresse" || k === "Firecrawl" || k === "Browserless" || k === "Daten" ? "mono" : undefined}>{v}</span>} />
+        ))}
+      </div>
+      <p className="pg-foot">Sicherung: Volumes postgres-data und bibuwork-data regelmäßig sichern, zum Beispiel mit pg_dump und einem Backup des Daten Volumes.</p>
+    </>
+  );
+}
 
 function UsersTab() {
   const { me, toast } = useApp();
@@ -319,12 +349,13 @@ export default function AdminPage() {
   return (
     <PageShell title="Admin">
       <PageHead title="Admin" sub="Verwalte Nutzer, Einladungen, Modelle, Limits und sieh das Protokoll." />
-      <Tabs<Tab> value={tab} options={[["users", "Nutzer"], ["invites", "Einladungen"], ["models", "Modelle"], ["audit", "Protokoll"], ["runners", "Runner"]]} onChange={setTab} />
+      <Tabs<Tab> value={tab} options={[["users", "Nutzer"], ["invites", "Einladungen"], ["models", "Modelle"], ["audit", "Protokoll"], ["runners", "Runner"], ["inst", "Instanz"]]} onChange={setTab} />
       {tab === "users" && <UsersTab />}
       {tab === "invites" && <InvitesTab />}
       {tab === "models" && <ModelsTab />}
       {tab === "audit" && <AuditTab />}
       {tab === "runners" && <RunnersTab />}
+      {tab === "inst" && <InstanceTab />}
     </PageShell>
   );
 }

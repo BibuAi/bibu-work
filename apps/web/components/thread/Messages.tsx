@@ -6,6 +6,7 @@ import { bytes } from "@/lib/format";
 import type { FileDTO, JobDTO, MessageDTO, MessagePart, ToolCallPart } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
+import { Menu } from "../ui";
 import { HtmlCard } from "./HtmlCard";
 
 export type OpenTarget = { kind: "file"; file: FileDTO } | { kind: "html"; title: string; html: string } | { kind: "path"; path: string };
@@ -116,8 +117,57 @@ function groupMessages(list: MessageDTO[]): Group[] {
   return out;
 }
 
-function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: MessageDTO[]; job: JobDTO | null; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; streamingId: string | null; autoOpen: boolean }) {
-  const [open, setOpen] = useState(false);
+function download(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function LiveBrowser({ c, live, onShow }: { c: ToolCallPart; live: boolean; onShow: () => void }) {
+  const input = (c.input ?? {}) as { url?: string };
+  const url = c.preview?.url ?? input.url ?? "";
+  return (
+    <div className="live in">
+      <div className="live-clip">
+        <div className="live-box">
+          <div className="live-bar">
+            <span className="live-dots"><i /><i /><i /></span>
+            <span className="live-url">{url || "Browser startet"}</span>
+            <span className={`live-badge${live ? "" : " ended"}`}><i />{live ? "Live" : "Beendet"}</span>
+            <button className="icon-btn sm live-open" onClick={onShow} aria-label="In der Seitenleiste öffnen" title="In der Seitenleiste öffnen"><Icon name="panel" /></button>
+          </div>
+          <div className="live-screen">
+            {c.preview?.fileId ? (
+              <img className="shot blurin" key={c.preview.fileId} src={`/api/files/${c.preview.fileId}`} alt={c.preview.title} />
+            ) : (
+              <div className="live-page"><div className="skel"><i style={{ width: "55%" }} /><i style={{ width: "80%" }} /><i style={{ width: "68%" }} /></div></div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type BotProps = {
+  ms: MessageDTO[];
+  job: JobDTO | null;
+  files: Map<string, FileDTO>;
+  onOpen: (t: OpenTarget) => void;
+  streamingId: string | null;
+  autoOpen: boolean;
+  threadId: string;
+  onRetry: (() => void) | null;
+  onShowBrowser: () => void;
+};
+
+function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser }: BotProps) {
+  const [open, setOpen] = useState(autoOpen);
   const work: Array<{ kind: "thought"; text: string; key: string } | { kind: "step"; c: ToolCallPart; key: string }> = [];
   const body: Array<{ kind: "text"; text: string; key: string; streaming: boolean } | { kind: "html"; part: Extract<MessagePart, { type: "html" }>; key: string }> = [];
   const fileIds: string[] = [];
@@ -152,6 +202,19 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: Messa
     const stopped = ownJob?.status === "cancelled" ? "Abgebrochen" : ownJob?.status === "failed" ? "Fehlgeschlagen" : null;
     label = stopped ?? `Gearbeitet für ${secs} s${steps ? ` · ${steps} ${steps === 1 ? "Schritt" : "Schritte"}` : ""}`;
   }
+  const browserCalls = work.filter((w): w is { kind: "step"; c: ToolCallPart; key: string } => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
+  const lastBrowser = browserCalls[browserCalls.length - 1];
+  const textAll = body
+    .filter((b) => b.kind === "text")
+    .map((b) => (b.kind === "text" ? b.text : ""))
+    .join(String.fromCharCode(10, 10));
+  const exportDocx = async () => {
+    const res = await fetch(`/api/threads/${threadId}/export-docx`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: textAll }) });
+    if (!res.ok) return;
+    const disp = res.headers.get("content-disposition") ?? "";
+    const name = disp.includes("UTF-8''") ? decodeURIComponent(disp.split("UTF-8''")[1] ?? "") : "Antwort.docx";
+    download(name || "Antwort.docx", await res.blob());
+  };
   const showWork = true;
   return (
     <div className="msg bot">
@@ -170,6 +233,7 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: Messa
             </div>
           </div>
         )}
+        {lastBrowser && <LiveBrowser c={lastBrowser.c} live={running} onShow={onShowBrowser} />}
         {body.map((b) =>
           b.kind === "text" ? <StreamText key={b.key} text={b.text} streaming={b.streaming} /> : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
         )}
@@ -182,16 +246,25 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen }: { ms: Messa
           </div>
         )}
       </div>
-      {body.some((b) => b.kind === "text") && (
+      {textAll && !running && (
         <div className="actions">
-          <button
-            className="icon-btn sm"
-            title="Kopieren"
-            aria-label="Kopieren"
-            onClick={() => void navigator.clipboard?.writeText(body.filter((b) => b.kind === "text").map((b) => (b.kind === "text" ? b.text : "")).join("\n\n"))}
-          >
+          <button className="icon-btn sm" title="Kopieren" aria-label="Kopieren" onClick={() => void navigator.clipboard?.writeText(textAll)}>
             <Icon name="copy" />
           </button>
+          <Menu
+            dir="up"
+            items={[
+              { heading: "Exportieren als" },
+              { label: "Word (.docx)", icon: "file", onClick: () => void exportDocx() },
+              { label: "Markdown (.md)", icon: "file", onClick: () => download("Antwort.md", new Blob([textAll], { type: "text/markdown" })) },
+            ]}
+            trigger={({ onClick }) => <button className="icon-btn sm" title="Exportieren" aria-label="Exportieren" onClick={onClick}><Icon name="download" /></button>}
+          />
+          {onRetry && (
+            <button className="icon-btn sm" title="Neu generieren" aria-label="Neu generieren" onClick={onRetry}>
+              <Icon name="retry" />
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -211,11 +284,35 @@ const noticeIcon: Record<string, IconName> = {
   trigger: "clock",
 };
 
-export function MessageList({ messages, job, files, onOpen, streamingId, autoOpen }: { messages: MessageDTO[]; job: JobDTO | null; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; streamingId: string | null; autoOpen: boolean }) {
+export function MessageList({
+  messages,
+  job,
+  files,
+  onOpen,
+  streamingId,
+  autoOpen,
+  threadId,
+  onRetry,
+  onShowBrowser,
+}: {
+  messages: MessageDTO[];
+  job: JobDTO | null;
+  files: Map<string, FileDTO>;
+  onOpen: (t: OpenTarget) => void;
+  streamingId: string | null;
+  autoOpen: boolean;
+  threadId: string;
+  onRetry: (text: string) => void;
+  onShowBrowser: () => void;
+}) {
   const groups = useMemo(() => groupMessages(messages), [messages]);
+  const lastBot = groups.reduce((acc, g, i) => (g.type === "bot" ? i : acc), -1);
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
+  const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused");
   return (
     <>
-      {groups.map((g) => {
+      {groups.map((g, gi) => {
         if (g.type === "user") {
           const text = g.m.parts.filter((p) => p.type === "text").map((p) => (p.type === "text" ? p.text : "")).join("\n");
           const atts = g.m.parts.filter((p): p is Extract<MessagePart, { type: "file" }> => p.type === "file");
@@ -251,7 +348,20 @@ export function MessageList({ messages, job, files, onOpen, streamingId, autoOpe
             </div>
           );
         }
-        return <BotBlock key={g.ms[0]?.id} ms={g.ms} job={job} files={files} onOpen={onOpen} streamingId={streamingId} autoOpen={autoOpen} />;
+        return (
+          <BotBlock
+            key={g.ms[0]?.id}
+            ms={g.ms}
+            job={job}
+            files={files}
+            onOpen={onOpen}
+            streamingId={streamingId}
+            autoOpen={autoOpen}
+            threadId={threadId}
+            onRetry={gi === lastBot && !busy && lastUserText ? () => onRetry(lastUserText) : null}
+            onShowBrowser={onShowBrowser}
+          />
+        );
       })}
     </>
   );

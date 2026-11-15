@@ -30,6 +30,15 @@ export default function WorkflowEditPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const liveRun = runs.find((r) => r.status === "running" || r.status === "queued" || r.status === "paused") ?? null;
+  useEffect(() => {
+    if (isNew || !liveRun) return;
+    const t = setInterval(() => {
+      void get<{ workflow: Workflow; runs: WorkflowRun[] }>(`/workflows/${id}`).then((r) => setRuns(r.runs));
+    }, 2500);
+    return () => clearInterval(t);
+  }, [id, isNew, liveRun?.id]);
+
   useEffect(() => {
     if (isNew) return;
     get<{ workflow: Workflow; runs: WorkflowRun[] }>(`/workflows/${id}`).then((r) => {
@@ -100,6 +109,26 @@ export default function WorkflowEditPage() {
         </div>
       </div>
 
+      {liveRun && saved && (
+        <div className="pg-card run-card">
+          <div className="run-h">
+            <span className="pg-card-t">{liveRun.status === "paused" ? "Lauf pausiert" : "Lauf aktiv"}</span>
+            <span className="spacer" />
+            {liveRun.threadId && <Link className="btn ghost sm" href={`/t/${liveRun.threadId}`} style={{ display: "inline-flex", alignItems: "center" }}>Thread öffnen</Link>}
+          </div>
+          {saved.steps.map((s, i) => {
+            const st = i < liveRun.currentStep ? "done" : i === liveRun.currentStep ? (liveRun.status === "paused" ? "" : "run") : "";
+            return (
+              <div className="rs-row" key={s.id}>
+                <span className={`rs-ic ${st}`}>{st === "done" && <Icon name="check" />}</span>
+                <span className="item-text">{s.title}</span>
+                <span className="rs-res">{st === "done" ? "Erledigt" : st === "run" ? "Läuft" : i === liveRun.currentStep ? "Pausiert" : "Wartet"}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <h3 className="pg-h3">Parameter</h3>
       <div className="ed-list">
         {draft.params.map((p, i) => (
@@ -118,9 +147,10 @@ export default function WorkflowEditPage() {
       <h3 className="pg-h3">Schritte</h3>
       <div className="ed-list">
         {draft.steps.map((s, i) => {
-          const active = runs.find((r) => r.status === "running")?.currentStep === i;
+          const active = liveRun?.status === "running" && liveRun.currentStep === i;
+          const done = liveRun !== null && liveRun.currentStep > i;
           return (
-            <div className={`ed-step${active ? " run" : ""}`} key={s.id}>
+            <div className={`ed-step${active ? " run" : ""}${done ? " done" : ""}`} key={s.id}>
               <div className="ed-top">
                 <span className="ed-n">{i + 1}</span>
                 <input className="fld sm grow" placeholder="Titel des Schritts" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} />

@@ -13,8 +13,10 @@ export type ToolCallPart = {
   isError?: boolean;
   durationMs?: number;
   fileIds?: string[];
+  preview?: ToolPreview;
   providerMetadata?: ProviderMeta;
 };
+export type ToolPreview = { kind: "browser"; url: string; title: string; fileId: string | null };
 export type FilePart = { type: "file"; fileId: string; name: string; mediaType: string; size: number };
 export type HtmlPart = { type: "html"; id: string; title: string; html: string };
 export type NoticePart = {

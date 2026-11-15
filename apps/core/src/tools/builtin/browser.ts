@@ -95,6 +95,6 @@ export const browserTool = defineTool({
     ]
       .filter(Boolean)
       .join("\n\n");
-    return { output: out, summary: snap.title || snap.url };
+    return { output: out, summary: snap.title || snap.url, preview: { kind: "browser", url: snap.url, title: snap.title, fileId: screenshotFileId } };
   },
 });

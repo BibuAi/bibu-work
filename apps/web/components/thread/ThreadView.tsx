@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ApiError, get, patch, post, subscribe, upload } from "@/lib/api";
+import { ApiError, del, get, patch, post, subscribe, upload } from "@/lib/api";
 import type { CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ProviderId, ThreadDTO, ThreadEvent } from "@/lib/types";
 import type { MenuItem } from "../ui";
 import { PermissionDock } from "./PermissionDock";
@@ -38,7 +38,7 @@ function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" 
 
 export function ThreadView({ threadId, projectId: initialProject }: { threadId?: string; projectId?: string }) {
   const router = useRouter();
-  const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings } = useApp();
+  const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
   const [data, setData] = useState<ThreadData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [files, setFiles] = useState<Map<string, FileDTO>>(new Map());
@@ -68,6 +68,22 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   }, [setPanel]);
 
   useEffect(() => setNewProject(initialProject ?? null), [initialProject]);
+
+  const [wsFiles, setWsFiles] = useState<Array<{ path: string; name: string; size: number }>>([]);
+  useEffect(() => {
+    const url = threadId ? `/threads/${threadId}/workspace` : newProject ? `/projects/${newProject}/files` : null;
+    if (!url) return setWsFiles([]);
+    let alive = true;
+    get<Array<{ path: string; name: string; type: string; size: number }>>(url).then(
+      (list) => alive && setWsFiles(list.filter((e) => e.type === "file").map((e) => ({ path: e.path, name: e.name, size: e.size }))),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [threadId, newProject, filesVersion]);
+
+  const sleepingWake = threadId ? wakeups.find((w) => w.threadId === threadId) : undefined;
 
   useEffect(() => {
     let alive = true;
@@ -164,6 +180,10 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   }, [data?.messages, atBottom]);
 
   const thread = data?.thread ?? null;
+
+  useEffect(() => {
+    if (threadId && thread) markSeen(threadId);
+  }, [threadId, thread?.lastActivityAt, thread?.status, data?.messages.length, markSeen]);
   const project = useMemo(() => projects.find((p) => p.id === (thread ? thread.projectId : newProject)) ?? null, [projects, thread, newProject]);
   const mode: PermissionMode = thread?.permissionMode ?? newMode ?? me?.settings.defaultPermissionMode ?? "text";
   const selProvider: ProviderId | null = (thread ? thread.provider : newModel?.provider) ?? modelOptions?.defaultProvider ?? null;
@@ -217,15 +237,36 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
     }
   }
 
+  async function addPath(path: string) {
+    const name = path.split("/").pop() ?? path;
+    if (attachments.some((a) => a.path === path)) return;
+    if (!threadId) return setAttachments((a) => [...a, { key: `a${++attSeq.current}`, name, path }]);
+    try {
+      const f = await post<FileDTO>(`/threads/${threadId}/attach`, { path });
+      setFiles((m) => new Map(m).set(f.id, f));
+      setAttachments((a) => [...a, { key: `a${++attSeq.current}`, name: f.name, fileId: f.id, path }]);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Anhängen fehlgeschlagen");
+    }
+  }
+
   async function send(text: string): Promise<boolean> {
     try {
       let id = threadId;
       let fileIds = attachments.filter((a) => a.fileId).map((a) => a.fileId as string);
+      if (sleepingWake) {
+        await Promise.all(wakeups.filter((w) => w.threadId === threadId).map((w) => del(`/automations/${w.id}`)));
+        void reloadWakeups();
+      }
       if (!id) {
         const t = await post<ThreadDTO>("/threads", { projectId: newProject, permissionMode: mode, provider: newModel?.provider ?? null, model: newModel?.model ?? null });
         id = t.id;
         const pending = attachments.filter((a) => a.file).map((a) => a.file as File);
         if (pending.length) fileIds = (await upload<FileDTO[]>(`/threads/${id}/uploads`, pending)).map((f) => f.id);
+        for (const a of attachments.filter((x) => x.path && !x.fileId)) {
+          const f = await post<FileDTO>(`/threads/${id}/attach`, { path: a.path });
+          fileIds.push(f.id);
+        }
       }
       await post(`/threads/${id}/messages`, { text, fileIds });
       setAttachments([]);
@@ -317,7 +358,22 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
               )}
             </div>
           ) : (
-            data && <MessageList messages={data.messages} job={job} files={files} onOpen={openTarget} streamingId={job?.status === "running" ? streamingId : null} autoOpen={job?.status === "running"} />
+            data && threadId && (
+              <MessageList
+                messages={data.messages}
+                job={job}
+                files={files}
+                onOpen={openTarget}
+                streamingId={job?.status === "running" ? streamingId : null}
+                autoOpen={prefs.autoOpen}
+                threadId={threadId}
+                onRetry={(t) => void send(t)}
+                onShowBrowser={() => {
+                  setFocus(`browser:${Date.now()}`);
+                  setPanelOpen(true);
+                }}
+              />
+            )
           )}
         </div>
       </div>
@@ -331,6 +387,20 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           {job?.status === "paused" && job.pauseReason && !blockReason && (
             <div className="banner"><Icon name="pause" />{job.pauseReason}<button className="btn solid sm" onClick={() => void control("resume")}>Fortsetzen</button></div>
           )}
+          {sleepingWake && (
+            <div className="banner sleep">
+              <Icon name="moon" />
+              <span>Schläft bis {new Date(sleepingWake.at).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Eine neue Nachricht weckt den Thread.</span>
+              <button
+                className="btn ghost sm"
+                onClick={() =>
+                  void Promise.all(wakeups.filter((w) => w.threadId === threadId).map((w) => post(`/automations/${w.id}/run`))).then(() => setTimeout(() => void reloadWakeups(), 1500))
+                }
+              >
+                Jetzt aufwecken
+              </button>
+            </div>
+          )}
           <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} />
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
@@ -343,6 +413,27 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             project={project}
             projects={threadId ? null : projects}
             onProject={threadId ? undefined : setNewProject}
+            projectFileItems={
+              wsFiles.length
+                ? [
+                    { heading: project ? `Aus „${project.name}“` : "Aus diesem Thread" },
+                    ...wsFiles.slice(0, 40).map<MenuItem>((f) => ({ label: f.path, icon: "file", onClick: () => void addPath(f.path) })),
+                  ]
+                : []
+            }
+            filesMenuItems={[
+              { heading: project ? `Dateien in „${project.name}“` : "Dateien dieses Threads" },
+              ...(wsFiles.length ? wsFiles.slice(0, 40).map<MenuItem>((f) => ({ label: f.path, icon: "file", onClick: () => openTarget({ kind: "path", path: f.path }) })) : [{ heading: "Noch keine Dateien" }]),
+              { sep: true },
+              {
+                label: "Alle Dateien anzeigen",
+                icon: "folder",
+                onClick: () => {
+                  setFocus(`files:${Date.now()}`);
+                  setPanelOpen(true);
+                },
+              },
+            ]}
             onProjectClick={() => {
               setFocus(`files:${Date.now()}`);
               setPanelOpen(true);

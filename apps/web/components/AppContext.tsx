@@ -6,6 +6,21 @@ import type { JobDTO, Me, NotificationDTO, ProjectDTO, ThreadDTO, UserEvent } fr
 
 type Toast = { id: number; text: string; action?: { label: string; fn: () => void } };
 
+export type Prefs = { fs: "Klein" | "Normal" | "Groß"; autoOpen: boolean; sideMode: "projects" | "flat"; pTag: boolean };
+export type Wakeup = { id: string; threadId: string; at: string; note: string; createdBy: "user" | "agent" };
+
+const defaultPrefs: Prefs = { fs: "Normal", autoOpen: false, sideMode: "projects", pTag: true };
+const FS: Record<Prefs["fs"], string> = { Klein: "14px", Normal: "15px", Groß: "16.5px" };
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...(JSON.parse(raw) as T) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 type Ctx = {
   me: Me | null;
   threads: ThreadDTO[];
@@ -30,6 +45,12 @@ type Ctx = {
   panelOpen: boolean;
   setPanelOpen: (v: boolean) => void;
   onUserEvent: (fn: (e: UserEvent) => void) => () => void;
+  prefs: Prefs;
+  setPrefs: (p: Partial<Prefs>) => void;
+  wakeups: Wakeup[];
+  reloadWakeups: () => Promise<void>;
+  seen: Record<string, string>;
+  markSeen: (threadId: string) => void;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -53,6 +74,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<ReactNode>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const listeners = useRef(new Set<(e: UserEvent) => void>());
+  const [prefs, setPrefsState] = useState<Prefs>(defaultPrefs);
+  const [wakeups, setWakeups] = useState<Wakeup[]>([]);
+  const [seen, setSeen] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setPrefsState(readJson("bibu.prefs", defaultPrefs));
+    setSeen(readJson<Record<string, string>>("bibu.seen", {}));
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--fs", FS[prefs.fs]);
+  }, [prefs.fs]);
+
+  const setPrefs = useCallback((p: Partial<Prefs>) => {
+    setPrefsState((cur) => {
+      const next = { ...cur, ...p };
+      try {
+        localStorage.setItem("bibu.prefs", JSON.stringify(next));
+      } catch {
+        return next;
+      }
+      return next;
+    });
+  }, []);
+
+  const markSeen = useCallback((threadId: string) => {
+    setSeen((cur) => {
+      const next = { ...cur, [threadId]: new Date().toISOString() };
+      try {
+        localStorage.setItem("bibu.seen", JSON.stringify(next));
+      } catch {
+        return next;
+      }
+      return next;
+    });
+  }, []);
+
+  const reloadWakeups = useCallback(async () => setWakeups(await get<Wakeup[]>("/automations/wakeups")), []);
   const toastSeq = useRef(0);
 
   const reloadMe = useCallback(async () => setMe(await get<Me>("/me")), []);
@@ -71,13 +130,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void reloadThreads();
     void reloadProjects();
     void reloadNotifications();
+    void reloadWakeups();
+    const wt = setInterval(() => void reloadWakeups(), 60_000);
     if (typeof window !== "undefined" && window.innerWidth < 861) setSideOpen(false);
-  }, [reloadMe, reloadThreads, reloadProjects, reloadNotifications]);
+    return () => clearInterval(wt);
+  }, [reloadMe, reloadThreads, reloadProjects, reloadNotifications, reloadWakeups]);
 
   useEffect(() => {
     return subscribe<UserEvent>(
       "/events",
       (e) => {
+        if (e.type === "thread.updated" && e.thread.status === "running") void reloadWakeups();
         if (e.type === "thread.updated") {
           setThreads((list) => {
             const rest = list.filter((t) => t.id !== e.thread.id);
@@ -100,7 +163,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void reloadThreads();
       },
     );
-  }, [reloadMe, reloadProjects, reloadThreads]);
+  }, [reloadMe, reloadProjects, reloadThreads, reloadWakeups]);
 
   const onUserEvent = useCallback((fn: (e: UserEvent) => void) => {
     listeners.current.add(fn);
@@ -134,8 +197,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       panelOpen,
       setPanelOpen,
       onUserEvent,
+      prefs,
+      setPrefs,
+      wakeups,
+      reloadWakeups,
+      seen,
+      markSeen,
     }),
-    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, toasts, settingsOpen, searchOpen, sideOpen, panel, panelOpen, onUserEvent],
+    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, toasts, settingsOpen, searchOpen, sideOpen, panel, panelOpen, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

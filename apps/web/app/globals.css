@@ -124,3 +124,13 @@ body:has(.auth-page) { overflow: auto; }
 .wk-list > .wk-row { animation: rise .3s var(--ease) backwards; }
 .chat-row.waiting .chat { color: var(--ink); font-weight: 500; }
 .chat-row.waiting .when { color: var(--warn); font-weight: 500; }
+
+.banner.sleep { background: var(--sunken); color: var(--ink-2); }
+.st .err-ic { color: #B3261E; animation: none; }
+.proj-row .pc.flat { transform: none; }
+.chat-row.unread .chat .item-text { color: var(--ink); font-weight: 500; }
+.live { margin-top: -4px; }
+.live-box .shot { max-height: 420px; object-fit: cover; object-position: top; }
+.live-open { margin-left: 2px; }
+.run-card .rs-row .item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions .pop .menu { min-width: 200px; }

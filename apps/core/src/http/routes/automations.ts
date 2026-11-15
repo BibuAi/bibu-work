@@ -172,6 +172,19 @@ async function prepare(userId: string, input: AutomationInput, existing: Automat
   };
 }
 
+automationRoutes.get("/wakeups", async (c) => {
+  const rows = await db
+    .select()
+    .from(automations)
+    .where(and(eq(automations.userId, c.get("user").id), eq(automations.kind, "wake"), eq(automations.enabled, true)));
+  return c.json(
+    rows
+      .map((a) => ({ id: a.id, threadId: String(a.config.threadId ?? ""), at: String(a.config.at ?? ""), note: String(a.config.note ?? ""), createdBy: a.createdBy }))
+      .filter((w) => w.threadId && w.at)
+      .sort((x, y) => x.at.localeCompare(y.at)),
+  );
+});
+
 automationRoutes.get("/", async (c) => {
   const rows = await db.select().from(automations).where(eq(automations.userId, c.get("user").id)).orderBy(desc(automations.createdAt));
   return c.json(rows.map(autoDTO));

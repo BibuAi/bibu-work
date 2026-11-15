@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PermissionMode, ThreadEvent, ToolCategory } from "@bibu/shared";
+import type { PermissionMode, ThreadEvent, ToolCategory, ToolPreview } from "@bibu/shared";
 import type { RunnerClient } from "../runner/client";
 
 export type ToolContext = {
@@ -22,6 +22,7 @@ export type ToolResult = {
   isError?: boolean;
   fileIds?: string[];
   html?: { title: string; html: string };
+  preview?: ToolPreview;
 };
 
 export type ToolDef<S extends z.ZodType = z.ZodType> = {
