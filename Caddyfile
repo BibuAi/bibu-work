@@ -1,0 +1,10 @@
+{$DOMAIN:localhost} {
+	encode zstd gzip {
+		match {
+			not header Content-Type text/event-stream*
+		}
+	}
+	reverse_proxy web:3000 {
+		flush_interval -1
+	}
+}

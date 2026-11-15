@@ -1,0 +1,22 @@
+# Plan Runde 1
+
+Ziel: lauffähiges Grundsystem mit allen Kern Features, startbar per `docker compose up` oder Dokploy.
+
+| # | Meilenstein | Inhalt |
+| --- | --- | --- |
+| 1 | Skeleton und Compose | pnpm Workspace, apps/web, apps/core, apps/runner, packages/db, packages/shared, Dockerfiles, docker-compose.yml mit postgres, browserless, firecrawl, Box Image, Healthchecks |
+| 2 | Datenbank und Auth | Drizzle Schema mit userId in jeder Nutzertabelle, Migrationen beim Start des Core, Better Auth, erster Nutzer wird Admin, Einladungslinks |
+| 3 | Chat und Streaming | Threads, Nachrichten, SSE Wort für Wort, Provider Anthropic, OpenAI kompatibel, ChatGPT Konto per Device Code mit eigenem AI SDK Adapter, Token Erneuerung |
+| 4 | Runner und Box | RunnerClient Interface, Runner verbindet sich per WebSocket zum Core, Box pro Thread, Leerlauf Stop, Tools shell, Dateien, web_fetch, web_search, browser, HTML, Word, executeTool mit audit_log |
+| 5 | Permission Mode | Text, Browser, Voll pro Thread, nicht erlaubte Werkzeuge werden nicht angeboten |
+| 6 | Jobs und Steuer Postfach | Jobs in Schritten mit Prüfpunkten über pg-boss, Pause, Fortsetzen, Abbruch, Empfang Run |
+| 7 | Projekte und Dateien | Projektordner pro Nutzer auf dem Volume, Dateiliste, Anweisungen |
+| 8 | Cron, Webhooks, Wake ups | Automatisierungen über pg-boss, Verwaltung im UI |
+| 9 | Workflows und Watch | Gespeicherte Schritte mit Parametern, IMAP und Ordner Watch |
+| 10 | Memory | Einträge pro Nutzer im System Prompt, UI |
+| 11 | Plugins und MCP | MCP Server pro Nutzer, Plugins als Ordner mit Manifest |
+| 12 | Monitor, Benachrichtigungen, Budget | Live Jobs, Auto Pause, Web Push, ntfy, E-Mail, Monatslimit |
+| 13 | Uploads und Vorschau | Uploads im Chat, Vorschau Text, Bild, PDF, HTML, Downloads, Terminal live |
+| 14 | Admin | Nutzer, Einladungen, Modelle, Limits, Protokoll |
+
+Nach jedem Meilenstein: Stack starten, prüfen, Commit.

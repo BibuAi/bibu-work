@@ -1,0 +1,325 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { del, get, patch, post } from "@/lib/api";
+import type { NotificationPrefs, PermissionMode, ProviderId } from "@/lib/types";
+import { useApp } from "./AppContext";
+import { Dialog, Seg, Switch } from "./ui";
+import { Icon } from "./Icon";
+
+type ChatgptStatus = {
+  connected: boolean;
+  email: string | null;
+  plan: string | null;
+  flow: { status: "pending"; userCode: string; verificationUrl: string; expiresAt: string } | { status: "error"; error: string } | null;
+};
+
+const TABS: Array<[string, string]> = [
+  ["model", "Modell"],
+  ["notif", "Benachrichtigungen"],
+  ["general", "Allgemein"],
+  ["keys", "Tastenkürzel"],
+];
+
+const KEYS: Array<[string, string]> = [
+  ["Suchen", "Strg K"],
+  ["Neuer Thread", "Strg N"],
+  ["Seitenleiste ein- und ausblenden", "Strg B"],
+  ["Nachricht senden", "Enter"],
+  ["Neue Zeile", "Umschalt Enter"],
+  ["Dialog schließen", "Esc"],
+];
+
+function ChatgptConnect({ onChange }: { onChange: () => void }) {
+  const { toast } = useApp();
+  const [st, setSt] = useState<ChatgptStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => setSt(await get<ChatgptStatus>("/chatgpt")), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (st?.flow?.status !== "pending") return;
+    const t = setInterval(async () => {
+      const next = await get<ChatgptStatus>("/chatgpt");
+      setSt(next);
+      if (next.connected) {
+        toast("Mit ChatGPT verbunden");
+        onChange();
+      }
+    }, 2500);
+    return () => clearInterval(t);
+  }, [st?.flow?.status, onChange, toast]);
+
+  async function start() {
+    setBusy(true);
+    try {
+      await post("/chatgpt/device");
+      await load();
+    } catch (err) {
+      setSt((s) => (s ? { ...s, flow: { status: "error", error: err instanceof Error ? err.message : String(err) } } : s));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!st) return <div className="wait"><span className="spin" />Lädt…</div>;
+  if (st.connected && st.flow?.status !== "pending")
+    return (
+      <div className="conn-box">
+        <div className="okline"><Icon name="check" /><span>Verbunden{st.email ? ` als ${st.email}` : ""}{st.plan ? ` · ChatGPT ${st.plan}` : ""}</span></div>
+        <button className="btn danger" style={{ width: "fit-content" }} onClick={async () => { await del("/chatgpt"); await load(); onChange(); toast("ChatGPT getrennt"); }}>Trennen</button>
+      </div>
+    );
+  if (st.flow?.status === "pending")
+    return (
+      <div className="conn-box">
+        <p>Öffne <a href={st.flow.verificationUrl} target="_blank" rel="noreferrer" className="mono" style={{ textDecoration: "underline" }}>{st.flow.verificationUrl.replace(/^https:\/\//, "")}</a> und gib diesen Code ein.</p>
+        <div className="code">
+          <span className="code-v">{st.flow.userCode}</span>
+          <button className="btn ghost sm" onClick={() => { void navigator.clipboard?.writeText(st.flow && st.flow.status === "pending" ? st.flow.userCode : ""); toast("Code kopiert"); }}>Kopieren</button>
+        </div>
+        <div className="wait"><span className="spin" />Wartet auf Bestätigung…</div>
+        <button className="btn link" style={{ width: "fit-content", paddingLeft: 0 }} onClick={async () => { await del("/chatgpt/device"); await load(); }}>Abbrechen</button>
+      </div>
+    );
+  return (
+    <div className="conn-box">
+      <p>Melde dich mit deinem ChatGPT Konto an. Du bekommst einen Code, den du auf der Seite von OpenAI eingibst. Die Anmeldung bleibt verschlüsselt auf deinem Server.</p>
+      {st.flow?.status === "error" && <div className="errline">{st.flow.error}</div>}
+      <button className="btn solid" style={{ width: "fit-content" }} onClick={start} disabled={busy}>{busy ? "Fordere an…" : "Code anfordern"}</button>
+    </div>
+  );
+}
+
+function ModelPane() {
+  const { me, reloadMe, toast } = useApp();
+  const [provider, setProvider] = useState<ProviderId>(me?.settings.provider ?? me?.provider ?? "chatgpt");
+  const [model, setModel] = useState(me?.settings.model ?? "");
+  const [models, setModels] = useState<Array<{ id: string; name: string }>>([]);
+  const [modelErr, setModelErr] = useState<string | null>(null);
+  const [anthropicKey, setAnthropicKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState(me?.settings.openaiBaseUrl ?? "");
+  const [openaiKey, setOpenaiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    get<{ models: Array<{ id: string; name: string }>; error: string | null }>(`/models?provider=${provider}`).then(
+      (r) => {
+        if (!alive) return;
+        setModels(r.models);
+        setModelErr(r.error);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [provider, me?.chatgpt.connected]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const body: Record<string, unknown> = { provider, model: model || null };
+      if (anthropicKey) body.anthropicApiKey = anthropicKey;
+      if (provider === "openai") body.openaiBaseUrl = baseUrl || null;
+      if (openaiKey) body.openaiApiKey = openaiKey;
+      await patch("/settings", body);
+      setAnthropicKey("");
+      setOpenaiKey("");
+      await reloadMe();
+      toast("Gespeichert");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const sameProvider = (me?.settings.provider ?? null) === provider;
+  const defaultModel = provider === "anthropic" ? me?.instance.defaultModels.anthropic : provider === "openai" ? me?.instance.defaultModels.openai : (me?.instance.defaultModels.chatgpt ?? models[0]?.id);
+
+  return (
+    <>
+      <p className="dlg-sub">Wähle, wie sich BibuWork mit dem Modell verbindet. Schlüssel und Anmeldungen bleiben verschlüsselt im Core und gelangen nie in eine Box.</p>
+      <div className="conn">
+        <div className="conn-seg" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+          {([["chatgpt", "ChatGPT Konto"], ["anthropic", "Anthropic"], ["openai", "OpenAI kompatibel"]] as const).map(([v, l]) => (
+            <button key={v} aria-pressed={provider === v} onClick={() => setProvider(v)}>{l}</button>
+          ))}
+        </div>
+        {provider === "chatgpt" && <ChatgptConnect onChange={() => void reloadMe()} />}
+        {provider === "anthropic" && (
+          <div className="conn-box">
+            <p>{me?.instance.hasAnthropic ? "Der Admin hat einen Anthropic Schlüssel hinterlegt. Du kannst ihn nutzen oder einen eigenen eintragen." : "Trage deinen Anthropic API Schlüssel ein."}</p>
+            {(me?.instance.allowUserKeys ?? true) && (
+              <label className="field"><span className="field-l">Eigener API Schlüssel {me?.settings.hasAnthropicKey ? "(gespeichert)" : ""}</span><input className="input mono" type="password" placeholder={me?.settings.hasAnthropicKey ? "•••••••• neu eintragen zum Ersetzen" : "sk-ant-…"} value={anthropicKey} onChange={(e) => setAnthropicKey(e.target.value)} autoComplete="off" /></label>
+            )}
+          </div>
+        )}
+        {provider === "openai" && (
+          <div className="conn-box">
+            <p>{me?.instance.hasOpenai ? "Der Admin hat eine OpenAI kompatible Adresse eingerichtet. Lass die Felder leer, um sie zu nutzen." : "Jede OpenAI kompatible Schnittstelle, zum Beispiel Ollama, LM Studio, OpenRouter oder vLLM."}</p>
+            {(me?.instance.allowUserKeys ?? true) && (
+              <>
+                <label className="field"><span className="field-l">Basis-Adresse</span><input className="input mono" value={baseUrl} placeholder="https://api.beispiel.de/v1" onChange={(e) => setBaseUrl(e.target.value)} spellCheck={false} /></label>
+                <label className="field"><span className="field-l">API Schlüssel {me?.settings.hasOpenaiKey ? "(gespeichert)" : ""}</span><input className="input mono" type="password" value={openaiKey} placeholder="sk-…" onChange={(e) => setOpenaiKey(e.target.value)} autoComplete="off" /></label>
+              </>
+            )}
+          </div>
+        )}
+        <label className="field">
+          <span className="field-l">Modell</span>
+          <input className="input mono" list="model-list" value={sameProvider ? model : model} placeholder={defaultModel ? `Standard: ${defaultModel}` : "Modellname"} onChange={(e) => setModel(e.target.value)} spellCheck={false} />
+          <datalist id="model-list">{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
+          {modelErr && <span className="muted small">Modellliste: {modelErr}</span>}
+        </label>
+        {me?.providerProblem && <div className="errline">{me.providerProblem}</div>}
+        <div><button className="btn solid" onClick={save} disabled={saving}>{saving ? "Speichert…" : "Speichern"}</button></div>
+      </div>
+    </>
+  );
+}
+
+function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function NotifPane() {
+  const { me, reloadMe, toast } = useApp();
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(me?.settings.notifications ?? null);
+  const [pushState, setPushState] = useState<"unsupported" | "off" | "on" | "denied">("off");
+  useEffect(() => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return setPushState("unsupported");
+    if (Notification.permission === "denied") return setPushState("denied");
+    navigator.serviceWorker.getRegistration("/sw.js").then(async (reg) => {
+      const sub = await reg?.pushManager.getSubscription();
+      setPushState(sub ? "on" : "off");
+    });
+  }, []);
+  if (!prefs) return null;
+
+  async function save(next: NotificationPrefs) {
+    setPrefs(next);
+    await patch("/settings", { notifications: next });
+    await reloadMe();
+  }
+
+  async function enablePush() {
+    try {
+      const { publicKey } = await get<{ publicKey: string | null }>("/push/key");
+      if (!publicKey) throw new Error("Web Push ist auf dem Server nicht eingerichtet");
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") return setPushState(perm === "denied" ? "denied" : "off");
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
+      const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
+      await post("/push/subscribe", { endpoint: json.endpoint, keys: json.keys });
+      setPushState("on");
+      if (prefs) await save({ ...prefs, channels: { ...prefs.channels, push: true } });
+      toast("Browser Benachrichtigungen aktiv");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Web Push fehlgeschlagen");
+    }
+  }
+
+  async function disablePush() {
+    const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) {
+      await post("/push/unsubscribe", { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+    }
+    setPushState("off");
+  }
+
+  const evRow = (k: keyof NotificationPrefs["events"], t: string, s: string) => (
+    <div className="pref" key={k}>
+      <div><div className="pref-t">{t}</div><div className="pref-s">{s}</div></div>
+      <Switch on={prefs.events[k]} label={t} onChange={(v) => void save({ ...prefs, events: { ...prefs.events, [k]: v } })} />
+    </div>
+  );
+
+  return (
+    <>
+      <p className="dlg-sub">Lass dich benachrichtigen, wenn BibuWork fertig ist, pausiert oder einen Fehler meldet.</p>
+      <div>
+        <div className="pref">
+          <div><div className="pref-t">Browser</div><div className="pref-s">{pushState === "unsupported" ? "Dieser Browser unterstützt kein Web Push. Unter iOS zuerst zum Home Bildschirm hinzufügen." : pushState === "denied" ? "Im Browser blockiert. Erlaube Benachrichtigungen in den Seiteneinstellungen." : "Web Push auf diesem Gerät"}</div></div>
+          {pushState === "on" ? <button className="btn ghost sm" onClick={disablePush}>Ausschalten</button> : <button className="btn solid sm" disabled={pushState !== "off"} onClick={enablePush}>Einschalten</button>}
+        </div>
+        <div className="pref">
+          <div><div className="pref-t">ntfy</div><div className="pref-s">Nachrichten an ein ntfy Thema, zum Beispiel für das Handy</div></div>
+          <Switch on={prefs.channels.ntfy} label="ntfy" onChange={(v) => void save({ ...prefs, channels: { ...prefs.channels, ntfy: v } })} />
+        </div>
+        {prefs.channels.ntfy && (
+          <div className="form-grid" style={{ padding: "4px 0 12px" }}>
+            <label className="field"><span className="field-l">Server</span><input className="input mono" value={prefs.ntfyUrl} onChange={(e) => setPrefs({ ...prefs, ntfyUrl: e.target.value })} onBlur={() => void save(prefs)} /></label>
+            <label className="field"><span className="field-l">Thema</span><input className="input mono" value={prefs.ntfyTopic} placeholder="bibu-geheim-123" onChange={(e) => setPrefs({ ...prefs, ntfyTopic: e.target.value })} onBlur={() => void save(prefs)} /></label>
+            <label className="field"><span className="field-l">Token (optional)</span><input className="input mono" type="password" value={prefs.ntfyToken} onChange={(e) => setPrefs({ ...prefs, ntfyToken: e.target.value })} onBlur={() => void save(prefs)} /></label>
+          </div>
+        )}
+        <div className="pref">
+          <div><div className="pref-t">E-Mail</div><div className="pref-s">{me?.instance.emailAvailable ? `An ${me.user.email}` : "Der Admin hat keinen SMTP Server eingerichtet"}</div></div>
+          <Switch on={prefs.channels.email} label="E-Mail" onChange={(v) => void save({ ...prefs, channels: { ...prefs.channels, email: v } })} />
+        </div>
+      </div>
+      <div>
+        <div className="menu-label" style={{ padding: "6px 0" }}>Wann</div>
+        {evRow("done", "Fertig", "Wenn ein Job abgeschlossen ist")}
+        {evRow("paused", "Pausiert", "Bei Pause durch Fehlerschleife, Kostenspitze oder Budget")}
+        {evRow("error", "Fehler", "Wenn ein Job scheitert")}
+        {evRow("checkpoint", "Prüfpunkte", "Nach jedem Schritt eines Jobs")}
+        {evRow("update", "Updates", "Sonstige Meldungen")}
+      </div>
+      <div><button className="btn ghost" onClick={async () => { await post("/notifications/test"); toast("Test gesendet"); }}>Test senden</button></div>
+    </>
+  );
+}
+
+function GeneralPane() {
+  const { me, reloadMe } = useApp();
+  if (!me) return null;
+  return (
+    <div>
+      <div className="pref">
+        <div><div className="pref-t">Standard Mode für neue Threads</div><div className="pref-s">Text liest das Web, Browser bedient Webseiten, Voll darf zusätzlich die Shell nutzen</div></div>
+        <Seg<PermissionMode> value={me.settings.defaultPermissionMode} options={[["text", "Text"], ["browser", "Browser"], ["full", "Voll"]]} onChange={async (v) => { await patch("/settings", { defaultPermissionMode: v }); await reloadMe(); }} />
+      </div>
+      <div className="pref">
+        <div><div className="pref-t">Memory nutzen</div><div className="pref-s">Gespeicherte Einträge fließen in jeden neuen Schritt ein</div></div>
+        <Switch on={me.settings.memoryEnabled} label="Memory" onChange={async (v) => { await patch("/settings", { memoryEnabled: v }); await reloadMe(); }} />
+      </div>
+      <div className="pref">
+        <div><div className="pref-t">Konto</div><div className="pref-s">{me.user.name} · {me.user.email} · {me.user.role === "admin" ? "Admin" : "Nutzer"}</div></div>
+      </div>
+    </div>
+  );
+}
+
+export function SettingsDialog() {
+  const { settingsOpen, closeSettings, openSettings } = useApp();
+  return (
+    <Dialog open={settingsOpen !== null} title="Einstellungen" onClose={closeSettings} width={760} tall>
+      <div className="set">
+        <div className="set-nav">
+          {TABS.map(([v, l]) => (
+            <button key={v} className="set-tab" aria-selected={settingsOpen === v} onClick={() => openSettings(v)}>{l}</button>
+          ))}
+        </div>
+        <div className="set-pane" key={settingsOpen}>
+          {settingsOpen === "model" && <ModelPane />}
+          {settingsOpen === "notif" && <NotifPane />}
+          {settingsOpen === "general" && <GeneralPane />}
+          {settingsOpen === "keys" && (
+            <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span>{a}</span><span className="kb">{b}</span></div>)}</div>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}

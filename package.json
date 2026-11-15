@@ -1,0 +1,14 @@
+{
+  "name": "bibuwork",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "packageManager": "pnpm@11.4.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @bibu/core --filter @bibu/runner --filter @bibu/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @bibu/db generate"
+  }
+}

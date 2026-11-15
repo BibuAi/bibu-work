@@ -1,0 +1,227 @@
+name: bibuwork
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bibu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bibu}
+      POSTGRES_DB: ${POSTGRES_DB:-bibu}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  core:
+    build:
+      context: .
+      target: core
+    image: bibuwork-core:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-bibu}:${POSTGRES_PASSWORD:-bibu}@postgres:5432/${POSTGRES_DB:-bibu}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET fehlt}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
+      DATA_DIR: /data
+      FIRECRAWL_API_URL: ${FIRECRAWL_API_URL:-http://firecrawl-api:3002}
+      BROWSERLESS_URL: ${BROWSERLESS_URL:-ws://browserless:3000}
+      BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN:-bibu-browserless}
+    volumes:
+      - bibu-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  runner:
+    build:
+      context: .
+      target: runner
+    image: bibuwork-runner:latest
+    restart: unless-stopped
+    environment:
+      CORE_URL: ws://core:4000/runner/ws
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
+      RUNNER_ID: ${RUNNER_ID:-local}
+      RUNNER_NAME: ${RUNNER_NAME:-Lokaler Runner}
+      RUNNER_LABELS: ${RUNNER_LABELS:-local,home}
+      DATA_DIR: /data
+      BOX_IMAGE: ${BOX_IMAGE:-bibuwork-box:latest}
+      BOX_MOUNT_MODE: volume
+      BIBU_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibuwork-data}
+      BOX_IDLE_MINUTES: ${BOX_IDLE_MINUTES:-15}
+      BOX_MEMORY_MB: ${BOX_MEMORY_MB:-2048}
+      BOX_CPUS: ${BOX_CPUS:-2}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - bibu-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      core:
+        condition: service_healthy
+    logging: *logging
+
+  web:
+    build:
+      context: .
+      target: web
+    image: bibuwork-web:latest
+    restart: unless-stopped
+    environment:
+      CORE_URL: http://core:4000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      core:
+        condition: service_healthy
+    logging: *logging
+
+  browserless:
+    image: ghcr.io/browserless/chromium:latest
+    restart: unless-stopped
+    environment:
+      TOKEN: ${BROWSERLESS_TOKEN:-bibu-browserless}
+      CONCURRENT: ${BROWSERLESS_CONCURRENT:-5}
+      QUEUED: ${BROWSERLESS_QUEUED:-20}
+      TIMEOUT: ${BROWSERLESS_TIMEOUT:-600000}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS \"http://localhost:3000/pressure?token=$${TOKEN}\" >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *logging
+
+  firecrawl-api:
+    image: ghcr.io/firecrawl/firecrawl:latest
+    profiles: ["firecrawl"]
+    restart: unless-stopped
+    command: ["node", "dist/src/harness.js", "--start-docker"]
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3002
+      ENV: local
+      USE_DB_AUTHENTICATION: "false"
+      REDIS_URL: redis://firecrawl-redis:6379
+      REDIS_RATE_LIMIT_URL: redis://firecrawl-redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://firecrawl-playwright:3000/scrape
+      NUQ_DATABASE_URL: postgres://postgres:postgres@firecrawl-postgres:5432/postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_HOST: firecrawl-postgres
+      POSTGRES_PORT: 5432
+      NUQ_RABBITMQ_URL: amqp://firecrawl-rabbitmq:5672
+      NUM_WORKERS_PER_QUEUE: 4
+      MAX_CONCURRENT_JOBS: 5
+      BROWSER_POOL_SIZE: 3
+      HARNESS_STARTUP_TIMEOUT_MS: 60000
+      SEARXNG_ENDPOINT: ${SEARXNG_ENDPOINT:-}
+      BULL_AUTH_KEY: ${FIRECRAWL_BULL_AUTH_KEY:-bibu}
+      LOGGING_LEVEL: ${FIRECRAWL_LOGGING_LEVEL:-info}
+    depends_on:
+      firecrawl-redis:
+        condition: service_started
+      firecrawl-playwright:
+        condition: service_started
+      firecrawl-rabbitmq:
+        condition: service_healthy
+      firecrawl-postgres:
+        condition: service_healthy
+    logging: *logging
+
+  firecrawl-playwright:
+    image: ghcr.io/firecrawl/playwright-service:latest
+    profiles: ["firecrawl"]
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      MAX_CONCURRENT_PAGES: 5
+      BLOCK_MEDIA: "true"
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp/.cache:noexec,nosuid,size=1g
+    logging: *logging
+
+  firecrawl-redis:
+    image: redis:7-alpine
+    profiles: ["firecrawl"]
+    restart: unless-stopped
+    command: ["redis-server", "--bind", "0.0.0.0"]
+    logging: *logging
+
+  firecrawl-rabbitmq:
+    image: rabbitmq:3-management
+    profiles: ["firecrawl"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *logging
+
+  firecrawl-postgres:
+    image: ghcr.io/firecrawl/nuq-postgres:latest
+    profiles: ["firecrawl"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - firecrawl-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  postgres-data:
+  bibu-data:
+    name: ${BIBU_DATA_VOLUME:-bibuwork-data}
+  firecrawl-postgres-data:
+  caddy-data:
+  caddy-config:

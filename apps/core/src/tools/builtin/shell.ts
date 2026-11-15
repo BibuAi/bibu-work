@@ -1,0 +1,65 @@
+import { z } from "zod";
+import { terminalLog } from "@bibu/db";
+import { db } from "../../db";
+import { defineTool, truncate, type ToolContext } from "../types";
+
+export function terminalWriter(ctx: ToolContext) {
+  const buffer: Array<{ stream: "stdout" | "stderr" | "cmd"; data: string }> = [];
+  let flushing: Promise<void> = Promise.resolve();
+  const flush = () => {
+    if (!buffer.length) return flushing;
+    const rows = buffer.splice(0, buffer.length);
+    flushing = flushing.then(() =>
+      db
+        .insert(terminalLog)
+        .values(rows.map((r) => ({ userId: ctx.userId, threadId: ctx.threadId, toolCallId: ctx.toolCallId, stream: r.stream, data: r.data })))
+        .then(() => undefined, () => undefined),
+    );
+    return flushing;
+  };
+  const timer = setInterval(() => void flush(), 500);
+  return {
+    write(stream: "stdout" | "stderr" | "cmd", data: string) {
+      buffer.push({ stream, data });
+      ctx.emit({ type: "terminal", toolCallId: ctx.toolCallId, stream, data, at: new Date().toISOString() });
+    },
+    async close() {
+      clearInterval(timer);
+      await flush();
+    },
+  };
+}
+
+export const shellTool = defineTool({
+  name: "shell",
+  category: "shell",
+  description:
+    "Führt einen Bash Befehl in der Box dieses Threads aus (Debian mit Node, Python, git, curl). Das Arbeitsverzeichnis /workspace ist der Projektordner. Ausgabe wird gekürzt zurückgegeben. Nutze das für Skripte, Datenverarbeitung, Installationen mit apt oder pip.",
+  schema: z.object({
+    command: z.string().min(1).describe("Bash Befehl"),
+    cwd: z.string().optional().describe("Unterordner von /workspace"),
+    timeoutSec: z.number().int().min(1).max(1800).default(180).describe("Zeitlimit in Sekunden"),
+  }),
+  label: (i) => i.command.split("\n")[0]?.slice(0, 80) ?? "",
+  async execute(input, ctx) {
+    const runner = await ctx.box();
+    const term = terminalWriter(ctx);
+    term.write("cmd", `$ ${input.command}\n`);
+    try {
+      const r = await runner.exec(ctx.threadId, input.command, {
+        cwd: input.cwd,
+        timeoutSec: input.timeoutSec,
+        signal: ctx.signal,
+        onOutput: (stream, data) => term.write(stream, data),
+      });
+      term.write("cmd", `\n[exit ${r.exitCode}${r.timedOut ? ", Zeitlimit" : ""} · ${(r.durationMs / 1000).toFixed(1)} s]\n`);
+      ctx.emit({ type: "files.changed" });
+      const parts = [`exit_code: ${r.exitCode}${r.timedOut ? " (Zeitlimit erreicht)" : ""}`];
+      if (r.stdout) parts.push(`stdout:\n${truncate(r.stdout, 16_000)}`);
+      if (r.stderr) parts.push(`stderr:\n${truncate(r.stderr, 8_000)}`);
+      return { output: parts.join("\n\n"), summary: `exit ${r.exitCode}`, isError: r.exitCode !== 0 };
+    } finally {
+      await term.close();
+    }
+  },
+});

@@ -1,0 +1,48 @@
+{
+  "name": "@bibu/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=../../.env.dev src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.105",
+    "@ai-sdk/openai-compatible": "3.0.92",
+    "@ai-sdk/provider": "4.0.38",
+    "@ai-sdk/provider-utils": "5.0.81",
+    "@bibu/db": "workspace:*",
+    "@bibu/shared": "workspace:*",
+    "@hono/node-server": "2.1.8",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ai": "7.0.173",
+    "better-auth": "1.7.25",
+    "cron-parser": "5.10.6",
+    "docx": "9.15.4",
+    "drizzle-orm": "0.45.4",
+    "fflate": "0.8.3",
+    "hono": "4.13.18",
+    "imapflow": "2.12.0",
+    "mailparser": "3.14.3",
+    "nodemailer": "10.6.0",
+    "pg-boss": "12.38.2",
+    "pino": "10.4.0",
+    "puppeteer-core": "25.17.0",
+    "web-push": "4.0.0",
+    "ws": "8.23.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/mailparser": "3.4.6",
+    "@types/node": "24.19.2",
+    "@types/nodemailer": "8.0.2",
+    "@types/web-push": "3.6.4",
+    "@types/ws": "8.18.2",
+    "tsup": "8.5.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

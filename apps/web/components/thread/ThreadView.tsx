@@ -1,0 +1,349 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ApiError, get, patch, post, subscribe, upload } from "@/lib/api";
+import type { CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ThreadDTO, ThreadEvent } from "@/lib/types";
+import { useApp } from "../AppContext";
+import { Icon } from "../Icon";
+import { MainHead } from "../Shell";
+import { Composer, type PendingAttachment } from "./Composer";
+import { MessageList, type OpenTarget } from "./Messages";
+import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
+
+type ThreadData = { thread: ThreadDTO; messages: MessageDTO[]; job: JobDTO | null; checkpoints: CheckpointDTO[]; files: FileDTO[] };
+
+const SUGGESTIONS = [
+  "Recherchiere die aktuellen Strompreise in meiner Region und vergleiche drei Anbieter",
+  "Fasse die Dateien im Projekt zusammen und erstelle ein Word Dokument",
+  "Baue mir eine interaktive Tabelle für unser Haushaltsbudget",
+  "Prüfe jeden Montag die Wettervorhersage und erinnere mich bei Frost",
+];
+
+function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" | "reasoning"): MessageDTO[] {
+  return list.map((m) => {
+    if (m.id !== id) return m;
+    const parts = [...m.parts];
+    const last = parts[parts.length - 1];
+    if (last && last.type === kind) parts[parts.length - 1] = { ...last, text: last.text + delta };
+    else parts.push(kind === "text" ? { type: "text", text: delta } : { type: "reasoning", text: delta });
+    return { ...m, parts };
+  });
+}
+
+export function ThreadView({ threadId, projectId: initialProject }: { threadId?: string; projectId?: string }) {
+  const router = useRouter();
+  const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe } = useApp();
+  const [data, setData] = useState<ThreadData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [files, setFiles] = useState<Map<string, FileDTO>>(new Map());
+  const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [terminal, setTerminal] = useState<TermLine[]>([]);
+  const [browser, setBrowser] = useState<BrowserState>(null);
+  const [box, setBox] = useState("stopped");
+  const [filesVersion, setFilesVersion] = useState(0);
+  const [open, setOpen] = useState<OpenTarget | null>(null);
+  const [openSeq, setOpenSeq] = useState(0);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [newMode, setNewMode] = useState<PermissionMode | null>(null);
+  const [newProject, setNewProject] = useState<string | null>(initialProject ?? null);
+  const [dragging, setDragging] = useState(false);
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const attSeq = useRef(0);
+
+  useEffect(() => {
+    setRoot(document.getElementById("panel-root"));
+    setPanel(true);
+    return () => setPanel(null);
+  }, [setPanel]);
+
+  useEffect(() => setNewProject(initialProject ?? null), [initialProject]);
+
+  const load = useCallback(async () => {
+    if (!threadId) return;
+    try {
+      const d = await get<ThreadData>(`/threads/${threadId}`);
+      setData(d);
+      setFiles(new Map(d.files.map((f) => [f.id, f])));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  }, [threadId]);
+
+  useEffect(() => {
+    setData(null);
+    setTerminal([]);
+    setBrowser(null);
+    setAttachments([]);
+    setStreamingId(null);
+    if (!threadId) return;
+    void load();
+    void get<Array<{ toolCallId: string; stream: TermLine["stream"]; data: string }>>(`/threads/${threadId}/terminal`).then(setTerminal, () => undefined);
+    void get<{ running: boolean }>(`/threads/${threadId}/box`).then((b) => setBox(b.running ? "running" : "stopped"), () => undefined);
+  }, [threadId, load]);
+
+  const fetchFile = useCallback(async (id: string) => {
+    try {
+      const f = await get<FileDTO>(`/files/${id}/meta`);
+      setFiles((m) => new Map(m).set(f.id, f));
+    } catch {
+      return;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!threadId) return;
+    return subscribe<ThreadEvent>(
+      `/threads/${threadId}/events`,
+      (e) => {
+        switch (e.type) {
+          case "message.created":
+            setData((d) => (d && !d.messages.some((m) => m.id === e.message.id) ? { ...d, messages: [...d.messages, e.message] } : d));
+            if (e.message.role === "assistant" && e.message.kind !== "notice") setStreamingId(e.message.id);
+            break;
+          case "message.updated":
+            setData((d) => (d ? { ...d, messages: d.messages.map((m) => (m.id === e.message.id ? e.message : m)) } : d));
+            for (const p of e.message.parts) if (p.type === "tool-call") for (const id of p.fileIds ?? []) void fetchFile(id);
+            break;
+          case "message.delta":
+            setData((d) => (d ? { ...d, messages: applyDelta(d.messages, e.messageId, e.delta, "text") } : d));
+            break;
+          case "message.reasoning":
+            setData((d) => (d ? { ...d, messages: applyDelta(d.messages, e.messageId, e.delta, "reasoning") } : d));
+            break;
+          case "job.updated":
+            setData((d) => (d ? { ...d, job: e.job, checkpoints: d.job?.id === e.job.id ? d.checkpoints : [] } : d));
+            if (e.job.status !== "running") setStreamingId(null);
+            break;
+          case "checkpoint":
+            setData((d) => (d ? { ...d, checkpoints: [...d.checkpoints.filter((c) => c.id !== e.checkpoint.id), e.checkpoint] } : d));
+            break;
+          case "thread.updated":
+            setData((d) => (d ? { ...d, thread: e.thread } : d));
+            break;
+          case "terminal":
+            setTerminal((t) => [...t.slice(-3000), { toolCallId: e.toolCallId, stream: e.stream, data: e.data }]);
+            break;
+          case "box.status":
+            setBox(e.status);
+            break;
+          case "browser":
+            setBrowser({ url: e.url, title: e.title, screenshotFileId: e.screenshotFileId });
+            break;
+          case "files.changed":
+            setFilesVersion((v) => v + 1);
+            break;
+        }
+      },
+      () => void load(),
+    );
+  }, [threadId, load, fetchFile]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && atBottom) el.scrollTop = el.scrollHeight;
+  }, [data?.messages, atBottom]);
+
+  const thread = data?.thread ?? null;
+  const project = useMemo(() => projects.find((p) => p.id === (thread ? thread.projectId : newProject)) ?? null, [projects, thread, newProject]);
+  const mode: PermissionMode = thread?.permissionMode ?? newMode ?? me?.settings.defaultPermissionMode ?? "text";
+  const job = data?.job ?? null;
+
+  const openTarget = useCallback(
+    (t: OpenTarget) => {
+      setOpen(t);
+      setOpenSeq((s) => s + 1);
+      setPanelOpen(true);
+    },
+    [setPanelOpen],
+  );
+
+  async function addFiles(list: File[]) {
+    const items = list.map((f) => ({ key: `a${++attSeq.current}`, name: f.name, file: f, uploading: Boolean(threadId) }));
+    setAttachments((a) => [...a, ...items]);
+    if (!threadId) return;
+    for (const it of items) {
+      try {
+        const [dto] = await upload<FileDTO[]>(`/threads/${threadId}/uploads`, [it.file]);
+        if (dto) {
+          setFiles((m) => new Map(m).set(dto.id, dto));
+          setAttachments((a) => a.map((x) => (x.key === it.key ? { key: x.key, name: dto.name, fileId: dto.id } : x)));
+        }
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "Upload fehlgeschlagen");
+        setAttachments((a) => a.filter((x) => x.key !== it.key));
+      }
+    }
+  }
+
+  async function send(text: string): Promise<boolean> {
+    try {
+      let id = threadId;
+      let fileIds = attachments.filter((a) => a.fileId).map((a) => a.fileId as string);
+      if (!id) {
+        const t = await post<ThreadDTO>("/threads", { projectId: newProject, permissionMode: mode });
+        id = t.id;
+        const pending = attachments.filter((a) => a.file).map((a) => a.file as File);
+        if (pending.length) fileIds = (await upload<FileDTO[]>(`/threads/${id}/uploads`, pending)).map((f) => f.id);
+      }
+      await post(`/threads/${id}/messages`, { text, fileIds });
+      setAttachments([]);
+      setAtBottom(true);
+      if (!threadId) router.push(`/t/${id}`);
+      return true;
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Senden fehlgeschlagen");
+      if (err instanceof ApiError && err.status === 402) void reloadMe();
+      return false;
+    }
+  }
+
+  async function control(action: "pause" | "resume" | "cancel") {
+    if (!threadId) return;
+    try {
+      await post(`/threads/${threadId}/job`, { action });
+      toast(action === "pause" ? "Pausiert am nächsten Prüfpunkt" : action === "resume" ? "Wird fortgesetzt" : "Abgebrochen");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Fehlgeschlagen");
+    }
+  }
+
+  async function changeMode(m: PermissionMode) {
+    if (!threadId) return setNewMode(m);
+    const t = await patch<ThreadDTO>(`/threads/${threadId}`, { permissionMode: m });
+    setData((d) => (d ? { ...d, thread: t } : d));
+    toast(`Mode: ${m === "text" ? "Text" : m === "browser" ? "Browser" : "Voll"}`);
+  }
+
+  const blockReason = me?.budget.exceeded ? me.budget.reason : null;
+  const providerProblem = me && !me.provider ? me.providerProblem : null;
+  const empty = !threadId || (data !== null && data.messages.length === 0);
+
+  return (
+    <main
+      className="main"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        const list = Array.from(e.dataTransfer.files);
+        if (list.length) void addFiles(list);
+      }}
+    >
+      <MainHead
+        right={
+          <button className="icon-btn" onClick={() => setPanelOpen(!panelOpen)} aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste ein- oder ausblenden">
+            <Icon name="panel" />
+          </button>
+        }
+      >
+        {project && <><span className="crumb">{project.name}</span><span className="sep">/</span></>}
+        <span className="title">{thread?.title ?? (threadId ? "" : "Neuer Thread")}</span>
+      </MainHead>
+      <div
+        className="thread"
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+        }}
+      >
+        <div className={`col${empty ? " empty" : ""}`}>
+          {loadError && <div className="banner err"><Icon name="alert" />{loadError}</div>}
+          {empty ? (
+            <div>
+              <h1 className="empty-title">{project ? project.name : `Hallo ${me?.user.name.split(" ")[0] ?? ""}`}</h1>
+              <p className="empty-sub">{project ? "Neuer Thread in diesem Projekt. Dateien und Anweisungen des Projekts stehen dem Agenten zur Verfügung." : "Gib BibuWork eine Aufgabe. Er arbeitet sie Schritt für Schritt ab und meldet sich, wenn er fertig ist."}</p>
+              {!threadId && (
+                <div className="sugg">
+                  {SUGGESTIONS.map((s) => (
+                    <button key={s} onClick={() => void send(s)}>{s}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            data && <MessageList messages={data.messages} job={job} files={files} onOpen={openTarget} streamingId={job?.status === "running" ? streamingId : null} autoOpen={job?.status === "running"} />
+          )}
+        </div>
+      </div>
+      <div className="dock">
+        <div className="dock-in">
+          <button className={`jump${atBottom ? "" : " show"}`} onClick={() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; setAtBottom(true); }} aria-label="Nach unten"><Icon name="up" className="flip" /></button>
+          {blockReason && <div className="banner"><Icon name="alert" />{blockReason}</div>}
+          {!blockReason && providerProblem && (
+            <div className="banner"><Icon name="alert" />{providerProblem}<OpenSettingsBtn /></div>
+          )}
+          {job?.status === "paused" && job.pauseReason && !blockReason && (
+            <div className="banner"><Icon name="pause" />{job.pauseReason}<button className="btn solid sm" onClick={() => void control("resume")}>Fortsetzen</button></div>
+          )}
+          <Composer
+            disabled={Boolean(blockReason) || Boolean(threadId && !data)}
+            disabledReason={blockReason ? "Budget erreicht" : null}
+            attachments={attachments}
+            onAddFiles={(f) => void addFiles(f)}
+            onRemoveAttachment={(k) => setAttachments((a) => a.filter((x) => x.key !== k))}
+            mode={mode}
+            onMode={(m) => void changeMode(m)}
+            project={project}
+            projects={threadId ? null : projects}
+            onProject={threadId ? undefined : setNewProject}
+            onProjectClick={() => {
+              setFocus(`files:${Date.now()}`);
+              setPanelOpen(true);
+            }}
+            job={job}
+            onSend={send}
+            onControl={(a) => void control(a)}
+          />
+          <p className="hint">Mode {mode === "text" ? "Text: Web lesen und Dateien" : mode === "browser" ? "Browser: zusätzlich Browser und Verbindungen" : "Voll: zusätzlich Shell in der Box"}</p>
+        </div>
+      </div>
+      <div className={`drop-ov${dragging ? " show" : ""}`}><span><Icon name="clip" />Dateien hier ablegen</span></div>
+      {root && threadId &&
+        createPortal(
+          <ThreadPanel
+            threadId={threadId}
+            projectName={project?.name ?? null}
+            open={open}
+            openSeq={openSeq}
+            filesVersion={filesVersion}
+            terminal={terminal}
+            box={box}
+            browser={browser}
+            job={job}
+            checkpoints={data?.checkpoints ?? []}
+            focus={focus}
+            onClose={() => setPanelOpen(false)}
+            onOpen={openTarget}
+          />,
+          root,
+        )}
+      {root && !threadId &&
+        createPortal(
+          <div className="panel-view">
+            <div className="idle"><Icon name="panel" /><div className="idle-t">Noch kein Thread</div><div className="idle-s">Dateien, Terminal und Browser erscheinen hier, sobald der Thread läuft.</div></div>
+          </div>,
+          root,
+        )}
+    </main>
+  );
+}
+
+function OpenSettingsBtn() {
+  const { openSettings } = useApp();
+  return <button className="btn solid sm" onClick={() => openSettings("model")}>Einrichten</button>;
+}

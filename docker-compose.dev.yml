@@ -1,0 +1,24 @@
+name: bibuwork-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bibu
+      POSTGRES_PASSWORD: bibu
+      POSTGRES_DB: bibu
+    ports:
+      - "5432:5432"
+    volumes:
+      - dev-postgres:/var/lib/postgresql/data
+
+  browserless:
+    image: ghcr.io/browserless/chromium:latest
+    environment:
+      TOKEN: bibu-browserless
+      CONCURRENT: 5
+    ports:
+      - "3001:3000"
+
+volumes:
+  dev-postgres:

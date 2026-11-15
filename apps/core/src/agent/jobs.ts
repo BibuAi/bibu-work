@@ -1,0 +1,210 @@
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { files, inbox, jobs, threads } from "@bibu/db";
+import type { JobKind, MessagePart, ProviderId } from "@bibu/shared";
+import { db } from "../db";
+import { bus } from "../bus";
+import { log } from "../log";
+import { enqueueJob } from "../queue";
+import { jobDTO, threadDTO } from "../services/dto";
+import { budgetState } from "../services/budget";
+import { getModelSettings } from "../services/settings";
+import { resolveModel } from "../models/registry";
+import { requestControl, isJobActive } from "./loop";
+import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, titleFrom, updateMessageParts } from "./threads";
+import { runModelStep } from "./step";
+import { recordUsage } from "./usage";
+import { toModelPrompt } from "./convert";
+
+export async function activeJob(threadId: string) {
+  const [j] = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.threadId, threadId), inArray(jobs.status, ["queued", "running", "paused"])))
+    .orderBy(desc(jobs.createdAt))
+    .limit(1);
+  return j ?? null;
+}
+
+export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null }) {
+  const ms = await getModelSettings();
+  const [j] = await db
+    .insert(jobs)
+    .values({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind, title: opts.title, maxSteps: ms.monitor.maxSteps, workflowRunId: opts.workflowRunId ?? null })
+    .returning();
+  if (!j) throw new Error("Job konnte nicht angelegt werden");
+  bus.thread(opts.threadId, { type: "job.updated", job: jobDTO(j) });
+  bus.user(opts.userId, { type: "job.updated", job: jobDTO(j) });
+  await setThreadStatus(opts.userId, opts.threadId, "running");
+  await enqueueJob(j.id);
+  return j;
+}
+
+async function attachmentParts(userId: string, fileIds: string[]): Promise<MessagePart[]> {
+  if (!fileIds.length) return [];
+  const rows = await db.select().from(files).where(and(eq(files.userId, userId), inArray(files.id, fileIds)));
+  return rows.map((f) => ({ type: "file", fileId: f.id, name: f.name, mediaType: f.mediaType, size: f.size }));
+}
+
+export class BudgetBlockedError extends Error {}
+
+export async function submitUserMessage(opts: { userId: string; threadId: string; text: string; fileIds: string[]; kind?: JobKind }) {
+  const thread = await getThread(opts.userId, opts.threadId);
+  if (!thread) throw new Error("Thread nicht gefunden");
+  const budget = await budgetState(opts.userId);
+  if (budget.exceeded) throw new BudgetBlockedError(budget.reason ?? "Budget erreicht");
+  const parts: MessagePart[] = [...(opts.text.trim() ? [{ type: "text" as const, text: opts.text }] : []), ...(await attachmentParts(opts.userId, opts.fileIds))];
+  if (!parts.length) throw new Error("Leere Nachricht");
+
+  if (thread.title === "Neuer Thread" && opts.text.trim()) {
+    const [t] = await db.update(threads).set({ title: titleFrom(opts.text) }).where(eq(threads.id, thread.id)).returning();
+    if (t) {
+      bus.thread(t.id, { type: "thread.updated", thread: threadDTO(t) });
+      bus.user(opts.userId, { type: "thread.updated", thread: threadDTO(t) });
+    }
+  }
+
+  const running = await activeJob(opts.threadId);
+  if (running && (running.status === "running" || running.status === "queued")) {
+    const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
+    await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
+    void reception(opts.userId, opts.threadId, running, opts.text).catch((err) => log.warn({ err }, "Empfang fehlgeschlagen"));
+    return { message: m, jobId: running.id, mode: "steering" as const };
+  }
+  if (running && running.status === "paused") {
+    const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
+    await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
+    await resumeJob(opts.userId, running.id);
+    return { message: m, jobId: running.id, mode: "resumed" as const };
+  }
+  const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
+  const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe") });
+  return { message: m, jobId: job.id, mode: "job" as const };
+}
+
+async function reception(userId: string, threadId: string, job: typeof jobs.$inferSelect, text: string): Promise<void> {
+  const resolved = await resolveModel(userId, `reception-${threadId}`);
+  const history = (await threadHistory(threadId)).filter((m) => m.kind === "chat" || m.kind === "steering").slice(-8);
+  const textOnly = history.map((m) => ({ ...m, parts: m.parts.filter((p) => p.type === "text") }));
+  const system = [
+    "Du bist der Empfang von BibuWork. Der eigentliche Agent arbeitet gerade an einem Job und wird nicht unterbrochen.",
+    `Aktueller Job: „${job.title}“, Schritt ${job.step} von höchstens ${job.maxSteps}, Status ${job.status}.`,
+    "Antworte sofort in ein bis zwei kurzen Sätzen in der Sprache des Nutzers. Bestätige, dass die Nachricht beim nächsten Prüfpunkt an den Agenten geht.",
+    "Einfache Fragen zum Stand kannst du direkt beantworten. Erfinde keine Ergebnisse. Wenn der Nutzer anhalten möchte, weise auf die Pause und Stopp Schaltflächen hin.",
+  ].join("\n");
+  const prompt = await toModelPrompt(system, textOnly, userId, resolved.provider as ProviderId, new Set());
+  prompt.push({ role: "user", content: [{ type: "text", text }] });
+  const msg = await addMessage({ userId, threadId, jobId: job.id, role: "assistant", kind: "reception", parts: [], model: resolved.modelId });
+  const step = await runModelStep({
+    model: resolved.model,
+    prompt,
+    tools: null,
+    signal: AbortSignal.timeout(60_000),
+    maxOutputTokens: 400,
+    onText: (delta) => bus.thread(threadId, { type: "message.delta", messageId: msg.id, delta }),
+    onReasoning: () => undefined,
+    onPartsChanged: () => undefined,
+  });
+  const parts = step.parts.filter((p) => p.type === "text");
+  await updateMessageParts(threadId, msg.id, parts.length ? parts : [{ type: "text", text: "Danke, ich gebe das beim nächsten Prüfpunkt weiter." }]);
+  await recordUsage({ userId, threadId, jobId: job.id, projectId: null, provider: resolved.provider, model: resolved.modelId, usage: step.usage });
+}
+
+export async function pauseJob(userId: string, jobId: string) {
+  const [j] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)));
+  if (!j) throw new Error("Job nicht gefunden");
+  if (j.status === "running" && isJobActive(jobId)) {
+    requestControl(jobId, "pause");
+    return j;
+  }
+  if (j.status === "queued" || j.status === "running") {
+    const [u] = await db.update(jobs).set({ status: "paused", pauseReason: "Vom Nutzer pausiert" }).where(eq(jobs.id, jobId)).returning();
+    if (u) {
+      bus.thread(u.threadId, { type: "job.updated", job: jobDTO(u) });
+      bus.user(userId, { type: "job.updated", job: jobDTO(u) });
+      await setThreadStatus(userId, u.threadId, "paused");
+    }
+    return u ?? j;
+  }
+  return j;
+}
+
+export async function resumeJob(userId: string, jobId: string) {
+  const [j] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)));
+  if (!j) throw new Error("Job nicht gefunden");
+  if (j.status !== "paused") return j;
+  const budget = await budgetState(userId);
+  if (budget.exceeded) throw new BudgetBlockedError(budget.reason ?? "Budget erreicht");
+  const extra = j.step >= j.maxSteps ? { maxSteps: j.maxSteps + (await getModelSettings()).monitor.maxSteps } : {};
+  const [u] = await db.update(jobs).set({ status: "queued", pauseReason: null, ...extra }).where(eq(jobs.id, jobId)).returning();
+  if (!u) return j;
+  bus.thread(u.threadId, { type: "job.updated", job: jobDTO(u) });
+  bus.user(userId, { type: "job.updated", job: jobDTO(u) });
+  await addNotice(userId, u.threadId, u.id, "resumed", "Fortgesetzt");
+  await setThreadStatus(userId, u.threadId, "running");
+  await enqueueJob(u.id);
+  return u;
+}
+
+export async function cancelJob(userId: string, jobId: string) {
+  const [j] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)));
+  if (!j) throw new Error("Job nicht gefunden");
+  if (isJobActive(jobId)) {
+    requestControl(jobId, "cancel");
+    return j;
+  }
+  if (["queued", "paused", "running"].includes(j.status)) {
+    const [u] = await db.update(jobs).set({ status: "cancelled", finishedAt: new Date() }).where(eq(jobs.id, jobId)).returning();
+    if (u) {
+      bus.thread(u.threadId, { type: "job.updated", job: jobDTO(u) });
+      bus.user(userId, { type: "job.updated", job: jobDTO(u) });
+      await addNotice(userId, u.threadId, u.id, "cancelled", "Abgebrochen");
+      await setThreadStatus(userId, u.threadId, "idle");
+    }
+    return u ?? j;
+  }
+  return j;
+}
+
+export async function recoverJobs(): Promise<void> {
+  const stuck = await db.select().from(jobs).where(eq(jobs.status, "running"));
+  for (const j of stuck) {
+    await db.update(jobs).set({ status: "queued" }).where(eq(jobs.id, j.id));
+    await enqueueJob(j.id);
+    log.info({ jobId: j.id }, "Job nach Neustart wieder eingereiht");
+  }
+  const queued = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.status, "queued"));
+  for (const j of queued) await enqueueJob(j.id);
+}
+
+export async function startThreadTask(opts: {
+  userId: string;
+  title: string;
+  prompt: string;
+  projectId: string | null;
+  permissionMode: "text" | "browser" | "full";
+  threadId?: string | null;
+  kind: JobKind;
+  noticeText?: string;
+}) {
+  let thread = opts.threadId ? await getThread(opts.userId, opts.threadId) : null;
+  if (!thread) {
+    const [t] = await db
+      .insert(threads)
+      .values({ userId: opts.userId, projectId: opts.projectId, title: opts.title.slice(0, 120), permissionMode: opts.permissionMode })
+      .returning();
+    if (!t) throw new Error("Thread konnte nicht angelegt werden");
+    thread = t;
+    bus.user(opts.userId, { type: "thread.updated", thread: threadDTO(t) });
+  }
+  if (opts.noticeText) await addNotice(opts.userId, thread.id, null, "trigger", opts.noticeText);
+  const running = await activeJob(thread.id);
+  if (running) {
+    const m = await addMessage({ userId: opts.userId, threadId: thread.id, jobId: running.id, role: "user", kind: "steering", parts: [{ type: "text", text: opts.prompt }] });
+    await db.insert(inbox).values({ userId: opts.userId, threadId: thread.id, jobId: running.id, messageId: m.id, text: opts.prompt });
+    if (running.status === "paused") await resumeJob(opts.userId, running.id).catch(() => undefined);
+    return { threadId: thread.id, jobId: running.id };
+  }
+  await addMessage({ userId: opts.userId, threadId: thread.id, role: "user", kind: "trigger", parts: [{ type: "text", text: opts.prompt }] });
+  const job = await createJob({ userId: opts.userId, threadId: thread.id, kind: opts.kind, title: opts.title });
+  return { threadId: thread.id, jobId: job.id };
+}

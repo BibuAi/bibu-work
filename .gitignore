@@ -1,0 +1,11 @@
+node_modules
+dist
+.next
+.env
+*.log
+.turbo
+data
+coverage
+next-env.d.ts
+*.tsbuildinfo
+.env.dev

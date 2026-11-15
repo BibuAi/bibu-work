@@ -1,0 +1,71 @@
+import type { jobCheckpoints, jobs, messages, notifications, projects, threads } from "@bibu/db";
+import type { CheckpointDTO, JobDTO, MessageDTO, NotificationDTO, ProjectDTO, ThreadDTO } from "@bibu/shared";
+
+export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
+  id: t.id,
+  projectId: t.projectId,
+  title: t.title,
+  permissionMode: t.permissionMode,
+  status: t.status,
+  pinned: t.pinned,
+  runnerId: t.runnerId,
+  createdAt: t.createdAt.toISOString(),
+  updatedAt: t.updatedAt.toISOString(),
+  lastActivityAt: t.lastActivityAt.toISOString(),
+});
+
+export const messageDTO = (m: typeof messages.$inferSelect): MessageDTO => ({
+  id: m.id,
+  threadId: m.threadId,
+  jobId: m.jobId,
+  role: m.role,
+  kind: m.kind,
+  parts: m.parts,
+  model: m.model,
+  createdAt: m.createdAt.toISOString(),
+});
+
+export const jobDTO = (j: typeof jobs.$inferSelect): JobDTO => ({
+  id: j.id,
+  threadId: j.threadId,
+  kind: j.kind,
+  status: j.status,
+  title: j.title,
+  step: j.step,
+  maxSteps: j.maxSteps,
+  costUsd: j.costUsd,
+  inputTokens: j.inputTokens,
+  outputTokens: j.outputTokens,
+  pauseReason: j.pauseReason,
+  error: j.error,
+  createdAt: j.createdAt.toISOString(),
+  startedAt: j.startedAt?.toISOString() ?? null,
+  finishedAt: j.finishedAt?.toISOString() ?? null,
+});
+
+export const checkpointDTO = (c: typeof jobCheckpoints.$inferSelect): CheckpointDTO => ({
+  id: c.id,
+  jobId: c.jobId,
+  step: c.step,
+  summary: c.summary,
+  costUsd: c.costUsd,
+  tokens: c.tokens,
+  createdAt: c.createdAt.toISOString(),
+});
+
+export const projectDTO = (p: typeof projects.$inferSelect): ProjectDTO => ({
+  id: p.id,
+  name: p.name,
+  instructions: p.instructions,
+  createdAt: p.createdAt.toISOString(),
+});
+
+export const notificationDTO = (n: typeof notifications.$inferSelect): NotificationDTO => ({
+  id: n.id,
+  kind: n.kind,
+  title: n.title,
+  body: n.body,
+  threadId: n.threadId,
+  readAt: n.readAt?.toISOString() ?? null,
+  createdAt: n.createdAt.toISOString(),
+});

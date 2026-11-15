@@ -1,0 +1,71 @@
+import type { LanguageModelV4Message, LanguageModelV4Prompt } from "@ai-sdk/provider";
+import { and, eq, inArray } from "drizzle-orm";
+import { files, type messages } from "@bibu/db";
+import type { MessagePart, ProviderId } from "@bibu/shared";
+import { db } from "../db";
+import { isTextType, readFileBytes } from "../services/files";
+
+type Row = typeof messages.$inferSelect;
+
+const IMAGE_MAX = 5 * 1024 * 1024;
+const PDF_MAX = 20 * 1024 * 1024;
+const INLINE_TEXT_MAX = 60_000;
+
+const providerMetaKey: Record<ProviderId, string> = { anthropic: "anthropic", chatgpt: "chatgpt", openai: "openai-compatible" };
+
+export async function toModelPrompt(system: string, rows: Row[], userId: string, provider: ProviderId, excludeIds: Set<string>): Promise<LanguageModelV4Prompt> {
+  const prompt: LanguageModelV4Prompt = [{ role: "system", content: system }];
+  const fileIds = rows.flatMap((r) => (r.role === "user" ? r.parts.filter((p): p is Extract<MessagePart, { type: "file" }> => p.type === "file").map((p) => p.fileId) : []));
+  const fileRows = fileIds.length ? await db.select().from(files).where(and(eq(files.userId, userId), inArray(files.id, fileIds))) : [];
+  const fileMap = new Map(fileRows.map((f) => [f.id, f]));
+  const metaKey = providerMetaKey[provider];
+
+  for (const row of rows) {
+    if (row.kind === "reception" || row.kind === "notice" || excludeIds.has(row.id)) continue;
+    if (row.role === "user") {
+      const content: Extract<LanguageModelV4Message, { role: "user" }>["content"] = [];
+      for (const p of row.parts) {
+        if (p.type === "text" && p.text.trim()) {
+          content.push({ type: "text", text: row.kind === "steering" ? `[Neue Nachricht während der Arbeit] ${p.text}` : p.text });
+        } else if (p.type === "file") {
+          const f = fileMap.get(p.fileId);
+          if (!f) continue;
+          const note = `[Angehängte Datei: ${f.name}, im Projektordner unter ${f.path}, ${f.size} Bytes]`;
+          try {
+            if (f.mediaType.startsWith("image/") && f.mediaType !== "image/svg+xml" && f.size <= IMAGE_MAX) {
+              content.push({ type: "text", text: note });
+              content.push({ type: "file", mediaType: f.mediaType, filename: f.name, data: { type: "data", data: await readFileBytes(f.root, f.path) } });
+            } else if (f.mediaType === "application/pdf" && provider !== "openai" && f.size <= PDF_MAX) {
+              content.push({ type: "text", text: note });
+              content.push({ type: "file", mediaType: f.mediaType, filename: f.name, data: { type: "data", data: await readFileBytes(f.root, f.path) } });
+            } else if (isTextType(f.mediaType) && f.size <= INLINE_TEXT_MAX) {
+              const text = (await readFileBytes(f.root, f.path)).toString("utf8");
+              content.push({ type: "text", text: `${note}\n\`\`\`\n${text}\n\`\`\`` });
+            } else {
+              content.push({ type: "text", text: note });
+            }
+          } catch {
+            content.push({ type: "text", text: `${note} (nicht lesbar)` });
+          }
+        }
+      }
+      if (content.length) prompt.push({ role: "user", content });
+      continue;
+    }
+    const assistant: Extract<LanguageModelV4Message, { role: "assistant" }>["content"] = [];
+    const results: Extract<LanguageModelV4Message, { role: "tool" }>["content"] = [];
+    for (const p of row.parts) {
+      if (p.type === "text" && p.text) assistant.push({ type: "text", text: p.text });
+      else if (p.type === "reasoning" && p.providerMetadata && p.providerMetadata[metaKey]) {
+        assistant.push({ type: "reasoning", text: p.text, providerOptions: p.providerMetadata as never });
+      } else if (p.type === "tool-call") {
+        assistant.push({ type: "tool-call", toolCallId: p.toolCallId, toolName: p.toolName, input: p.input, providerOptions: p.providerMetadata as never });
+        const value = p.status === "running" ? "Abgebrochen, bevor das Werkzeug fertig wurde." : (p.output ?? "");
+        results.push({ type: "tool-result", toolCallId: p.toolCallId, toolName: p.toolName, output: p.isError || p.status !== "done" ? { type: "error-text", value } : { type: "text", value } });
+      }
+    }
+    if (assistant.length) prompt.push({ role: "assistant", content: assistant });
+    if (results.length) prompt.push({ role: "tool", content: results });
+  }
+  return prompt;
+}

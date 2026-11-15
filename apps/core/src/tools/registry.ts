@@ -1,0 +1,39 @@
+import { modeAllows, toolCategoryMinMode, type PermissionMode } from "@bibu/shared";
+import type { ToolDef } from "./types";
+import { shellTool } from "./builtin/shell";
+import { listFilesTool, readFileTool, shareFileTool, writeFileTool } from "./builtin/files";
+import { webFetchTool, webSearchTool } from "./builtin/web";
+import { browserTool } from "./builtin/browser";
+import { exportDocxTool, renderHtmlTool } from "./builtin/output";
+import { rememberTool, scheduleWakeupTool } from "./builtin/agent";
+import { mcpToolsFor } from "../services/mcp";
+import { pluginToolsFor } from "../services/plugins";
+import { log } from "../log";
+
+export const builtinTools: ToolDef[] = [
+  readFileTool,
+  writeFileTool,
+  listFilesTool,
+  shareFileTool,
+  webFetchTool,
+  webSearchTool,
+  renderHtmlTool,
+  exportDocxTool,
+  rememberTool,
+  scheduleWakeupTool,
+  browserTool,
+  shellTool,
+];
+
+export async function toolsForThread(userId: string, mode: PermissionMode): Promise<Map<string, ToolDef>> {
+  const all: ToolDef[] = [...builtinTools];
+  if (modeAllows(mode, toolCategoryMinMode.mcp)) {
+    all.push(...(await mcpToolsFor(userId).catch((err) => (log.warn({ err }, "MCP Werkzeuge nicht geladen"), []))));
+  }
+  if (modeAllows(mode, toolCategoryMinMode.plugin)) {
+    all.push(...(await pluginToolsFor(userId).catch((err) => (log.warn({ err }, "Plugin Werkzeuge nicht geladen"), []))));
+  }
+  const offered = new Map<string, ToolDef>();
+  for (const t of all) if (modeAllows(mode, toolCategoryMinMode[t.category])) offered.set(t.name, t);
+  return offered;
+}
