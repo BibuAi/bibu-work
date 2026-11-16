@@ -3,7 +3,7 @@ import WebSocket from "ws";
 import { CoreToRunner, runnerMethods, type RunnerToCore } from "@bibu/shared";
 import { env } from "./env";
 import { log } from "./log";
-import { boxStatus, dockerAvailable, ensureBox, ensureImage, execInBox, listBoxes, setBoxEvents, startIdleReaper, stopBox } from "./boxes";
+import { boxStatus, cancelExec, dockerAvailable, ensureBox, ensureImage, execInBox, listBoxes, setBoxEvents, startIdleReaper, stopBox } from "./boxes";
 import { fsList, fsRead, fsWrite } from "./fs-ops";
 
 let socket: WebSocket | null = null;
@@ -26,7 +26,11 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
     }
     case "box.exec": {
       const p = runnerMethods["box.exec"].params.parse(params);
-      return execInBox(p, (stream, data) => sendMsg({ type: "output", id, stream, data }));
+      return execInBox({ ...p, execId: id }, (stream, data) => sendMsg({ type: "output", id, stream, data }));
+    }
+    case "box.cancel": {
+      const p = runnerMethods["box.cancel"].params.parse(params);
+      return { cancelled: await cancelExec(p.execId) };
     }
     case "box.stop": {
       const p = runnerMethods["box.stop"].params.parse(params);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PermissionMode, ThreadEvent, ToolCategory, ToolPreview } from "@bibu/shared";
+import type { PermissionMode, RuleHit, ThreadEvent, ToolCategory, ToolPreview } from "@bibu/shared";
 import type { RunnerClient } from "../runner/client";
 
 export type ToolContext = {
@@ -23,6 +23,7 @@ export type ToolResult = {
   fileIds?: string[];
   html?: { title: string; html: string };
   preview?: ToolPreview;
+  awaiting?: { approvalId: string };
 };
 
 export type ToolDef<S extends z.ZodType = z.ZodType> = {
@@ -32,6 +33,7 @@ export type ToolDef<S extends z.ZodType = z.ZodType> = {
   schema: S;
   jsonSchema?: Record<string, unknown>;
   label: (input: z.infer<S>) => string;
+  classify?: (input: z.infer<S>, ctx: ToolContext) => RuleHit[];
   execute: (input: z.infer<S>, ctx: ToolContext) => Promise<ToolResult>;
 };
 

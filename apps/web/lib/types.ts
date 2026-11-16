@@ -16,6 +16,8 @@ export type {
   WorkflowStep,
   AutomationTarget,
   ToolCallPart,
+  ApprovalDTO,
+  Decision,
 } from "@bibu/shared";
 
 import type { NotificationPrefs, PermissionMode, ProviderId } from "@bibu/shared";
@@ -26,6 +28,7 @@ export type Me = {
   providerProblem: string | null;
   chatgpt: { connected: boolean; email: string | null; plan: string | null };
   budget: { usedCostUsd: number; usedTokens: number; limitCostUsd: number | null; limitTokens: number | null; exceeded: boolean; reason: string | null };
+  killSwitch: { active: boolean; reason: string | null; scope: "global" | "user" | null; id: string | null };
   settings: {
     provider: ProviderId | null;
     model: string | null;

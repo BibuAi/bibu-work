@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { terminalLog } from "@bibu/db";
 import { db } from "../../db";
+import { classifyShell } from "@bibu/shared";
 import { defineTool, truncate, type ToolContext } from "../types";
 
 let lastTs = 0;
@@ -48,6 +49,7 @@ export const shellTool = defineTool({
     timeoutSec: z.number().int().min(1).max(1800).default(180).describe("Zeitlimit in Sekunden"),
   }),
   label: (i) => i.command.split("\n")[0]?.slice(0, 80) ?? "",
+  classify: (i) => classifyShell(i.command),
   async execute(input, ctx) {
     const runner = await ctx.box();
     const term = terminalWriter(ctx);

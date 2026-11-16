@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { get, post } from "@/lib/api";
+import { del, get, post } from "@/lib/api";
 import { dateTime, jobStatusLabel, money, relTime, tokens } from "@/lib/format";
 import type { CheckpointDTO, JobDTO } from "@/lib/types";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/Icon";
-import { Empty, PageHead } from "@/components/ui";
+import { Empty, PageHead, useConfirm } from "@/components/ui";
 import { useApp } from "@/components/AppContext";
 
 type MonitorJob = JobDTO & { threadTitle: string };
@@ -29,6 +29,7 @@ function JobCard({ j, open, onToggle, onControl }: { j: MonitorJob; open: boolea
             <button className="pg-name" aria-expanded={open} onClick={onToggle}><Icon name="chev" className="pg-chev" />{j.threadTitle || j.title}</button>
             <span className="tag soft">{j.kind}</span>
             {j.status === "paused" && <span className="tag warn">Pausiert</span>}
+            {j.status === "waiting" && <span className="tag warn">Wartet auf Freigabe</span>}
           </div>
           <div className="pg-sub">
             {jobStatusLabel[j.status]} · Schritt {j.step} von {j.maxSteps} · {money(j.costUsd)} · {tokens(j.inputTokens + j.outputTokens)} Tokens · {relTime(j.startedAt ?? j.createdAt)}
@@ -39,7 +40,7 @@ function JobCard({ j, open, onToggle, onControl }: { j: MonitorJob; open: boolea
         <div className="pg-right">
           {live && <button className="btn ghost sm" onClick={() => onControl("pause")}><Icon name="pause" />Pause</button>}
           {j.status === "paused" && <button className="btn solid sm" onClick={() => onControl("resume")}><Icon name="play" />Fortsetzen</button>}
-          {(live || j.status === "paused") && <button className="btn danger sm" onClick={() => onControl("cancel")}>Abbrechen</button>}
+          {(live || j.status === "paused" || j.status === "waiting") && <button className="btn danger sm" onClick={() => onControl("cancel")}>Abbrechen</button>}
           <Link className="btn ghost sm" href={`/t/${j.threadId}`} style={{ display: "inline-flex", alignItems: "center" }}>Öffnen</Link>
         </div>
       </div>
@@ -76,7 +77,9 @@ function JobCard({ j, open, onToggle, onControl }: { j: MonitorJob; open: boolea
 }
 
 export default function MonitorPage() {
-  const { onUserEvent, toast } = useApp();
+  const { onUserEvent, toast, me, reloadMe } = useApp();
+  const { confirm, node: confirmNode } = useConfirm();
+  const kill = me?.killSwitch ?? null;
   const [m, setM] = useState<Monitor | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const load = useCallback(() => get<Monitor>("/monitor").then(setM), []);
@@ -84,7 +87,7 @@ export default function MonitorPage() {
     void load();
     let t: ReturnType<typeof setTimeout> | null = null;
     const off = onUserEvent((e) => {
-      if (e.type !== "job.updated") return;
+      if (e.type !== "job.updated" && e.type !== "killswitch") return;
       if (t) clearTimeout(t);
       t = setTimeout(() => void load(), 300);
     });
@@ -104,14 +107,52 @@ export default function MonitorPage() {
     }
   };
 
+  const stopAll = () =>
+    confirm("Alles stoppen", "Bricht alle deine Jobs sofort ab, stoppt deine Boxen und sperrt neue Werkzeugaufrufe, bis du den Kill Switch wieder aufhebst.", "Alles stoppen", () =>
+      void post<{ jobs: number; boxes: number }>("/kill-switch", { reason: "Im Monitor ausgelöst" }).then(
+        (r) => {
+          toast(`Gestoppt: ${r.jobs} Jobs, ${r.boxes} Boxen`);
+          void reloadMe();
+          void load();
+        },
+        (err: unknown) => toast(err instanceof Error ? err.message : String(err)),
+      ),
+    );
+
+  const release = async () => {
+    const state = await get<{ ownId: string | null }>("/kill-switch");
+    if (!state.ownId) return toast("Diesen Kill Switch kann nur der Admin aufheben");
+    try {
+      await del(`/kill-switch/${state.ownId}`);
+      toast("Kill Switch aufgehoben");
+      void reloadMe();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <PageShell title="Monitor">
-      <PageHead title="Monitor" sub="Laufende Jobs mit Prüfpunkten, Kosten und Protokoll. Bei Fehlerschleifen oder Kostenspitzen pausieren Jobs automatisch und melden sich." />
+      <PageHead
+        title="Monitor"
+        sub="Laufende Jobs mit Prüfpunkten, Kosten und Protokoll. Bei Fehlerschleifen oder Kostenspitzen pausieren Jobs automatisch und melden sich."
+        actions={
+          kill?.active ? (
+            kill.scope === "user" ? <button className="btn solid sm" onClick={() => void release()}>Kill Switch aufheben</button> : null
+          ) : (
+            <button className="btn ghost sm kill-btn" onClick={stopAll}><Icon name="stop" />Alles stoppen</button>
+          )
+        }
+      />
+      {confirmNode}
+      {kill?.active && (
+        <div className="banner kill"><Icon name="stop" />Kill Switch aktiv{kill.scope === "global" ? " für alle Nutzer, nur der Admin kann ihn aufheben" : ""}{kill.reason ? `: ${kill.reason}` : ""}</div>
+      )}
       {m && (
         <>
           <div className="pg-stats">
             <div className="stat"><span>Laufen</span><b>{m.active.filter((j) => j.status === "running" || j.status === "queued").length}</b><i>gerade aktiv</i></div>
-            <div className="stat"><span>Pausiert</span><b>{m.active.filter((j) => j.status === "paused").length}</b><i>warten auf dich</i></div>
+            <div className="stat"><span>Pausiert</span><b>{m.active.filter((j) => j.status === "paused" || j.status === "waiting").length}</b><i>warten auf dich</i></div>
             <div className="stat"><span>Kosten aktiv</span><b>{money(m.active.reduce((a, j) => a + j.costUsd, 0))}</b><i>laufende Jobs</i></div>
             <div className="stat"><span>Runner</span><b>{m.runners.length}</b><i>{m.runners.map((r) => r.name).join(", ") || "keiner verbunden"}</i></div>
           </div>

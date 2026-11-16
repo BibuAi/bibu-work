@@ -16,9 +16,9 @@ export class MissingUserScopeError extends Error {
   }
 }
 
-export function withUser<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+export function withUser<T>(userId: string, fn: () => PromiseLike<T> | T): Promise<T> {
   if (!userId) throw new MissingUserScopeError();
-  return userScope.run({ userId }, fn);
+  return userScope.run({ userId }, async () => await fn());
 }
 
 export function currentUserId(): string | null {

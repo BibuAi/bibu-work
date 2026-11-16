@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError, del, get, patch, post, subscribe, upload } from "@/lib/api";
-import type { CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ProviderId, ThreadDTO, ThreadEvent } from "@/lib/types";
+import type { ApprovalDTO, CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ProviderId, ThreadDTO, ThreadEvent } from "@/lib/types";
 import type { MenuItem } from "../ui";
 import { PermissionDock } from "./PermissionDock";
+import { ApprovalCard } from "./ApprovalCard";
+import { ThreadPolicyButton } from "./ThreadPolicy";
 import { useApp } from "../AppContext";
 import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
@@ -16,7 +18,12 @@ import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
 
 type ModelOptions = { defaultProvider: ProviderId | null; providers: Array<{ id: ProviderId; label: string; defaultModel: string | null; models: Array<{ id: string; name: string }> }> };
 
-type ThreadData = { thread: ThreadDTO; messages: MessageDTO[]; job: JobDTO | null; checkpoints: CheckpointDTO[]; files: FileDTO[] };
+type ThreadData = { thread: ThreadDTO; messages: MessageDTO[]; job: JobDTO | null; checkpoints: CheckpointDTO[]; files: FileDTO[]; approvals: ApprovalDTO[] };
+
+function mergeApproval(list: ApprovalDTO[], a: ApprovalDTO): ApprovalDTO[] {
+  const rest = list.filter((x) => x.id !== a.id);
+  return a.status === "pending" ? [...rest, a] : rest;
+}
 
 const SUGGESTIONS = [
   "Recherchiere die aktuellen Strompreise in meiner Region und vergleiche drei Anbieter",
@@ -168,6 +175,9 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           case "files.changed":
             setFilesVersion((v) => v + 1);
             break;
+          case "approval":
+            setData((d) => (d ? { ...d, approvals: mergeApproval(d.approvals, e.approval) } : d));
+            break;
         }
       },
       () => void load(),
@@ -275,7 +285,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
       return true;
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "Senden fehlgeschlagen");
-      if (err instanceof ApiError && err.status === 402) void reloadMe();
+      if (err instanceof ApiError && (err.status === 402 || err.status === 423)) void reloadMe();
       return false;
     }
   }
@@ -302,7 +312,9 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
     setData((d) => (d ? { ...d, thread: t } : d));
   }
 
-  const blockReason = me?.budget.exceeded ? me.budget.reason : null;
+  const killReason = me?.killSwitch.active ? `Kill Switch aktiv${me.killSwitch.scope === "global" ? " für alle" : ""}${me.killSwitch.reason ? `: ${me.killSwitch.reason}` : ""}. Neue Werkzeugaufrufe sind gesperrt.` : null;
+  const blockReason = killReason ?? (me?.budget.exceeded ? me.budget.reason : null);
+  const approvals = data?.approvals ?? [];
   const providerProblem = me && !me.provider ? me.providerProblem : null;
   const empty = !threadId || (data !== null && data.messages.length === 0);
 
@@ -380,7 +392,18 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
       <div className="dock">
         <div className="dock-in">
           <button className={`jump${atBottom ? "" : " show"}`} onClick={() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; setAtBottom(true); }} aria-label="Nach unten"><Icon name="up" className="flip" /></button>
-          {blockReason && <div className="banner"><Icon name="alert" />{blockReason}</div>}
+          {blockReason && <div className={`banner${killReason ? " kill" : ""}`}><Icon name={killReason ? "stop" : "alert"} />{blockReason}</div>}
+          {approvals.map((a) => (
+            <ApprovalCard
+              key={a.id}
+              approval={a}
+              onDone={(res) => setData((d) => (d ? { ...d, approvals: mergeApproval(d.approvals, res) } : d))}
+              onError={(msg) => {
+                toast(msg);
+                void load();
+              }}
+            />
+          ))}
           {!blockReason && providerProblem && (
             <div className="banner"><Icon name="alert" />{providerProblem}<OpenSettingsBtn /></div>
           )}
@@ -401,10 +424,10 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
               </button>
             </div>
           )}
-          <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} />
+          <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} extra={threadId ? <ThreadPolicyButton threadId={threadId} /> : null} />
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
-            disabledReason={blockReason ? "Budget erreicht" : null}
+            disabledReason={killReason ? "Kill Switch aktiv" : blockReason ? "Budget erreicht" : null}
             attachments={attachments}
             onAddFiles={(f) => void addFiles(f)}
             onRemoveAttachment={(k) => setAttachments((a) => a.filter((x) => x.key !== k))}
@@ -442,7 +465,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             onSend={send}
             onControl={(a) => void control(a)}
           />
-          <p className="hint">{job?.status === "running" ? "Neue Nachrichten liest BibuWork am nächsten Prüfpunkt." : "BibuWork arbeitet in Schritten und meldet sich, wenn er fertig ist."}</p>
+          <p className="hint">{job?.status === "waiting" ? "BibuWork wartet auf deine Freigabe." : job?.status === "running" ? "Neue Nachrichten liest BibuWork am nächsten Prüfpunkt." : "BibuWork arbeitet in Schritten und meldet sich, wenn er fertig ist."}</p>
         </div>
       </div>
       <div className={`drop-ov${dragging ? " show" : ""}`}><span><Icon name="clip" />Dateien hier ablegen</span></div>

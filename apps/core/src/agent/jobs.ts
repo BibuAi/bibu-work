@@ -1,7 +1,9 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { files, inbox, jobs, threads } from "@bibu/db";
+import { approvals, files, inbox, jobs, threads } from "@bibu/db";
 import type { JobKind, MessagePart, ProviderId } from "@bibu/shared";
 import { db, sysDb } from "../db";
+import { assertNotKilled, killState } from "../services/killswitch";
+import { approvalDTO, setApprovalResume } from "../services/approvals";
 import { bus } from "../bus";
 import { log } from "../log";
 import { enqueueJob } from "../queue";
@@ -19,13 +21,14 @@ export async function activeJob(threadId: string) {
   const [j] = await db
     .select()
     .from(jobs)
-    .where(and(eq(jobs.threadId, threadId), inArray(jobs.status, ["queued", "running", "paused"])))
+    .where(and(eq(jobs.threadId, threadId), inArray(jobs.status, ["queued", "running", "paused", "waiting"])))
     .orderBy(desc(jobs.createdAt))
     .limit(1);
   return j ?? null;
 }
 
 export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null }) {
+  await assertNotKilled(opts.userId);
   const ms = await getModelSettings();
   const [j] = await db
     .insert(jobs)
@@ -50,6 +53,7 @@ export class BudgetBlockedError extends Error {}
 export async function submitUserMessage(opts: { userId: string; threadId: string; text: string; fileIds: string[]; kind?: JobKind }) {
   const thread = await getThread(opts.userId, opts.threadId);
   if (!thread) throw new Error("Thread nicht gefunden");
+  await assertNotKilled(opts.userId);
   const budget = await budgetState(opts.userId);
   if (budget.exceeded) throw new BudgetBlockedError(budget.reason ?? "Budget erreicht");
   const parts: MessagePart[] = [...(opts.text.trim() ? [{ type: "text" as const, text: opts.text }] : []), ...(await attachmentParts(opts.userId, opts.fileIds))];
@@ -64,7 +68,7 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
   }
 
   const running = await activeJob(opts.threadId);
-  if (running && (running.status === "running" || running.status === "queued")) {
+  if (running && (running.status === "running" || running.status === "queued" || running.status === "waiting")) {
     const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
     await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
     void reception(opts.userId, opts.threadId, running, opts.text).catch((err) => log.warn({ err }, "Empfang fehlgeschlagen"));
@@ -133,6 +137,7 @@ export async function resumeJob(userId: string, jobId: string) {
   const [j] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)));
   if (!j) throw new Error("Job nicht gefunden");
   if (j.status !== "paused") return j;
+  await assertNotKilled(userId);
   const budget = await budgetState(userId);
   if (budget.exceeded) throw new BudgetBlockedError(budget.reason ?? "Budget erreicht");
   const extra = j.step >= j.maxSteps ? { maxSteps: j.maxSteps + (await getModelSettings()).monitor.maxSteps } : {};
@@ -153,7 +158,9 @@ export async function cancelJob(userId: string, jobId: string) {
     requestControl(jobId, "cancel");
     return j;
   }
-  if (["queued", "paused", "running"].includes(j.status)) {
+  if (["queued", "paused", "running", "waiting"].includes(j.status)) {
+    const open = await db.update(approvals).set({ status: "expired", decidedAt: new Date() }).where(and(eq(approvals.jobId, jobId), eq(approvals.status, "pending"))).returning();
+    for (const a of open) bus.thread(a.threadId, { type: "approval", approval: approvalDTO(a) });
     const [u] = await db.update(jobs).set({ status: "cancelled", finishedAt: new Date() }).where(eq(jobs.id, jobId)).returning();
     if (u) {
       bus.thread(u.threadId, { type: "job.updated", job: jobDTO(u) });
@@ -209,3 +216,18 @@ export async function startThreadTask(opts: {
   const job = await createJob({ userId: opts.userId, threadId: thread.id, kind: opts.kind, title: opts.title });
   return { threadId: thread.id, jobId: job.id };
 }
+
+export async function resumeAfterApproval(userId: string, jobId: string): Promise<void> {
+  const [j] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)));
+  if (!j || j.status !== "waiting") return;
+  const kill = await killState(userId);
+  if (kill.active) return;
+  const [u] = await db.update(jobs).set({ status: "queued" }).where(and(eq(jobs.id, jobId), eq(jobs.status, "waiting"))).returning();
+  if (!u) return;
+  bus.thread(u.threadId, { type: "job.updated", job: jobDTO(u) });
+  bus.user(userId, { type: "job.updated", job: jobDTO(u) });
+  await setThreadStatus(userId, u.threadId, "running");
+  await enqueueJob(u.id);
+}
+
+setApprovalResume(resumeAfterApproval);

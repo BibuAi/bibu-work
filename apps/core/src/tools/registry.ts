@@ -5,7 +5,7 @@ import { listFilesTool, readFileTool, shareFileTool, writeFileTool } from "./bui
 import { webFetchTool, webSearchTool } from "./builtin/web";
 import { browserTool } from "./builtin/browser";
 import { exportDocxTool, renderHtmlTool } from "./builtin/output";
-import { rememberTool, scheduleWakeupTool } from "./builtin/agent";
+import { rememberTool, requestModeTool, scheduleWakeupTool } from "./builtin/agent";
 import { mcpToolsFor } from "../services/mcp";
 import { pluginToolsFor } from "../services/plugins";
 import { log } from "../log";
@@ -21,6 +21,7 @@ export const builtinTools: ToolDef[] = [
   exportDocxTool,
   rememberTool,
   scheduleWakeupTool,
+  requestModeTool,
   browserTool,
   shellTool,
 ];

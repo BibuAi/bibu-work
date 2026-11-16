@@ -104,3 +104,7 @@ export async function getUserSettings(userId: string): Promise<ResolvedUserSetti
 export async function ensureUserSettings(userId: string): Promise<void> {
   await sysDb.insert(userSettings).values({ userId }).onConflictDoNothing();
 }
+
+export async function getRawSetting<T>(key: string): Promise<T | null> {
+  return getRaw<T>(key);
+}

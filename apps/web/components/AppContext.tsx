@@ -152,6 +152,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setJobs((j) => ({ ...j, [e.job.threadId]: e.job }));
         } else if (e.type === "notification") {
           setNotifications((n) => [e.notification, ...n].slice(0, 50));
+        } else if (e.type === "killswitch") {
+          void reloadMe();
+          void reloadThreads();
         } else if (e.type === "usage.updated") {
           void reloadMe();
         } else if (e.type === "projects.changed") {

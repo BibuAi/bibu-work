@@ -84,6 +84,7 @@ export type FsListResult = z.infer<typeof FsListResult>;
 export const runnerMethods = {
   "box.ensure": { params: BoxEnsureParams, result: BoxEnsureResult },
   "box.exec": { params: BoxExecParams, result: BoxExecResult },
+  "box.cancel": { params: z.object({ execId: z.string() }), result: z.object({ cancelled: z.boolean() }) },
   "box.stop": { params: BoxStopParams, result: z.object({ stopped: z.boolean() }) },
   "box.status": { params: BoxStatusParams, result: BoxStatusResult },
   "box.list": { params: z.object({}), result: BoxListResult },

@@ -101,6 +101,7 @@ export const userSettings = pgTable("user_settings", {
   memoryEnabled: boolean("memory_enabled").notNull().default(true),
   defaultPermissionMode: text("default_permission_mode").notNull().default("text"),
   notifications: jsonb("notifications").$type<NotificationPrefs>(),
+  toolPolicy: jsonb("tool_policy").$type<Record<string, "allow" | "ask" | "deny">>().notNull().default({}),
   updatedAt: updatedAt(),
 });
 
@@ -147,6 +148,8 @@ export const threads = pgTable(
     permissionMode: text("permission_mode").$type<"text" | "browser" | "full">().notNull().default("text"),
     provider: text("provider").$type<"chatgpt" | "anthropic" | "openai">(),
     model: text("model"),
+    toolPolicy: jsonb("tool_policy").$type<Record<string, "allow" | "ask" | "deny">>().notNull().default({}),
+    approvedRules: jsonb("approved_rules").$type<string[]>().notNull().default([]),
     status: text("status").$type<ThreadStatus>().notNull().default("idle"),
     pinned: boolean("pinned").notNull().default(false),
     runnerId: text("runner_id"),
@@ -386,6 +389,7 @@ export type PluginToolManifest = {
   inputSchema: Record<string, unknown>;
   command: string;
   timeoutSec?: number;
+  readOnly?: boolean;
 };
 export type PluginManifest = {
   name: string;
@@ -455,6 +459,46 @@ export const terminalLog = pgTable(
   (t) => [index("terminal_thread_idx").on(t.threadId, t.createdAt)],
 );
 
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    threadId: text("thread_id").notNull().references(() => threads.id, { onDelete: "cascade" }),
+    jobId: text("job_id"),
+    toolCallId: text("tool_call_id").notNull(),
+    tool: text("tool").notNull(),
+    rules: jsonb("rules").$type<Array<{ rule: string; detail: string }>>().notNull().default([]),
+    askKeys: jsonb("ask_keys").$type<string[]>().notNull().default([]),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    input: jsonb("input"),
+    status: text("status").$type<"pending" | "approved" | "denied" | "expired">().notNull().default("pending"),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("approvals_thread_idx").on(t.threadId, t.status), index("approvals_expiry_idx").on(t.status, t.expiresAt)],
+);
+
+export const killSwitches = pgTable(
+  "kill_switches",
+  {
+    id: id(),
+    scope: text("scope").$type<"global" | "user">().notNull(),
+    targetUserId: text("target_user_id").references(() => user.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull().default(""),
+    createdBy: text("created_by").notNull(),
+    createdByRole: text("created_by_role").$type<"admin" | "user">().notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releasedBy: text("released_by"),
+  },
+  (t) => [index("kill_active_idx").on(t.active, t.scope)],
+);
+
 export const runners = pgTable("runners", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -495,4 +539,6 @@ export const schema = {
   notifications,
   terminalLog,
   runners,
+  approvals,
+  killSwitches,
 };

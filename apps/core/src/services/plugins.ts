@@ -7,6 +7,7 @@ import { plugins, type PluginManifest } from "@bibu/db";
 import { pluginsRoot } from "@bibu/shared";
 import { db } from "../db";
 import { env } from "../env";
+import { classifyExternal } from "@bibu/shared";
 import { defineTool, truncate, type ToolDef } from "../tools/types";
 
 const ManifestSchema = z.object({
@@ -23,6 +24,7 @@ const ManifestSchema = z.object({
         inputSchema: z.record(z.string(), z.unknown()).default({ type: "object", properties: {} }),
         command: z.string().min(1),
         timeoutSec: z.number().int().min(1).max(1800).optional(),
+        readOnly: z.boolean().default(false),
       }),
     )
     .default([]),
@@ -121,6 +123,7 @@ export async function pluginToolsFor(userId: string): Promise<ToolDef[]> {
           schema: z.record(z.string(), z.unknown()),
           jsonSchema: { type: "object", ...t.inputSchema },
           label: () => `${p.name} · ${t.name}`,
+          classify: () => classifyExternal("plugin", t.name, t.readOnly === true),
           async execute(input, ctx) {
             const runner = await ctx.box();
             const payload = JSON.stringify(input);

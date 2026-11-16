@@ -7,7 +7,8 @@ export type ToolCallPart = {
   toolCallId: string;
   toolName: string;
   input: unknown;
-  status: "running" | "done" | "error";
+  status: "running" | "waiting" | "pending" | "done" | "error";
+  approvalId?: string;
   output?: string;
   summary?: string;
   isError?: boolean;
@@ -41,7 +42,7 @@ export type MessageDTO = {
   createdAt: string;
 };
 
-export type JobStatus = "queued" | "running" | "paused" | "cancelled" | "done" | "failed";
+export type JobStatus = "queued" | "running" | "paused" | "waiting" | "cancelled" | "done" | "failed";
 export type JobKind = "chat" | "workflow" | "cron" | "webhook" | "watch" | "wake";
 
 export type JobDTO = {
@@ -72,7 +73,7 @@ export type CheckpointDTO = {
   createdAt: string;
 };
 
-export type ThreadStatus = "idle" | "running" | "paused" | "error";
+export type ThreadStatus = "idle" | "running" | "paused" | "waiting" | "error";
 
 export type ThreadDTO = {
   id: string;
@@ -127,7 +128,8 @@ export type ThreadEvent =
   | { type: "terminal"; toolCallId: string; stream: "stdout" | "stderr" | "cmd"; data: string; at: string }
   | { type: "box.status"; status: "starting" | "running" | "stopped"; runnerId: string | null }
   | { type: "browser"; url: string; title: string; screenshotFileId: string | null }
-  | { type: "files.changed" };
+  | { type: "files.changed" }
+  | { type: "approval"; approval: import("./policy").ApprovalDTO };
 
 export type NotificationDTO = {
   id: string;
@@ -145,4 +147,6 @@ export type UserEvent =
   | { type: "job.updated"; job: JobDTO }
   | { type: "notification"; notification: NotificationDTO }
   | { type: "usage.updated" }
-  | { type: "projects.changed" };
+  | { type: "projects.changed" }
+  | { type: "approval"; approval: import("./policy").ApprovalDTO }
+  | { type: "killswitch"; active: boolean; reason: string | null };

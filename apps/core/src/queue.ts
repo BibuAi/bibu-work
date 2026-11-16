@@ -9,7 +9,7 @@ export const QUEUES = {
   tokenRefresh: "chatgpt-token-refresh",
 } as const;
 
-export const boss = new PgBoss({ connectionString: env.DATABASE_SYSTEM_URL, schema: "pgboss" });
+export const boss = new PgBoss({ connectionString: env.DATABASE_SYSTEM_URL, schema: "pgboss", createSchema: false });
 boss.on("error", (err: unknown) => log.error({ err }, "pg-boss Fehler"));
 
 export async function startQueue(): Promise<void> {

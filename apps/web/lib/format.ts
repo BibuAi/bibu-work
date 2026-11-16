@@ -44,6 +44,7 @@ export const jobStatusLabel: Record<string, string> = {
   queued: "Wartet",
   running: "Läuft",
   paused: "Pausiert",
+  waiting: "Wartet auf Freigabe",
   cancelled: "Abgebrochen",
   done: "Fertig",
   failed: "Fehler",

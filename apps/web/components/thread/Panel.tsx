@@ -163,7 +163,7 @@ function JobView({ job, checkpoints }: { job: JobDTO | null; checkpoints: Checkp
   return (
     <>
       <div className="rows">
-        <div className="row"><span>Status</span><span className="state"><span className={`status-dot ${job.status}`} />{job.status === "running" ? "Läuft" : job.status === "paused" ? "Pausiert" : job.status === "done" ? "Fertig" : job.status === "failed" ? "Fehler" : job.status === "queued" ? "Wartet" : "Abgebrochen"}</span></div>
+        <div className="row"><span>Status</span><span className="state"><span className={`status-dot ${job.status}`} />{job.status === "running" ? "Läuft" : job.status === "waiting" ? "Wartet auf Freigabe" : job.status === "paused" ? "Pausiert" : job.status === "done" ? "Fertig" : job.status === "failed" ? "Fehler" : job.status === "queued" ? "Wartet" : "Abgebrochen"}</span></div>
         <div className="row"><span>Schritte</span><span>{job.step} von {job.maxSteps}</span></div>
         <div className="row"><span>Kosten</span><span>{money(job.costUsd)}</span></div>
         <div className="row"><span>Tokens</span><span>{(job.inputTokens + job.outputTokens).toLocaleString("de-DE")}</span></div>

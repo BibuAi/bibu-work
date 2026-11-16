@@ -64,7 +64,7 @@ function Step({ c }: { c: ToolCallPart }) {
         <span className="step-ic"><Icon name={toolIcon[c.toolName] ?? (c.toolName.startsWith("mcp__") ? "plug" : "box")} /></span>
         <span className="step-label">{labelFor(c)}</span>
         <span className="step-meta">{metaFor(c)}</span>
-        <span className="step-state">{c.status === "running" ? <span className="spin" /> : c.status === "error" ? <Icon name="x" className="err" /> : <Icon name="check" />}</span>
+        <span className="step-state">{c.status === "running" ? <span className="spin" /> : c.status === "waiting" ? <Icon name="shield" className="wait" /> : c.status === "pending" ? <Icon name="clock" className="wait" /> : c.status === "error" ? <Icon name="x" className="err" /> : <Icon name="check" />}</span>
         <Icon name="chev" className="chev" />
       </button>
       <div className="step-wrap">
@@ -189,10 +189,12 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onR
   });
   const running = job !== null && ms[0]?.jobId === job.id && (job.status === "running" || job.status === "queued");
   const paused = job !== null && ms[0]?.jobId === job.id && job.status === "paused";
+  const waiting = job !== null && ms[0]?.jobId === job.id && job.status === "waiting";
   const runningStep = [...work].reverse().find((w) => w.kind === "step" && w.c.status === "running");
   const steps = work.filter((w) => w.kind === "step").length;
   let label = "Denkt nach";
   if (runningStep && runningStep.kind === "step") label = `${labelFor(runningStep.c)}${metaFor(runningStep.c) ? ` · ${metaFor(runningStep.c)}` : ""}`;
+  else if (waiting) label = "Wartet auf Freigabe";
   else if (paused) label = "Pausiert";
   else if (!running) {
     const ownJob = job !== null && ms[0]?.jobId === job.id ? job : null;
@@ -220,7 +222,7 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onR
     <div className="msg bot">
       <div className="body">
         {showWork && (
-          <div className={`work${open ? "" : " closed"}${running ? "" : " done"}${paused ? " paused" : ""}`}>
+          <div className={`work${open ? "" : " closed"}${running ? "" : " done"}${paused || waiting ? " paused" : ""}`}>
             <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)}>
               <span className="work-spin"><span className="spin" /></span>
               <span className="work-label" key={label}>{label}</span>
@@ -309,7 +311,7 @@ export function MessageList({
   const lastBot = groups.reduce((acc, g, i) => (g.type === "bot" ? i : acc), -1);
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
-  const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused");
+  const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused" || job.status === "waiting");
   return (
     <>
       {groups.map((g, gi) => {

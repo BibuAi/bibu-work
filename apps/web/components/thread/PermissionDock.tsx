@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { PermissionMode } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
@@ -10,7 +11,7 @@ const OPTIONS: Array<{ id: PermissionMode; label: string; icon: IconName; hint: 
   { id: "full", label: "Voll", icon: "terminal", hint: "Zusätzlich Shell in der Box und Plugins" },
 ];
 
-export function PermissionDock({ mode, onChange, disabled }: { mode: PermissionMode; onChange: (m: PermissionMode) => void; disabled?: boolean }) {
+export function PermissionDock({ mode, onChange, disabled, extra }: { mode: PermissionMode; onChange: (m: PermissionMode) => void; disabled?: boolean; extra?: ReactNode }) {
   const current = OPTIONS.find((o) => o.id === mode) ?? OPTIONS[0];
   return (
     <div className="perm-dock" role="radiogroup" aria-label="Berechtigung für diesen Thread">
@@ -27,6 +28,7 @@ export function PermissionDock({ mode, onChange, disabled }: { mode: PermissionM
           </button>
         ))}
       </span>
+      {extra}
     </div>
   );
 }

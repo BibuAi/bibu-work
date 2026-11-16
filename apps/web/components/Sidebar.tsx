@@ -57,7 +57,7 @@ type RowProps = { t: ThreadDTO; free: boolean; active: boolean; unread: boolean;
 
 function ThreadRow({ t, free, active, unread, two, projectName, items }: RowProps) {
   const working = t.status === "running";
-  const paused = t.status === "paused";
+  const paused = t.status === "paused" || t.status === "waiting";
   const prev = useRef(t.status);
   const [settle, setSettle] = useState(false);
   useEffect(() => {
@@ -95,7 +95,7 @@ function ThreadRow({ t, free, active, unread, two, projectName, items }: RowProp
           <span className="item-text">{t.title}</span>
         )}
       </Link>
-      <span className="when">{paused ? "Pausiert" : working ? "" : relTime(t.lastActivityAt)}</span>
+      <span className="when">{t.status === "waiting" ? "Freigabe" : paused ? "Pausiert" : working ? "" : relTime(t.lastActivityAt)}</span>
       <div className="row-btns">
         <Menu align="right" items={items} trigger={({ onClick }) => <button className="icon-btn sm" onClick={onClick} aria-label="Mehr" title="Mehr"><Icon name="more" /></button>} />
       </div>
@@ -122,19 +122,19 @@ export function Sidebar() {
   const flat = prefs.sideMode === "flat";
 
   const sleepingIds = useMemo(() => new Set(wakeups.map((w) => w.threadId)), [wakeups]);
-  const awake = useMemo(() => threads.filter((t) => !sleepingIds.has(t.id) || t.status === "running" || t.status === "paused"), [threads, sleepingIds]);
+  const awake = useMemo(() => threads.filter((t) => !sleepingIds.has(t.id) || t.status === "running" || t.status === "paused" || t.status === "waiting"), [threads, sleepingIds]);
   const sleeping = useMemo(() => {
     const out: Array<{ w: Wakeup; t: ThreadDTO }> = [];
     for (const w of wakeups) {
       const t = threads.find((x) => x.id === w.threadId);
-      if (t && t.status !== "running" && t.status !== "paused" && !out.some((o) => o.t.id === t.id)) out.push({ w, t });
+      if (t && t.status !== "running" && t.status !== "paused" && t.status !== "waiting" && !out.some((o) => o.t.id === t.id)) out.push({ w, t });
     }
     return out;
   }, [wakeups, threads]);
   const pinned = useMemo(() => awake.filter((t) => t.pinned), [awake]);
   const free = useMemo(() => awake.filter((t) => !t.pinned && (flat || !t.projectId)), [awake, flat]);
   const working = useMemo(() => threads.filter((t) => t.status === "running"), [threads]);
-  const active = useMemo(() => threads.filter((t) => t.status === "running" || t.status === "paused"), [threads]);
+  const active = useMemo(() => threads.filter((t) => t.status === "running" || t.status === "paused" || t.status === "waiting"), [threads]);
 
   const pName = (t: ThreadDTO) => projects.find((p) => p.id === t.projectId)?.name ?? "Ohne Projekt";
   const isUnread = (t: ThreadDTO) => {
@@ -366,15 +366,15 @@ export function Sidebar() {
                 <div className="wk-list" inert={!wkOpen}>
                   {active.map((t) => {
                     const job = jobs[t.id];
-                    const paused = t.status === "paused";
+                    const paused = t.status === "paused" || t.status === "waiting";
                     return (
                       <button key={t.id} className={`wk-row${paused ? " waiting" : ""}${t.id === activeId ? " on" : ""}`} onClick={() => navTo(`/t/${t.id}`)}>
                         {paused ? <span className="qdot-sm" /> : <span className="spin" />}
                         <span className="item-col">
                           <span className="item-text">{t.title}</span>
-                          <span className="sub">{paused && job?.pauseReason ? job.pauseReason : pName(t)}</span>
+                          <span className="sub">{t.status === "waiting" ? "Wartet auf deine Freigabe" : paused && job?.pauseReason ? job.pauseReason : pName(t)}</span>
                         </span>
-                        <span className="sl-t">{paused ? "Pausiert" : job && job.step > 0 ? `Schritt ${job.step}` : ""}</span>
+                        <span className="sl-t">{t.status === "waiting" ? "Freigabe" : paused ? "Pausiert" : job && job.step > 0 ? `Schritt ${job.step}` : ""}</span>
                       </button>
                     );
                   })}

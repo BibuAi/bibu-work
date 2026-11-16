@@ -7,9 +7,10 @@ import { mcpServers } from "@bibu/db";
 import { db } from "../db";
 import { decryptOptional } from "../crypto";
 import { log } from "../log";
+import { classifyExternal } from "@bibu/shared";
 import { defineTool, truncate, type ToolDef } from "../tools/types";
 
-type Conn = { client: Client; at: number; key: string; tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }> };
+type Conn = { client: Client; at: number; key: string; tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown>; readOnly: boolean }> };
 const conns = new Map<string, Conn>();
 
 type ServerRow = typeof mcpServers.$inferSelect;
@@ -35,7 +36,7 @@ async function connect(s: ServerRow): Promise<Conn> {
     client,
     at: Date.now(),
     key: connKey(s),
-    tools: list.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as Record<string, unknown> })),
+    tools: list.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as Record<string, unknown>, readOnly: t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint !== true })),
   };
   conns.set(s.id, conn);
   return conn;
@@ -90,6 +91,7 @@ export async function mcpToolsFor(userId: string): Promise<ToolDef[]> {
           schema: z.record(z.string(), z.unknown()),
           jsonSchema: { type: "object", ...t.inputSchema },
           label: () => `${s.name} · ${t.name}`,
+          classify: () => classifyExternal("mcp", t.name, t.readOnly),
           async execute(input) {
             const c = await connect(s);
             const res = await c.client.callTool({ name: t.name, arguments: input });

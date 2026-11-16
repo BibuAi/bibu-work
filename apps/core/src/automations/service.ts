@@ -5,6 +5,8 @@ import { and, eq, lte } from "drizzle-orm";
 import { automations } from "@bibu/db";
 import { normalizeRelPath, userRoot, type AutomationTarget, type JobKind } from "@bibu/shared";
 import { db, sysDb } from "../db";
+import { killState } from "../services/killswitch";
+import { expireApprovals } from "../services/approvals";
 import { withUser } from "@bibu/db";
 import { env } from "../env";
 import { log } from "../log";
@@ -142,6 +144,11 @@ async function runAutomationAsOwner(automationId: string, payload: Record<string
   const [a] = await db.select().from(automations).where(eq(automations.id, automationId));
   if (!a || !a.enabled) return;
   const now = new Date();
+  const kill = await killState(a.userId);
+  if (kill.active) {
+    await db.update(automations).set({ lastError: kill.reason, lastRunAt: now }).where(eq(automations.id, a.id));
+    return;
+  }
   try {
     if (a.kind === "wake") {
       const cfg = a.config as { threadId: string; note: string };
@@ -185,6 +192,7 @@ async function runAutomationAsOwner(automationId: string, payload: Record<string
 }
 
 export async function tick(): Promise<void> {
+  await expireApprovals().catch((err) => log.warn({ err }, "Ablauf von Freigaben fehlgeschlagen"));
   const due = await sysDb
     .select({ id: automations.id, kind: automations.kind, config: automations.config, nextRunAt: automations.nextRunAt })
     .from(automations)

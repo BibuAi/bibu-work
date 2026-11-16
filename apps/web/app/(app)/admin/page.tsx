@@ -3,12 +3,13 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { del, get, patch, post, put } from "@/lib/api";
 import { dateTime, initials, money, relTime, tokens } from "@/lib/format";
-import type { ProviderId } from "@/lib/types";
+import type { Decision, ProviderId } from "@/lib/types";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/Icon";
 import { Empty, Menu, PageHead, Row, Seg, Switch, Tabs, useConfirm } from "@/components/ui";
 import { FormDialog, type FormField } from "@/components/FormDialog";
 import { useApp } from "@/components/AppContext";
+import { PolicyEditor, usePolicyRules, type PolicyMap } from "@/components/PolicyEditor";
 
 type AdminUser = { id: string; name: string; email: string; role: string; disabled: boolean; createdAt: string; monthCostUsd: number; monthTokens: number; limitCostUsd: number | null; limitTokens: number | null };
 type Invite = { id: string; email: string | null; role: string; url: string; usedAt: string | null; expiresAt: string; createdAt: string };
@@ -27,7 +28,119 @@ type Models = {
 type Audit = { id: string; userName: string | null; tool: string; category: string; permissionMode: string; decision: string; status: string; durationMs: number | null; input: unknown; output: string | null; createdAt: string; threadId: string | null };
 type Runner = { id: string; name: string; labels: string[]; capabilities: string[]; version: string; connected: boolean; lastSeenAt: string; boxes: Array<{ threadId: string; running: boolean; lastUsedAt: string }> };
 
-type Tab = "users" | "invites" | "models" | "audit" | "runners" | "inst";
+type Tab = "users" | "invites" | "models" | "safety" | "audit" | "runners" | "inst";
+type KillRow = { id: string; scope: "global" | "user"; targetUserId: string | null; targetName: string | null; reason: string; createdByRole: string; createdAt: string };
+
+function SafetyTab() {
+  const { toast, reloadMe, onUserEvent } = useApp();
+  const rules = usePolicyRules();
+  const { confirm, node } = useConfirm();
+  const [kills, setKills] = useState<KillRow[] | null>(null);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [policy, setPolicy] = useState<PolicyMap>({});
+  const [timeout, setTimeoutMin] = useState("30");
+  const [target, setTarget] = useState("");
+  const loadKills = () => get<KillRow[]>("/admin/kill-switches").then(setKills);
+  useEffect(() => {
+    void loadKills();
+    void get<AdminUser[]>("/admin/users").then(setUsers);
+    void get<{ policy: PolicyMap; approvalTimeoutMinutes: number }>("/admin/policy").then((p) => {
+      setPolicy(p.policy);
+      setTimeoutMin(String(p.approvalTimeoutMinutes));
+    });
+    return onUserEvent((e) => {
+      if (e.type === "killswitch") void loadKills();
+    });
+  }, [onUserEvent]);
+
+  const activate = (scope: "global" | "user", userId?: string) => {
+    const name = users.find((u) => u.id === userId)?.name ?? "";
+    confirm(
+      scope === "global" ? "Alles für alle stoppen" : `Alles für ${name} stoppen`,
+      "Bricht alle betroffenen Jobs sofort ab, stoppt die Boxen auf allen Runnern und sperrt neue Werkzeugaufrufe, bis der Kill Switch aufgehoben wird.",
+      "Kill Switch auslösen",
+      () =>
+        void post<{ jobs: number; boxes: number }>("/admin/kill-switches", { scope, userId, reason: "Vom Admin ausgelöst" }).then(
+          (r) => {
+            toast(`Gestoppt: ${r.jobs} Jobs, ${r.boxes} Boxen`);
+            void loadKills();
+            void reloadMe();
+          },
+          (err: unknown) => toast(err instanceof Error ? err.message : String(err)),
+        ),
+    );
+  };
+
+  const releaseKill = async (id: string) => {
+    await del(`/admin/kill-switches/${id}`);
+    toast("Aufgehoben");
+    void loadKills();
+    void reloadMe();
+  };
+
+  const savePolicy = async (next: PolicyMap, minutes = timeout) => {
+    setPolicy(next);
+    const n = Math.round(Number(minutes));
+    if (!Number.isFinite(n) || n < 1 || n > 1440) return toast("Zeitlimit zwischen 1 und 1440 Minuten");
+    try {
+      await patch("/admin/policy", { policy: next, approvalTimeoutMinutes: n });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const builtin = (key: string): Decision => rules.find((x) => x.key === key)?.default ?? "ask";
+
+  return (
+    <>
+      {node}
+      <h3 className="pg-h3">Kill Switch</h3>
+      <div className="pg-list">
+        <Row
+          main="Global"
+          sub="Stoppt sofort alle Jobs und Boxen aller Nutzer und sperrt neue Werkzeugaufrufe."
+          right={<button className="btn ghost sm kill-btn" onClick={() => activate("global")}><Icon name="stop" />Alles stoppen</button>}
+        />
+        <Row
+          main="Pro Nutzer"
+          sub="Stoppt nur die Jobs und Boxen eines Nutzers."
+          right={
+            <>
+              <select className="fld sm" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Nutzer">
+                <option value="">Nutzer wählen</option>
+                {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+              <button className="btn ghost sm kill-btn" disabled={!target} onClick={() => activate("user", target)}><Icon name="stop" />Stoppen</button>
+            </>
+          }
+        />
+      </div>
+      <h3 className="pg-h3">Aktive Kill Switches</h3>
+      {kills && kills.length === 0 && <Empty>Keiner aktiv.</Empty>}
+      {kills && kills.length > 0 && (
+        <div className="pg-list">
+          {kills.map((k) => (
+            <Row
+              key={k.id}
+              main={<>{k.scope === "global" ? "Global" : (k.targetName ?? "Nutzer")}<span className="tag warn">{k.createdByRole === "admin" ? "vom Admin" : "vom Nutzer"}</span></>}
+              sub={`${k.reason || "Ohne Grund"} · seit ${dateTime(k.createdAt)}`}
+              right={<button className="btn solid sm" onClick={() => void releaseKill(k.id)}>Aufheben</button>}
+            />
+          ))}
+        </div>
+      )}
+      <h3 className="pg-h3">Vorgaben für Freigaben</h3>
+      <p className="pg-foot" style={{ marginTop: 0 }}>Gilt für alle Nutzer, solange sie in ihren Einstellungen oder im Thread nichts anderes festlegen. Was du hier verbietest, können Nutzer nicht lockern.</p>
+      <div className="pg-card">
+        <PolicyEditor rules={rules} value={policy} inherited={builtin} inheritLabel="Eingebaut" onChange={(n) => void savePolicy(n)} />
+        <label className="fld-l" style={{ marginTop: 14 }}>
+          <span>Zeitlimit für Freigaben in Minuten. Danach gilt die Anfrage als abgelehnt.</span>
+          <input className="fld" type="number" min={1} max={1440} value={timeout} onChange={(e) => setTimeoutMin(e.target.value)} onBlur={() => void savePolicy(policy, timeout)} />
+        </label>
+      </div>
+    </>
+  );
+}
 type Instance = { appUrl: string; version: string; users: number; threads: number; firecrawl: string; browserless: string; dataDir: string };
 
 function InstanceTab() {
@@ -349,10 +462,11 @@ export default function AdminPage() {
   return (
     <PageShell title="Admin">
       <PageHead title="Admin" sub="Verwalte Nutzer, Einladungen, Modelle, Limits und sieh das Protokoll." />
-      <Tabs<Tab> value={tab} options={[["users", "Nutzer"], ["invites", "Einladungen"], ["models", "Modelle"], ["audit", "Protokoll"], ["runners", "Runner"], ["inst", "Instanz"]]} onChange={setTab} />
+      <Tabs<Tab> value={tab} options={[["users", "Nutzer"], ["invites", "Einladungen"], ["models", "Modelle"], ["safety", "Sicherheit"], ["audit", "Protokoll"], ["runners", "Runner"], ["inst", "Instanz"]]} onChange={setTab} />
       {tab === "users" && <UsersTab />}
       {tab === "invites" && <InvitesTab />}
       {tab === "models" && <ModelsTab />}
+      {tab === "safety" && <SafetyTab />}
       {tab === "audit" && <AuditTab />}
       {tab === "runners" && <RunnersTab />}
       {tab === "inst" && <InstanceTab />}

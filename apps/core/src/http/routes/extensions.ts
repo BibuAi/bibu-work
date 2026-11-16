@@ -1,5 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
-import { mcpServers, plugins } from "@bibu/db";
+import { auditLog, mcpServers, plugins, userSettings } from "@bibu/db";
+import { HTTPException } from "hono/http-exception";
+import { policyRules, resolveKey, type PolicyMap } from "@bibu/shared";
+import { getAdminPolicy } from "../../services/policy";
+import { assertNotKilled } from "../../services/killswitch";
 import { McpServerInput } from "@bibu/shared";
 import { z } from "zod";
 import { db } from "../../db";
@@ -93,6 +97,13 @@ pluginRoutes.post("/", async (c) => {
   const form = await c.req.formData();
   const file = form.get("file");
   if (!file || typeof file === "string") bad("ZIP Datei fehlt");
+  await assertNotKilled(u.id);
+  const [us] = await db.select({ toolPolicy: userSettings.toolPolicy }).from(userSettings).where(eq(userSettings.userId, u.id));
+  const admin = await getAdminPolicy();
+  const verdict = resolveKey("plugin.install", { admin: admin.policy, user: (us?.toolPolicy ?? {}) as PolicyMap, thread: {}, approvedInThread: [] }, policyRules["plugin.install"].default);
+  if (verdict === "deny") throw new HTTPException(403, { message: "Plugins installieren ist durch die Richtlinie verboten" });
+  if (verdict === "ask" && form.get("confirm") !== "1") throw new HTTPException(428, { message: "Bitte die Installation ausdrücklich bestätigen" });
+  await db.insert(auditLog).values({ userId: u.id, tool: "plugin_install", category: "policy", permissionMode: "-", decision: verdict === "ask" ? "confirmed" : "allow", status: "ok", input: { file: file.name } });
   try {
     const p = await installPluginZip(u.id, new Uint8Array(await file.arrayBuffer()));
     if (!p) throw new Error("Plugin konnte nicht installiert werden");

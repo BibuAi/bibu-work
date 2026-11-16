@@ -14,18 +14,20 @@ import { availableProviders, defaultModelFor, effectiveProvider, listChatgptMode
 import { emailAvailable, notify, vapidPublicKey } from "../../services/notify";
 import { checkpointDTO, jobDTO, notificationDTO, threadDTO } from "../../services/dto";
 import { runnerHub } from "../../runner/hub";
+import { killState } from "../../services/killswitch";
 
 export const userRoutes = router();
 
 userRoutes.get("/me", async (c) => {
   const u = c.get("user");
-  const [settings, budget, chatgpt, ep, ms] = await Promise.all([getUserSettings(u.id), budgetState(u.id), chatgptStatus(u.id), effectiveProvider(u.id), getModelSettings()]);
+  const [settings, budget, chatgpt, ep, ms, kill] = await Promise.all([getUserSettings(u.id), budgetState(u.id), chatgptStatus(u.id), effectiveProvider(u.id), getModelSettings(), killState(u.id)]);
   return c.json({
     user: u,
     provider: ep.provider,
     providerProblem: ep.reason,
     chatgpt: { connected: chatgpt.connected, email: chatgpt.email, plan: chatgpt.plan },
     budget,
+    killSwitch: kill,
     settings: {
       provider: settings.provider,
       model: settings.model,
@@ -206,7 +208,7 @@ userRoutes.get("/monitor", async (c) => {
   const active = await db
     .select()
     .from(jobs)
-    .where(and(eq(jobs.userId, u.id), inArray(jobs.status, ["queued", "running", "paused"])))
+    .where(and(eq(jobs.userId, u.id), inArray(jobs.status, ["queued", "running", "paused", "waiting"])))
     .orderBy(desc(jobs.createdAt));
   const recent = await db
     .select()

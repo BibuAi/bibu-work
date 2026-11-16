@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { del, get, patch, post } from "@/lib/api";
-import type { NotificationPrefs, PermissionMode, ProviderId } from "@/lib/types";
+import { del, get, patch, post, put } from "@/lib/api";
+import type { Decision, NotificationPrefs, PermissionMode, ProviderId } from "@/lib/types";
 import { useApp } from "./AppContext";
 import { Dialog, Seg, Switch } from "./ui";
 import { Icon } from "./Icon";
+import { PolicyEditor, usePolicyRules, type PolicyMap } from "./PolicyEditor";
 
 type ChatgptStatus = {
   connected: boolean;
@@ -18,6 +19,7 @@ const TABS: Array<[string, string]> = [
   ["model", "Modell"],
   ["notif", "Benachrichtigungen"],
   ["general", "Allgemein"],
+  ["policy", "Freigaben"],
   ["look", "Darstellung"],
   ["side", "Seitenleiste"],
   ["keys", "Tastenkürzel"],
@@ -273,6 +275,7 @@ function NotifPane() {
       <div>
         <div className="menu-label" style={{ padding: "6px 0" }}>Wann</div>
         {evRow("done", "Fertig", "Wenn ein Job abgeschlossen ist")}
+        {evRow("approval", "Freigabe nötig", "Wenn ein Job auf deine Zustimmung wartet")}
         {evRow("paused", "Pausiert", "Bei Pause durch Fehlerschleife, Kostenspitze oder Budget")}
         {evRow("error", "Fehler", "Wenn ein Job scheitert")}
         {evRow("checkpoint", "Prüfpunkte", "Nach jedem Schritt eines Jobs")}
@@ -300,6 +303,49 @@ function GeneralPane() {
         <div><div className="pref-t">Konto</div><div className="pref-s">{me.user.name} · {me.user.email} · {me.user.role === "admin" ? "Admin" : "Nutzer"}</div></div>
       </div>
     </div>
+  );
+}
+
+function PolicyPane() {
+  const { me, toast, reloadMe } = useApp();
+  const rules = usePolicyRules();
+  const [data, setData] = useState<{ user: PolicyMap; admin: PolicyMap; approvalTimeoutMinutes: number } | null>(null);
+  const [killOwn, setKillOwn] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setData(await get<{ user: PolicyMap; admin: PolicyMap; approvalTimeoutMinutes: number }>("/policy"));
+    setKillOwn((await get<{ ownId: string | null }>("/kill-switch")).ownId);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load, me?.killSwitch.active]);
+  if (!data) return null;
+  const inherited = (key: string): Decision => data.admin[key] ?? rules.find((r) => r.key === key)?.default ?? "ask";
+  async function save(next: PolicyMap) {
+    if (!data) return;
+    setData({ ...data, user: next });
+    try {
+      await put("/policy", { policy: next });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
+      void load();
+    }
+  }
+  return (
+    <>
+      <p className="dlg-sub">Bei kritischen Aufrufen fragt BibuWork vorher nach. Hier legst du fest, was erlaubt, erfragt oder verboten ist. Regeln im Thread gehen vor, Verbote des Admins gelten immer. Unbeantwortete Anfragen gelten nach {data.approvalTimeoutMinutes} Minuten als abgelehnt.</p>
+      <PolicyEditor rules={rules} value={data.user} inherited={inherited} inheritLabel="Vorgabe" onChange={(n) => void save(n)} />
+      <div className="pref">
+        <div>
+          <div className="pref-t">Kill Switch</div>
+          <div className="pref-s">{me?.killSwitch.active ? `Aktiv${me.killSwitch.scope === "global" ? " für alle, nur der Admin hebt ihn auf" : ""}` : "Stoppt sofort alle deine Jobs und Boxen und sperrt neue Werkzeugaufrufe"}</div>
+        </div>
+        {me?.killSwitch.active ? (
+          killOwn && <button className="btn solid sm" onClick={async () => { await del(`/kill-switch/${killOwn}`); toast("Aufgehoben"); await reloadMe(); }}>Aufheben</button>
+        ) : (
+          <button className="btn ghost sm kill-btn" onClick={async () => { await post("/kill-switch", { reason: "In den Einstellungen ausgelöst" }); toast("Alles gestoppt"); await reloadMe(); }}>Alles stoppen</button>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -357,6 +403,7 @@ export function SettingsDialog() {
           {settingsOpen === "model" && <ModelPane />}
           {settingsOpen === "notif" && <NotifPane />}
           {settingsOpen === "general" && <GeneralPane />}
+          {settingsOpen === "policy" && <PolicyPane />}
           {settingsOpen === "look" && <LookPane />}
           {settingsOpen === "side" && <SidePane />}
           {settingsOpen === "keys" && (

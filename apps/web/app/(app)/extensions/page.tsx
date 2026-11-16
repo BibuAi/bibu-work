@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { del, get, patch, post, upload } from "@/lib/api";
+import { ApiError, del, get, patch, post, upload } from "@/lib/api";
 import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/Icon";
 import { Empty, Menu, PageHead, Row, Switch, Tabs, useConfirm } from "@/components/ui";
@@ -69,16 +69,23 @@ export default function ExtensionsPage() {
           const f = e.target.files?.[0];
           e.target.value = "";
           if (!f) return;
-          setBusy("zip");
-          try {
-            const p = await upload<Plugin>("/plugins", [f]);
-            toast(`Plugin ${p.name} installiert`);
-            await loadPlugins();
-          } catch (err) {
-            toast(err instanceof Error ? err.message : String(err));
-          } finally {
-            setBusy(null);
-          }
+          const install = async (confirmed: boolean) => {
+            setBusy("zip");
+            try {
+              const p = await upload<Plugin>("/plugins", [f], confirmed ? { confirm: "1" } : {});
+              toast(`Plugin ${p.name} installiert`);
+              await loadPlugins();
+            } catch (err) {
+              if (err instanceof ApiError && err.status === 428) {
+                confirm("Plugin installieren", `${f.name} bringt eigene Werkzeuge mit, die der Agent nutzen kann. Installiere nur Plugins aus vertrauenswürdiger Quelle.`, "Installieren", () => void install(true));
+                return;
+              }
+              toast(err instanceof Error ? err.message : String(err));
+            } finally {
+              setBusy(null);
+            }
+          };
+          await install(false);
         }}
       />
       {tab === "conn" &&

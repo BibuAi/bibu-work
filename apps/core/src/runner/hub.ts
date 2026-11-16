@@ -90,6 +90,7 @@ class WsRunnerClient implements RunnerClient {
       opts.signal?.addEventListener("abort", () => {
         const p = this.pending.get(id);
         if (!p) return;
+        if (method === "box.exec") send(this.ws, { type: "request", id: randomUUID(), method: "box.cancel", params: { execId: id } });
         this.pending.delete(id);
         clearTimeout(p.timer);
         reject(new Error("abgebrochen"));

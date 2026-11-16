@@ -32,6 +32,7 @@ export function Composer(props: {
   const fileInput = useRef<HTMLInputElement>(null);
   const running = props.job?.status === "running" || props.job?.status === "queued";
   const paused = props.job?.status === "paused";
+  const waiting = props.job?.status === "waiting";
 
   useEffect(() => {
     const el = ta.current;
@@ -147,7 +148,7 @@ export function Composer(props: {
         {paused && (
           <button className="send pause" onClick={() => props.onControl("resume")} aria-label="Fortsetzen" title="Fortsetzen"><Icon name="play" /></button>
         )}
-        {(running || paused) && !text.trim() ? (
+        {(running || paused || waiting) && !text.trim() ? (
           <button className="send" data-mode="stop" onClick={() => props.onControl("cancel")} aria-label="Abbrechen" title="Job abbrechen"><Icon name="stop" /></button>
         ) : (
           <button className="send" disabled={!canSend} onClick={() => void send()} aria-label="Senden"><Icon name="up" /></button>

@@ -136,6 +136,7 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
 }
 
 export type ExecRequest = {
+  execId: string;
   threadId: string;
   command: string;
   cwd?: string;
@@ -152,13 +153,14 @@ export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | 
   const cwd = req.cwd ? `/workspace/${req.cwd.replace(/^\/?workspace\/?/, "").replace(/^\/+/, "")}` : "/workspace";
   const container = docker.getContainer(info.Id);
   const exec = await container.exec({
-    Cmd: ["timeout", "--signal=KILL", `${req.timeoutSec}s`, "bash", "-lc", 'mkdir -p "$BIBU_CWD" && cd "$BIBU_CWD" && eval "$BIBU_CMD"'],
-    Env: [...Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${v}`), `BIBU_CMD=${req.command}`, `BIBU_CWD=${cwd}`],
+    Cmd: ["setsid", "--wait", "bash", "-c", 'echo $$ > "$BIBU_PIDFILE"; exec timeout --signal=KILL "$BIBU_TIMEOUT" bash -lc \'mkdir -p "$BIBU_CWD" && cd "$BIBU_CWD" && eval "$BIBU_CMD"\''],
+    Env: [...Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${v}`), `BIBU_CMD=${req.command}`, `BIBU_CWD=${cwd}`, `BIBU_PIDFILE=${pidFile(req.execId)}`, `BIBU_TIMEOUT=${req.timeoutSec}s`],
     AttachStdout: true,
     AttachStderr: true,
     AttachStdin: req.stdin !== undefined,
     WorkingDir: "/workspace",
   });
+  running.set(req.execId, info.Id);
   const stream = await exec.start({ hijack: true, stdin: req.stdin !== undefined });
   const out = new PassThrough();
   const err = new PassThrough();
@@ -187,6 +189,8 @@ export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | 
     stream.on("close", resolve);
     stream.on("error", () => resolve());
   });
+  running.delete(req.execId);
+  void container.exec({ Cmd: ["rm", "-f", pidFile(req.execId)] }).then((e) => e.start({})).catch(() => undefined);
   const inspected = await exec.inspect();
   const exitCode = inspected.ExitCode ?? -1;
   lastUsed.set(req.threadId, Date.now());
@@ -198,6 +202,29 @@ export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | 
     timedOut: exitCode === 137 && Date.now() - started >= req.timeoutSec * 1000 - 500,
     truncated,
   };
+}
+
+const running = new Map<string, string>();
+
+function pidFile(execId: string): string {
+  return `/tmp/bibu-exec-${execId.replace(/[^a-zA-Z0-9-]/g, "")}.pid`;
+}
+
+export async function cancelExec(execId: string): Promise<boolean> {
+  const containerId = running.get(execId);
+  if (!containerId) return false;
+  const c = docker.getContainer(containerId);
+  const kill = await c.exec({ Cmd: ["bash", "-c", `p=$(cat ${pidFile(execId)} 2>/dev/null) && [ -n "$p" ] && kill -KILL -- -"$p"; rm -f ${pidFile(execId)}`], AttachStdout: true, AttachStderr: true });
+  const s = await kill.start({});
+  await new Promise<void>((resolve) => {
+    s.on("end", resolve);
+    s.on("close", resolve);
+    s.on("error", () => resolve());
+    s.resume();
+  });
+  running.delete(execId);
+  log.info({ execId }, "Befehl in der Box abgebrochen");
+  return true;
 }
 
 export async function stopBox(threadId: string): Promise<boolean> {

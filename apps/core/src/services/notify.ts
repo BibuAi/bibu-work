@@ -10,7 +10,7 @@ import { notificationDTO } from "./dto";
 import { getUserSettings, setRaw } from "./settings";
 import { appSettings } from "@bibu/db";
 
-export type NotifyKind = "update" | "checkpoint" | "done" | "error" | "paused";
+export type NotifyKind = "update" | "checkpoint" | "done" | "error" | "paused" | "approval";
 
 let vapid: { publicKey: string; privateKey: string } | null = null;
 

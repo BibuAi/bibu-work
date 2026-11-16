@@ -13,12 +13,15 @@ import { automationRoutes, hookRoutes, workflowRoutes } from "./routes/automatio
 import { mcpRoutes, pluginRoutes } from "./routes/extensions";
 import { userRoutes } from "./routes/user";
 import { adminRoutes } from "./routes/admin";
+import { adminSafetyRoutes, safetyRoutes } from "./routes/safety";
+import { KillSwitchError } from "../services/killswitch";
 
 export function createApp() {
   const app = new Hono<AppEnv>();
 
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+    if (err instanceof KillSwitchError) return c.json({ error: err.message, killSwitch: true }, 423);
     log.error({ err }, "Anfrage fehlgeschlagen");
     return c.json({ error: err instanceof Error ? err.message : "Interner Fehler" }, 500);
   });
@@ -49,6 +52,8 @@ export function createApp() {
   admin.use("*", requireAdmin);
   admin.route("/", adminRoutes);
   authed.route("/admin", admin);
+  authed.route("/admin", adminSafetyRoutes);
+  authed.route("/", safetyRoutes);
   authed.route("/", userRoutes);
   app.route("/api", authed);
 

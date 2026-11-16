@@ -20,3 +20,19 @@ Ziel: lauffähiges Grundsystem mit allen Kern Features, startbar per `docker com
 | 14 | Admin | Nutzer, Einladungen, Modelle, Limits, Protokoll |
 
 Nach jedem Meilenstein: Stack starten, prüfen, Commit.
+
+# Plan Runde 2
+
+Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein endet mit Stack Start, Prüfung aller Dienste und Commit.
+
+| # | Meilenstein | Stand |
+| --- | --- | --- |
+| 0 | Repo, CI, Lint, Tests, gitleaks Scan | erledigt |
+| 1 | Row Level Security mit getrennten Rollen | erledigt |
+| 2 | Freigaben pro Aufruf, Kill Switch, Abbruch der Prozessgruppe | erledigt |
+| 3 | Socket Proxy, nicht root, getrennte Netze, Egress Proxy, Box ohne Schlüssel | offen |
+| 4 | Mehrere Runner mit Labels, privat Runner, Abnahmetest Nebenkosten | offen |
+| 5 | Bildschirm Stufe mit Desktop Box | offen |
+| 6 | VM Schnittstelle hinter RunnerClient | offen |
+| 7 | Sortierbare Threads, Workflow Canvas, eigener ChatGPT Login | offen |
+| 8 | Lizenz, README, SECURITY, CONTRIBUTING | offen |

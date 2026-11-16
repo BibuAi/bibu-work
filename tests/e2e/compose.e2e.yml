@@ -1,0 +1,37 @@
+name: bibu-e2e
+
+services:
+  mock-llm:
+    image: node:22-alpine
+    command: ["node", "/srv/server.mjs"]
+    read_only: true
+    user: "1000:1000"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./tests/e2e/mock-llm:/srv:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4010/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  core:
+    environment:
+      OPENAI_BASE_URL: http://mock-llm:4010/v1
+      OPENAI_API_KEY: e2e
+      DEFAULT_PROVIDER: openai
+      DEFAULT_MODEL_OPENAI: mock
+      APP_URL: http://localhost:${WEB_PORT:-3310}
+    depends_on:
+      mock-llm:
+        condition: service_healthy
+
+  runner:
+    environment:
+      RUNNER_ID: e2e
+      RUNNER_NAME: E2E Runner
+      BOX_IDLE_MINUTES: 5
+
+  browserless:
+    profiles: ["disabled"]

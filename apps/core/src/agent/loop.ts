@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { inbox, jobCheckpoints, jobs, user, workflowRuns, workflows } from "@bibu/db";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { inbox, jobCheckpoints, jobs, messages, user, workflowRuns, workflows } from "@bibu/db";
 import type { MessagePart, ProviderId, ToolCallPart } from "@bibu/shared";
 import { db } from "../db";
 import { bus } from "../bus";
@@ -12,6 +12,8 @@ import { ensureThreadBox, runnerForThread } from "../services/workspace";
 import { budgetState } from "../services/budget";
 import { getModelSettings } from "../services/settings";
 import { notify } from "../services/notify";
+import { killState, setKillAbort } from "../services/killswitch";
+import { approvalForCall } from "../services/approvals";
 import { checkpointDTO, jobDTO } from "../services/dto";
 import { workspaceFor } from "@bibu/shared";
 import { buildSystemPrompt } from "./prompt";
@@ -30,6 +32,8 @@ export function requestControl(jobId: string, c: Control): void {
   if (c === "cancel") aborters.get(jobId)?.abort();
 }
 
+setKillAbort((jobId) => requestControl(jobId, "cancel"));
+
 export function isJobActive(jobId: string): boolean {
   return aborters.has(jobId);
 }
@@ -45,7 +49,7 @@ async function updateJob(jobId: string, patch: Partial<typeof jobs.$inferInsert>
 
 class StopLoop extends Error {
   constructor(
-    readonly status: "paused" | "cancelled" | "done" | "failed",
+    readonly status: "paused" | "waiting" | "cancelled" | "done" | "failed",
     readonly reason: string | null,
   ) {
     super(reason ?? status);
@@ -76,7 +80,7 @@ export async function runJob(jobId: string): Promise<void> {
   const monitor = settings.monitor;
   let consecutiveErrors = 0;
   const recentCalls: string[] = [];
-  let finalStatus: "paused" | "cancelled" | "done" | "failed";
+  let finalStatus: "paused" | "waiting" | "cancelled" | "done" | "failed";
   let finalReason: string | null;
 
   try {
@@ -88,8 +92,81 @@ export async function runJob(jobId: string): Promise<void> {
       throw err;
     }
     const provider = resolved.provider as ProviderId;
-    const tools = await toolsForThread(userId, thread.permissionMode);
+    let mode = thread.permissionMode;
+    let liveThread = thread;
+    let tools = await toolsForThread(userId, mode);
     const workspace = workspaceFor(userId, thread);
+
+    const makeCtx = (toolCallId: string): ToolContext => ({
+      userId,
+      threadId,
+      jobId,
+      projectId: thread.projectId,
+      mode,
+      workspace,
+      toolCallId,
+      signal: abort.signal,
+      emit: (e) => bus.thread(threadId, e),
+      runner: () => runnerForThread(threadId, userId),
+      box: () => ensureThreadBox(threadId, userId),
+    });
+
+    const runCalls = async (calls: ToolCallPart[], parts: MessagePart[], messageId: string): Promise<{ errors: number; waiting: boolean }> => {
+      let errors = 0;
+      for (const call of calls) {
+        if (abort.signal.aborted) break;
+        if (call.status === "done" || call.status === "error") continue;
+        if (call.status === "waiting" && call.approvalId) {
+          const a = await approvalForCall(threadId, call.toolCallId);
+          if (a?.status === "pending") return { errors, waiting: true };
+          if (!a || a.status === "denied" || a.status === "expired") {
+            call.status = "error";
+            call.isError = true;
+            call.output = a?.status === "expired" ? "Freigabe abgelaufen, der Aufruf wurde nicht ausgeführt." : "Vom Nutzer abgelehnt, der Aufruf wurde nicht ausgeführt.";
+            errors++;
+            await updateMessageParts(threadId, messageId, parts);
+            continue;
+          }
+        }
+        const started = Date.now();
+        const result = await executeTool(makeCtx(call.toolCallId), call, tools);
+        if (result.awaiting) {
+          call.status = "waiting";
+          call.approvalId = result.awaiting.approvalId;
+          call.output = result.output;
+          for (const rest of calls.slice(calls.indexOf(call) + 1)) if (rest.status === "running") rest.status = "pending";
+          await updateMessageParts(threadId, messageId, parts);
+          return { errors, waiting: true };
+        }
+        call.status = result.isError ? "error" : "done";
+        call.output = result.output;
+        call.summary = result.summary;
+        call.isError = Boolean(result.isError);
+        call.durationMs = Date.now() - started;
+        if (result.fileIds?.length) call.fileIds = result.fileIds;
+        if (result.preview) call.preview = result.preview;
+        if (result.html) parts.push({ type: "html", id: call.toolCallId, title: result.html.title, html: result.html.html });
+        if (result.isError) errors++;
+        recentCalls.push(callSignature(call));
+        await updateMessageParts(threadId, messageId, parts);
+      }
+      return { errors, waiting: false };
+    };
+
+    const [lastMsg] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.jobId, jobId), eq(messages.role, "assistant"), eq(messages.kind, "chat")))
+      .orderBy(desc(messages.createdAt))
+      .limit(1);
+    if (lastMsg) {
+      const open = lastMsg.parts.filter((p): p is ToolCallPart => p.type === "tool-call" && (p.status === "waiting" || p.status === "pending"));
+      if (open.length) {
+        const res = await runCalls(open, lastMsg.parts, lastMsg.id);
+        if (res.waiting) throw new StopLoop("waiting", "Wartet auf Freigabe");
+        if (abort.signal.aborted) throw new StopLoop("cancelled", "Vom Nutzer abgebrochen");
+      }
+    }
 
     let run: typeof workflowRuns.$inferSelect | null = null;
     let wf: typeof workflows.$inferSelect | null = null;
@@ -108,8 +185,20 @@ export async function runJob(jobId: string): Promise<void> {
       if (control === "cancel" || abort.signal.aborted) throw new StopLoop("cancelled", "Vom Nutzer abgebrochen");
       if (control === "pause") throw new StopLoop("paused", "Vom Nutzer pausiert");
 
+      const kill = await killState(userId);
+      if (kill.active) throw new StopLoop("cancelled", kill.reason);
+
       const budget = await budgetState(userId);
       if (budget.exceeded) throw new StopLoop("paused", budget.reason);
+
+      const fresh = await getThread(userId, threadId);
+      if (fresh) {
+        liveThread = fresh;
+        if (fresh.permissionMode !== mode) {
+          mode = fresh.permissionMode;
+          tools = await toolsForThread(userId, mode);
+        }
+      }
 
       const unread = await db
         .select()
@@ -124,7 +213,7 @@ export async function runJob(jobId: string): Promise<void> {
       if (current.step >= current.maxSteps) throw new StopLoop("paused", `Maximal ${current.maxSteps} Schritte erreicht. Fortsetzen erlaubt weitere Schritte.`);
 
       const stepNo = current.step + 1;
-      const system = await buildSystemPrompt({ userId, userName: owner?.name ?? "den Nutzer", thread, tools });
+      const system = await buildSystemPrompt({ userId, userName: owner?.name ?? "den Nutzer", thread: liveThread, tools });
       const history = await threadHistory(threadId);
       const pending = await db.select({ messageId: inbox.messageId }).from(inbox).where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)));
       const exclude = new Set(pending.map((p) => p.messageId).filter((x): x is string => Boolean(x)));
@@ -162,36 +251,9 @@ export async function runJob(jobId: string): Promise<void> {
         throw new StopLoop("failed", step.error);
       }
 
-      let stepErrors = 0;
-      for (const call of step.toolCalls) {
-        if (abort.signal.aborted) break;
-        const ctx: ToolContext = {
-          userId,
-          threadId,
-          jobId,
-          projectId: thread.projectId,
-          mode: thread.permissionMode,
-          workspace,
-          toolCallId: call.toolCallId,
-          signal: abort.signal,
-          emit: (e) => bus.thread(threadId, e),
-          runner: () => runnerForThread(threadId, userId),
-          box: () => ensureThreadBox(threadId, userId),
-        };
-        const started = Date.now();
-        const result = await executeTool(ctx, call, tools);
-        call.status = result.isError ? "error" : "done";
-        call.output = result.output;
-        call.summary = result.summary;
-        call.isError = Boolean(result.isError);
-        call.durationMs = Date.now() - started;
-        if (result.fileIds?.length) call.fileIds = result.fileIds;
-        if (result.preview) call.preview = result.preview;
-        if (result.html) parts.push({ type: "html", id: call.toolCallId, title: result.html.title, html: result.html.html });
-        if (result.isError) stepErrors++;
-        recentCalls.push(callSignature(call));
-        await updateMessageParts(threadId, msg.id, parts);
-      }
+      const callResult = await runCalls(step.toolCalls, parts, msg.id);
+      const stepErrors = callResult.errors;
+      if (callResult.waiting) throw new StopLoop("waiting", "Wartet auf Freigabe");
       if (abort.signal.aborted) throw new StopLoop("cancelled", "Vom Nutzer abgebrochen");
 
       consecutiveErrors = step.toolCalls.length && stepErrors === step.toolCalls.length ? consecutiveErrors + 1 : 0;
@@ -250,7 +312,7 @@ export async function runJob(jobId: string): Promise<void> {
     controls.delete(jobId);
   }
 
-  const terminal = finalStatus !== "paused";
+  const terminal = finalStatus !== "paused" && finalStatus !== "waiting";
   const finished = await updateJob(jobId, {
     status: finalStatus,
     pauseReason: finalStatus === "paused" ? finalReason : null,
@@ -264,7 +326,9 @@ export async function runJob(jobId: string): Promise<void> {
       .where(eq(workflowRuns.id, current.workflowRunId));
   }
   const title = thread.title;
-  if (finalStatus === "paused") {
+  if (finalStatus === "waiting") {
+    await setThreadStatus(userId, threadId, "waiting");
+  } else if (finalStatus === "paused") {
     await addNotice(userId, threadId, jobId, finalReason?.includes("Budget") || finalReason?.includes("Limit von") ? "budget" : "paused", `Pausiert: ${finalReason ?? ""}`);
     await setThreadStatus(userId, threadId, "paused");
     await notify({ userId, kind: "paused", title: `Pausiert: ${title}`, body: finalReason ?? "Der Job wurde pausiert.", threadId, jobId });

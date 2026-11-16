@@ -138,7 +138,7 @@ export const McpServerInput = z.object({
 
 export const NotificationPrefs = z.object({
   channels: z.object({ push: z.boolean(), ntfy: z.boolean(), email: z.boolean() }),
-  events: z.object({ update: z.boolean(), checkpoint: z.boolean(), done: z.boolean(), error: z.boolean(), paused: z.boolean() }),
+  events: z.object({ update: z.boolean(), checkpoint: z.boolean(), done: z.boolean(), error: z.boolean(), paused: z.boolean(), approval: z.boolean().default(true) }),
   ntfyUrl: z.string().default("https://ntfy.sh"),
   ntfyTopic: z.string().default(""),
   ntfyToken: z.string().default(""),
@@ -147,7 +147,7 @@ export type NotificationPrefs = z.infer<typeof NotificationPrefs>;
 
 export const defaultNotificationPrefs: NotificationPrefs = {
   channels: { push: true, ntfy: false, email: false },
-  events: { update: false, checkpoint: false, done: true, error: true, paused: true },
+  events: { update: false, checkpoint: false, done: true, error: true, paused: true, approval: true },
   ntfyUrl: "https://ntfy.sh",
   ntfyTopic: "",
   ntfyToken: "",

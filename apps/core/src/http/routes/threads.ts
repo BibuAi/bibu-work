@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { streamSSE } from "hono/streaming";
 import { HTTPException } from "hono/http-exception";
-import { files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
+import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
+import { approvalDTO, pendingApprovals } from "../../services/approvals";
 import { CreateThreadInput, JobControlInput, SendMessageInput, UpdateThreadInput, workspaceFor, type ThreadEvent } from "@bibu/shared";
 import { db } from "../../db";
 import { bus } from "../../bus";
@@ -63,6 +64,7 @@ threadRoutes.get("/:id", async (c) => {
     job: latest ? jobDTO(latest) : null,
     checkpoints: cps.map(checkpointDTO),
     files: fileRows.map(toFileDTO),
+    approvals: (await pendingApprovals(t.id)).map(approvalDTO),
   });
 });
 
@@ -74,6 +76,19 @@ threadRoutes.patch("/:id", async (c) => {
   if (input.projectId) {
     const [p] = await db.select().from(projects).where(and(eq(projects.id, input.projectId), eq(projects.userId, u.id)));
     if (!p) notFound("Projekt");
+  }
+  const rankOf = { text: 0, browser: 1, full: 2 } as const;
+  if (input.permissionMode && rankOf[input.permissionMode] > rankOf[t.permissionMode]) {
+    await db.insert(auditLog).values({
+      userId: u.id,
+      threadId: t.id,
+      tool: "mode_change",
+      category: "policy",
+      permissionMode: input.permissionMode,
+      decision: "user",
+      status: "ok",
+      input: { from: t.permissionMode, to: input.permissionMode },
+    });
   }
   const projectChanged = input.projectId !== undefined && input.projectId !== t.projectId;
   if (projectChanged && t.runnerId) await runnerHub.get(t.runnerId)?.stopBox(t.id).catch(() => undefined);
