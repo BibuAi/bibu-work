@@ -7,6 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && ln -sf /usr/bin/python3 /usr/local/bin/python
 RUN pip3 install --no-cache-dir requests beautifulsoup4 pandas openpyxl python-docx pypdf matplotlib
-ENV TZ=Europe/Berlin
+ENV TZ=Europe/Berlin HOME=/home/node PIP_USER=1 NPM_CONFIG_PREFIX=/home/node/.npm-global PATH=/home/node/.local/bin:/home/node/.npm-global/bin:$PATH
+RUN mkdir -p /workspace /home/node/.npm-global && chown -R node:node /workspace /home/node
+USER node
 WORKDIR /workspace
 CMD ["sleep", "infinity"]

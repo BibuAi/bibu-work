@@ -153,6 +153,7 @@ export const threads = pgTable(
     status: text("status").$type<ThreadStatus>().notNull().default("idle"),
     pinned: boolean("pinned").notNull().default(false),
     runnerId: text("runner_id"),
+    networkMode: text("network_mode").$type<"none" | "list" | "open">(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),

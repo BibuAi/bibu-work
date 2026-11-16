@@ -4,6 +4,7 @@ import { workspaceFor } from "@bibu/shared";
 import { db } from "../db";
 import { runnerHub } from "../runner/hub";
 import type { RunnerClient } from "../runner/client";
+import { networkForThread } from "./egress";
 
 export class NoRunnerError extends Error {}
 
@@ -27,6 +28,6 @@ export async function ensureThreadBox(threadId: string, userId: string): Promise
     .select({ name: plugins.name, path: plugins.path })
     .from(plugins)
     .where(and(eq(plugins.userId, userId), eq(plugins.enabled, true)));
-  await runner.ensureBox(threadId, userId, { workspace: workspaceFor(userId, t), plugins: enabled });
+  await runner.ensureBox(threadId, userId, { workspace: workspaceFor(userId, t), plugins: enabled }, await networkForThread(t.networkMode));
   return runner;
 }

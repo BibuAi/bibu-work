@@ -1,0 +1,19 @@
+#!/bin/bash
+list=/etc/bibu-egress-config/allowlist
+while read -r host _rest; do
+  host="${host,,}"
+  host="${host%.}"
+  answer=ERR
+  if [ -r "$list" ]; then
+    while read -r d; do
+      d="${d,,}"
+      d="${d#.}"
+      [ -z "$d" ] && continue
+      if [ "$host" = "$d" ] || [[ "$host" == *".$d" ]]; then
+        answer=OK
+        break
+      fi
+    done < "$list"
+  fi
+  echo "$answer"
+done

@@ -13,6 +13,7 @@ import {
   type RunnerParams,
   type RunnerResult,
   type WorkspaceMount,
+  type BoxNetwork,
 } from "@bibu/shared";
 import { sysDb as db } from "../db";
 import { env } from "../env";
@@ -99,8 +100,12 @@ class WsRunnerClient implements RunnerClient {
     });
   }
 
-  ensureBox(threadId: string, userId: string, mount: WorkspaceMount) {
-    return this.call("box.ensure", { threadId, userId, mount }, { timeoutMs: 180_000 });
+  ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork) {
+    return this.call("box.ensure", { threadId, userId, mount, network }, { timeoutMs: 180_000 });
+  }
+
+  async setAllowlist(domains: string[]) {
+    await this.call("egress.allowlist", { domains }, { timeoutMs: 20_000 });
   }
 
   exec(threadId: string, command: string, opts: ExecOptions) {
@@ -137,6 +142,11 @@ class WsRunnerClient implements RunnerClient {
 }
 
 const clients = new Map<string, WsRunnerClient>();
+const connectHooks: Array<(c: RunnerClient) => Promise<void> | void> = [];
+
+export function onRunnerConnected(fn: (c: RunnerClient) => Promise<void> | void): void {
+  connectHooks.push(fn);
+}
 
 function tokenOk(token: string): boolean {
   const a = Buffer.from(token);
@@ -206,6 +216,8 @@ export function attachRunnerHub(server: { on(event: "upgrade", fn: (req: Incomin
           });
         send(ws, { type: "welcome", coreVersion: "0.1.0" });
         log.info({ runner: r.id, labels: r.labels, capabilities: r.capabilities }, "Runner verbunden");
+        const connected = client;
+        for (const fn of connectHooks) void Promise.resolve(fn(connected)).catch((err: unknown) => log.warn({ err }, "Runner Hook fehlgeschlagen"));
         return;
       }
       if (parsed.type === "pong") {

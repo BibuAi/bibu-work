@@ -85,6 +85,7 @@ export type ThreadDTO = {
   status: ThreadStatus;
   pinned: boolean;
   runnerId: string | null;
+  networkMode: "none" | "list" | "open" | null;
   createdAt: string;
   updatedAt: string;
   lastActivityAt: string;

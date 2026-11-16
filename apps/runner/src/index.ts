@@ -3,7 +3,7 @@ import WebSocket from "ws";
 import { CoreToRunner, runnerMethods, type RunnerToCore } from "@bibu/shared";
 import { env } from "./env";
 import { log } from "./log";
-import { boxStatus, cancelExec, dockerAvailable, ensureBox, ensureImage, execInBox, listBoxes, setBoxEvents, startIdleReaper, stopBox } from "./boxes";
+import { boxStatus, cancelExec, dockerAvailable, egressAvailable, ensureBox, ensureImage, execInBox, listBoxes, setBoxEvents, startIdleReaper, stopBox, writeAllowlist } from "./boxes";
 import { fsList, fsRead, fsWrite } from "./fs-ops";
 
 let socket: WebSocket | null = null;
@@ -22,7 +22,7 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
   switch (method) {
     case "box.ensure": {
       const p = runnerMethods["box.ensure"].params.parse(params);
-      return ensureBox(p.threadId, p.userId, p.mount);
+      return ensureBox(p.threadId, p.userId, p.mount, p.network);
     }
     case "box.exec": {
       const p = runnerMethods["box.exec"].params.parse(params);
@@ -42,6 +42,10 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
     }
     case "box.list":
       return listBoxes();
+    case "egress.allowlist": {
+      const p = runnerMethods["egress.allowlist"].params.parse(params);
+      return { written: await writeAllowlist(p.domains) };
+    }
     case "fs.read": {
       const p = runnerMethods["fs.read"].params.parse(params);
       return fsRead(p.root, p.path, p.encoding, p.maxBytes);
@@ -62,8 +66,11 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
 
 async function connect(): Promise<void> {
   const capabilities = ["fs"];
-  if (await dockerAvailable()) capabilities.push("docker");
-  else log.error("Docker ist nicht erreichbar, Boxen sind nicht verfügbar");
+  if (await dockerAvailable()) {
+    capabilities.push("docker");
+    if (await egressAvailable()) capabilities.push("egress");
+    else log.warn("Kein Egress Proxy gefunden, Boxen laufen nur ohne Netz");
+  } else log.error("Docker ist nicht erreichbar, Boxen sind nicht verfügbar");
 
   const ws = new WebSocket(env.CORE_URL, { maxPayload: 64 * 1024 * 1024 });
   socket = ws;

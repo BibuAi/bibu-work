@@ -3,6 +3,7 @@ import { terminalLog } from "@bibu/db";
 import { db } from "../../db";
 import { classifyShell } from "@bibu/shared";
 import { defineTool, truncate, type ToolContext } from "../types";
+import { boxRunEnv } from "../../http/routes/boxapi";
 
 let lastTs = 0;
 function nextTs(): Date {
@@ -42,7 +43,7 @@ export const shellTool = defineTool({
   name: "shell",
   category: "shell",
   description:
-    "Führt einen Bash Befehl in der Box dieses Threads aus (Debian mit Node, Python, git, curl). Das Arbeitsverzeichnis /workspace ist der Projektordner. Ausgabe wird gekürzt zurückgegeben. Nutze das für Skripte, Datenverarbeitung, Installationen mit apt oder pip.",
+    "Führt einen Bash Befehl in der Box dieses Threads aus (Debian mit Node, Python, git, curl). Das Arbeitsverzeichnis /workspace ist der Projektordner. Ausgabe wird gekürzt zurückgegeben. Nutze das für Skripte und Datenverarbeitung. Die Box läuft ohne root Rechte, Pakete installierst du mit pip install --user oder npm im Projekt, apt ist nicht verfügbar. Internet gibt es je nach Thread Einstellung gar nicht, nur für freigegebene Domains oder offen über einen Proxy, private Netze sind immer gesperrt.",
   schema: z.object({
     command: z.string().min(1).describe("Bash Befehl"),
     cwd: z.string().optional().describe("Unterordner von /workspace"),
@@ -58,6 +59,7 @@ export const shellTool = defineTool({
       const r = await runner.exec(ctx.threadId, input.command, {
         cwd: input.cwd,
         timeoutSec: input.timeoutSec,
+        env: boxRunEnv(ctx.threadId, ctx.userId, input.timeoutSec),
         signal: ctx.signal,
         onOutput: (stream, data) => term.write(stream, data),
       });

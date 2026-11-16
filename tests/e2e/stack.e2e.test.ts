@@ -1,18 +1,15 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { BASE, Client, boxContainer, docker, toolParts, waitFor, type ThreadData } from "./client";
+import { BASE, adminClient, boxContainer, docker, toolParts, waitFor, type Client, type ThreadData } from "./client";
 
 const enabled = Boolean(BASE);
 
 describe.skipIf(!enabled)("Gesamter Stack", () => {
-  const admin = new Client();
+  let admin: Client;
 
   beforeAll(async () => {
-    await waitFor("Web erreichbar", async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok, 120_000, 1000);
-    const reg = await admin.raw("/register", { json: { name: "E2E Admin", email: "admin@e2e.test", password: "e2e-passwort-123" } });
-    if (reg.status >= 400) await admin.call("/auth/sign-in/email", { json: { email: "admin@e2e.test", password: "e2e-passwort-123" } });
-    const me = await admin.call<{ user: { role: string }; killSwitch: { active: boolean; id: string | null } }>("/me");
+    admin = await adminClient();
+    const me = await admin.call<{ user: { role: string } }>("/me");
     expect(me.user.role).toBe("admin");
-    for (const k of await admin.call<Array<{ id: string }>>("/admin/kill-switches")) await admin.call(`/admin/kill-switches/${k.id}`, { method: "DELETE" });
   });
 
   async function newThread(): Promise<string> {

@@ -15,10 +15,14 @@ export const WorkspaceMount = z.object({
 });
 export type WorkspaceMount = z.infer<typeof WorkspaceMount>;
 
+export const BoxNetwork = z.enum(["none", "list", "open"]);
+export type BoxNetwork = z.infer<typeof BoxNetwork>;
+
 export const BoxEnsureParams = z.object({
   threadId: z.string(),
   userId: z.string(),
   mount: WorkspaceMount,
+  network: BoxNetwork.default("none"),
 });
 export const BoxEnsureResult = z.object({ containerId: z.string(), created: z.boolean() });
 
@@ -91,6 +95,7 @@ export const runnerMethods = {
   "fs.read": { params: FsReadParams, result: FsReadResult },
   "fs.write": { params: FsWriteParams, result: FsWriteResult },
   "fs.list": { params: FsListParams, result: FsListResult },
+  "egress.allowlist": { params: z.object({ domains: z.array(z.string()) }), result: z.object({ written: z.number() }) },
 } as const;
 
 export type RunnerMethod = keyof typeof runnerMethods;

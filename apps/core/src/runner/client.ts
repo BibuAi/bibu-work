@@ -4,6 +4,7 @@ import type {
   BoxStatusResult,
   FsListResult,
   FsReadResult,
+  BoxNetwork,
   RunnerInfo,
   WorkspaceMount,
 } from "@bibu/shared";
@@ -20,7 +21,8 @@ export type ExecOptions = {
 export interface RunnerClient {
   readonly info: RunnerInfo;
   readonly connected: boolean;
-  ensureBox(threadId: string, userId: string, mount: WorkspaceMount): Promise<{ containerId: string; created: boolean }>;
+  ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork): Promise<{ containerId: string; created: boolean }>;
+  setAllowlist(domains: string[]): Promise<void>;
   exec(threadId: string, command: string, opts: ExecOptions): Promise<BoxExecResult>;
   stopBox(threadId: string): Promise<void>;
   boxStatus(threadId: string): Promise<BoxStatusResult>;

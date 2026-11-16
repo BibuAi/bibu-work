@@ -9,6 +9,7 @@ import { getAdminPolicy, saveAdminPolicy } from "../../services/policy";
 import { activateKillSwitch, killState, listKillSwitches, ownKillSwitch, releaseKillSwitch } from "../../services/killswitch";
 import { getThread } from "../../agent/threads";
 import { ensureUserSettings } from "../../services/settings";
+import { getEgressSettings } from "../../services/egress";
 
 export const safetyRoutes = router();
 
@@ -32,7 +33,7 @@ safetyRoutes.put("/policy", async (c) => {
 safetyRoutes.get("/threads/:id/policy", async (c) => {
   const t = await getThread(c.get("user").id, c.req.param("id"));
   if (!t) notFound("Thread");
-  return c.json({ policy: t.toolPolicy, approved: t.approvedRules });
+  return c.json({ policy: t.toolPolicy, approved: t.approvedRules, network: t.networkMode, defaultNetwork: (await getEgressSettings()).defaultMode });
 });
 
 safetyRoutes.put("/threads/:id/policy", async (c) => {

@@ -75,3 +75,12 @@ export type ThreadData = {
 export function toolParts(d: ThreadData): ToolPart[] {
   return d.messages.flatMap((m) => m.parts.filter((p): p is ToolPart => p.type === "tool-call"));
 }
+
+export async function adminClient(): Promise<Client> {
+  const c = new Client();
+  await waitFor("Web erreichbar", async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok, 120_000, 1000);
+  const reg = await c.raw("/register", { json: { name: "E2E Admin", email: "admin@e2e.test", password: "e2e-passwort-123" } });
+  if (reg.status >= 400) await c.call("/auth/sign-in/email", { json: { email: "admin@e2e.test", password: "e2e-passwort-123" } });
+  for (const k of await c.call<Array<{ id: string }>>("/admin/kill-switches")) await c.call(`/admin/kill-switches/${k.id}`, { method: "DELETE" });
+  return c;
+}

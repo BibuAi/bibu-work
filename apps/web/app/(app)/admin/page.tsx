@@ -90,6 +90,24 @@ function SafetyTab() {
   };
 
   const builtin = (key: string): Decision => rules.find((x) => x.key === key)?.default ?? "ask";
+  const [egress, setEgress] = useState<{ defaultMode: "none" | "list" | "open"; allowlist: string[]; runners: Array<{ id: string; name: string; egress: boolean }> } | null>(null);
+  const [allowText, setAllowText] = useState("");
+  useEffect(() => {
+    void get<{ defaultMode: "none" | "list" | "open"; allowlist: string[]; runners: Array<{ id: string; name: string; egress: boolean }> }>("/admin/egress").then((e) => {
+      setEgress(e);
+      setAllowText(e.allowlist.join(String.fromCharCode(10)));
+    });
+  }, []);
+  const saveEgress = async (body: { defaultMode?: "none" | "list" | "open"; allowlist?: string[] }) => {
+    try {
+      const next = await patch<{ defaultMode: "none" | "list" | "open"; allowlist: string[] }>("/admin/egress", body);
+      setEgress((e) => (e ? { ...e, ...next } : e));
+      setAllowText(next.allowlist.join(String.fromCharCode(10)));
+      toast("Gespeichert");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <>
@@ -127,6 +145,24 @@ function SafetyTab() {
               right={<button className="btn solid sm" onClick={() => void releaseKill(k.id)}>Aufheben</button>}
             />
           ))}
+        </div>
+      )}
+      <h3 className="pg-h3">Netz der Boxen</h3>
+      {egress && (
+        <div className="pg-card">
+          <Row
+            main="Standard für neue Threads"
+            sub="Private Netze, Host, Metadaten Adressen und andere Container sind in jedem Modus gesperrt."
+            right={<Seg<"none" | "list" | "open"> value={egress.defaultMode} options={[["none", "Kein Netz"], ["list", "Nur Liste"], ["open", "Offen"]]} onChange={(v) => void saveEgress({ defaultMode: v })} />}
+          />
+          <label className="fld-l">
+            <span>Erlaubte Domains für Nur Liste, eine pro Zeile. Subdomains sind eingeschlossen.</span>
+            <textarea className="fld mono" rows={8} value={allowText} onChange={(e) => setAllowText(e.target.value)} />
+          </label>
+          <div className="row-gap">
+            <button className="btn solid sm" onClick={() => void saveEgress({ allowlist: allowText.split(/\s+/).map((s) => s.trim()).filter(Boolean) })}>Liste speichern</button>
+            <span className="muted small">{egress.runners.length === 0 ? "Kein Runner verbunden" : egress.runners.map((r) => `${r.name}: ${r.egress ? "Egress Proxy aktiv" : "ohne Egress Proxy, nur Kein Netz möglich"}`).join(" · ")}</span>
+          </div>
         </div>
       )}
       <h3 className="pg-h3">Vorgaben für Freigaben</h3>

@@ -6,6 +6,14 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+x-hardened: &hardened
+  read_only: true
+  user: "1000:1000"
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -16,6 +24,14 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-bibu}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${POSTGRES_CPUS:-2}
+    mem_limit: ${POSTGRES_MEMORY:-1g}
+    pids_limit: 512
+    shm_size: 256m
+    networks: [db]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -23,11 +39,33 @@ services:
       retries: 20
     logging: *logging
 
+  data-init:
+    image: bibuwork-core:latest
+    pull_policy: never
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER"]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    entrypoint: ["sh", "-c", "find /data /egress ! -uid 1000 -exec chown 1000:1000 {} + ; exit 0"]
+    volumes:
+      - bibu-data:/data
+      - egress-config:/egress
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
   migrate:
     build:
       context: .
       target: core
     image: bibuwork-core:latest
+    <<: *hardened
     restart: "no"
     command: ["node", "dist/migrate.js"]
     environment:
@@ -35,6 +73,10 @@ services:
       DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?DB_OWNER_PASSWORD fehlt}
       DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD fehlt}
       DB_SYSTEM_PASSWORD: ${DB_SYSTEM_PASSWORD:?DB_SYSTEM_PASSWORD fehlt}
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+    networks: [db]
     healthcheck:
       disable: true
     depends_on:
@@ -43,10 +85,9 @@ services:
     logging: *logging
 
   core:
-    build:
-      context: .
-      target: core
     image: bibuwork-core:latest
+    pull_policy: never
+    <<: *hardened
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://bibu_app:${DB_APP_PASSWORD:?DB_APP_PASSWORD fehlt}@postgres:5432/${POSTGRES_DB:-bibu}
@@ -57,6 +98,7 @@ services:
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
       DATA_DIR: /data
+      BOX_API_URL: http://core:4000/box-api
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -81,11 +123,47 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     volumes:
       - bibu-data:/data
+    cpus: ${CORE_CPUS:-2}
+    mem_limit: ${CORE_MEMORY:-2g}
+    pids_limit: 512
+    networks: [db, app, tools, boxapi, core-out]
     depends_on:
       postgres:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      data-init:
+        condition: service_completed_successfully
+    logging: *logging
+
+  docker-guard:
+    image: bibuwork-runner:latest
+    pull_policy: never
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    command: ["node", "--enable-source-maps", "dist/guard.js"]
+    environment:
+      GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
+      GUARD_RUNNER_ID: ${RUNNER_ID:-local}
+      GUARD_IMAGES: ${BOX_IMAGE:-bibuwork-box:latest}
+      GUARD_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibuwork-data}
+      GUARD_MOUNT_MODE: volume
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+    networks: [dockerapi]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2375/_ping',{headers:{'x-bibu-guard':process.env.GUARD_TOKEN}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     logging: *logging
 
   runner:
@@ -93,6 +171,7 @@ services:
       context: .
       target: runner
     image: bibuwork-runner:latest
+    <<: *hardened
     restart: unless-stopped
     environment:
       CORE_URL: ws://core:4000/runner/ws
@@ -101,19 +180,96 @@ services:
       RUNNER_NAME: ${RUNNER_NAME:-Lokaler Runner}
       RUNNER_LABELS: ${RUNNER_LABELS:-local,home}
       DATA_DIR: /data
+      DOCKER_HOST: tcp://docker-guard:2375
+      DOCKER_GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
+      EGRESS_CONFIG_DIR: /egress
       BOX_IMAGE: ${BOX_IMAGE:-bibuwork-box:latest}
       BOX_MOUNT_MODE: volume
       BIBU_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibuwork-data}
+      BOX_SUBNET_POOL: ${BOX_SUBNET_POOL:-10.213.0.0/16}
       BOX_IDLE_MINUTES: ${BOX_IDLE_MINUTES:-15}
       BOX_MEMORY_MB: ${BOX_MEMORY_MB:-2048}
       BOX_CPUS: ${BOX_CPUS:-2}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - bibu-data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
+      - egress-config:/egress
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 256
+    networks: [app, dockerapi]
     depends_on:
       core:
         condition: service_healthy
+      docker-guard:
+        condition: service_healthy
+      egress-list:
+        condition: service_healthy
+      egress-open:
+        condition: service_healthy
+    logging: *logging
+
+  egress-list:
+    build:
+      context: .
+      target: egress
+    image: bibuwork-egress:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    labels:
+      bibu.egress: list
+      bibu.runner: ${RUNNER_ID:-local}
+    environment:
+      EGRESS_MODE: list
+      EGRESS_CORE_API: http://core:4000/box-api/
+    volumes:
+      - egress-config:/etc/bibu-egress-config:ro
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [boxapi, egress-out]
+    logging: *logging
+
+  egress-open:
+    image: bibuwork-egress:latest
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    labels:
+      bibu.egress: open
+      bibu.runner: ${RUNNER_ID:-local}
+    environment:
+      EGRESS_MODE: open
+      EGRESS_CORE_API: http://core:4000/box-api/
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [boxapi, egress-out]
+    depends_on:
+      egress-list:
+        condition: service_started
+    logging: *logging
+
+  box-image:
+    build:
+      context: box
+    image: ${BOX_IMAGE:-bibuwork-box:latest}
+    restart: "no"
+    entrypoint: ["true"]
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      disable: true
     logging: *logging
 
   web:
@@ -121,11 +277,19 @@ services:
       context: .
       target: web
     image: bibuwork-web:latest
+    <<: *hardened
     restart: unless-stopped
     environment:
       CORE_URL: http://core:4000
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /app/apps/web/.next/cache:size=256m,uid=1000,gid=1000
     ports:
       - "${WEB_PORT:-3000}:3000"
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 256
+    networks: [app, edge]
     depends_on:
       core:
         condition: service_healthy
@@ -139,6 +303,12 @@ services:
       CONCURRENT: ${BROWSERLESS_CONCURRENT:-5}
       QUEUED: ${BROWSERLESS_QUEUED:-20}
       TIMEOUT: ${BROWSERLESS_TIMEOUT:-600000}
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${BROWSERLESS_CPUS:-2}
+    mem_limit: ${BROWSERLESS_MEMORY:-2g}
+    pids_limit: 1024
+    shm_size: 1g
+    networks: [tools, tools-out]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS \"http://localhost:3000/pressure?token=$${TOKEN}\" >/dev/null || exit 1"]
       interval: 15s
@@ -178,6 +348,11 @@ services:
       SEARXNG_ENDPOINT: ${SEARXNG_ENDPOINT:-}
       BULL_AUTH_KEY: ${FIRECRAWL_BULL_AUTH_KEY:-bibu}
       LOGGING_LEVEL: ${FIRECRAWL_LOGGING_LEVEL:-info}
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${FIRECRAWL_CPUS:-2}
+    mem_limit: ${FIRECRAWL_MEMORY:-2g}
+    pids_limit: 1024
+    networks: [tools, tools-out, firecrawl]
     depends_on:
       firecrawl-redis:
         condition: service_started
@@ -197,10 +372,13 @@ services:
       PORT: 3000
       MAX_CONCURRENT_PAGES: 5
       BLOCK_MEDIA: "true"
-    security_opt:
-      - no-new-privileges:true
+    security_opt: ["no-new-privileges:true"]
+    cpus: 2
+    mem_limit: 2g
+    pids_limit: 1024
     tmpfs:
       - /tmp/.cache:noexec,nosuid,size=1g
+    networks: [firecrawl, tools-out]
     logging: *logging
 
   firecrawl-redis:
@@ -208,12 +386,22 @@ services:
     profiles: ["firecrawl"]
     restart: unless-stopped
     command: ["redis-server", "--bind", "0.0.0.0"]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.5
+    mem_limit: 512m
+    pids_limit: 128
+    networks: [firecrawl]
     logging: *logging
 
   firecrawl-rabbitmq:
     image: rabbitmq:3-management
     profiles: ["firecrawl"]
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 256
+    networks: [firecrawl]
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
       interval: 5s
@@ -232,6 +420,11 @@ services:
       POSTGRES_DB: postgres
     volumes:
       - firecrawl-postgres-data:/var/lib/postgresql/data
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 256
+    networks: [firecrawl]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 5s
@@ -253,15 +446,66 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
     depends_on:
       web:
         condition: service_healthy
     logging: *logging
 
+networks:
+  db:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.1.0/24
+  app:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.2.0/24
+  tools:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.3.0/24
+  firecrawl:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.4.0/24
+  boxapi:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.5.0/24
+  dockerapi:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.6.0/24
+  edge:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.7.0/24
+  core-out:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.8.0/24
+  tools-out:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.9.0/24
+  egress-out:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.212}.10.0/24
+
 volumes:
   postgres-data:
   bibu-data:
     name: ${BIBU_DATA_VOLUME:-bibuwork-data}
+  egress-config:
   firecrawl-postgres-data:
   caddy-data:
   caddy-config:

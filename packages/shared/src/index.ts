@@ -5,3 +5,4 @@ export * from "./runner-protocol";
 export * from "./api";
 export * from "./paths";
 export * from "./policy";
+export * from "./egress";

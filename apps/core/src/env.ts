@@ -38,6 +38,7 @@ const Env = z.object({
   SMTP_URL: optional,
   SMTP_FROM: z.string().default("BibuWork <bibu@localhost>"),
   LOG_LEVEL: z.string().default("info"),
+  BOX_API_URL: z.string().default("http://core:4000/box-api"),
   MAX_UPLOAD_MB: z.coerce.number().default(50),
 });
 

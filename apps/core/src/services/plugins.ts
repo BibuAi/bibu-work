@@ -1,3 +1,4 @@
+import { boxRunEnv } from "../http/routes/boxapi";
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { unzipSync } from "fflate";
@@ -130,7 +131,7 @@ export async function pluginToolsFor(userId: string): Promise<ToolDef[]> {
             const r = await runner.exec(ctx.threadId, t.command, {
               cwd: undefined,
               timeoutSec: t.timeoutSec ?? 300,
-              env: { BIBU_INPUT: payload, BIBU_PLUGIN_DIR: `/plugins/${p.name}` },
+              env: { ...boxRunEnv(ctx.threadId, ctx.userId, t.timeoutSec ?? 300), BIBU_INPUT: payload, BIBU_PLUGIN_DIR: `/plugins/${p.name}` },
               stdin: payload,
               signal: ctx.signal,
             });

@@ -90,6 +90,18 @@ threadRoutes.patch("/:id", async (c) => {
       input: { from: t.permissionMode, to: input.permissionMode },
     });
   }
+  if (input.networkMode !== undefined && input.networkMode !== t.networkMode) {
+    await db.insert(auditLog).values({
+      userId: u.id,
+      threadId: t.id,
+      tool: "network_change",
+      category: "policy",
+      permissionMode: t.permissionMode,
+      decision: "user",
+      status: "ok",
+      input: { from: t.networkMode, to: input.networkMode },
+    });
+  }
   const projectChanged = input.projectId !== undefined && input.projectId !== t.projectId;
   if (projectChanged && t.runnerId) await runnerHub.get(t.runnerId)?.stopBox(t.id).catch(() => undefined);
   const [updated] = await db

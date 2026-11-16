@@ -1,22 +1,39 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { PassThrough } from "node:stream";
-import { existsSync } from "node:fs";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
 import Docker from "dockerode";
-import type { WorkspaceMount } from "@bibu/shared";
+import type { BoxNetwork, WorkspaceMount } from "@bibu/shared";
 import { env } from "./env";
 import { ensureDir } from "./fs-ops";
 import { log } from "./log";
+import { subnetAt, subnetCount } from "./subnets";
 
-const docker = new Docker({ socketPath: env.DOCKER_SOCKET });
+function dockerClient(): Docker {
+  if (env.DOCKER_HOST) {
+    const u = new URL(env.DOCKER_HOST.replace(/^tcp:/, "http:"));
+    return new Docker({ host: u.hostname, port: Number(u.port || 2375), protocol: "http", headers: env.DOCKER_GUARD_TOKEN ? { "x-bibu-guard": env.DOCKER_GUARD_TOKEN } : {} });
+  }
+  return new Docker({ socketPath: env.DOCKER_SOCKET });
+}
+
+const docker = dockerClient();
 
 const LABEL_THREAD = "bibu.thread";
 const LABEL_USER = "bibu.user";
 const LABEL_RUNNER = "bibu.runner";
 const LABEL_MOUNTS = "bibu.mounts";
+const LABEL_NETWORK = "bibu.network";
+const NETWORK_PREFIX = "bibu-net-";
+const PROXY_URL = "http://egress:3128";
 
-function mountSignature(mount: WorkspaceMount): string {
-  return createHash("sha1").update(JSON.stringify([mount.workspace, [...mount.plugins].sort((a, b) => a.name.localeCompare(b.name))])).digest("hex").slice(0, 16);
+function signature(mount: WorkspaceMount, network: BoxNetwork): string {
+  return createHash("sha1")
+    .update(JSON.stringify([mount.workspace, [...mount.plugins].sort((a, b) => a.name.localeCompare(b.name)), network, env.BOX_USER]))
+    .digest("hex")
+    .slice(0, 16);
 }
+
 const MAX_CAPTURE = 256 * 1024;
 
 const lastUsed = new Map<string, number>();
@@ -39,32 +56,23 @@ async function imageExists(name: string): Promise<boolean> {
 
 async function followProgress(stream: NodeJS.ReadableStream): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    docker.modem.followProgress(
-      stream,
-      (err: Error | null, output: Array<{ error?: string }>) => {
-        const failed = output?.find((o) => o.error);
-        if (err) reject(err);
-        else if (failed?.error) reject(new Error(failed.error));
-        else resolve();
-      },
-      (ev: { stream?: string }) => {
-        if (ev.stream?.trim()) log.debug({ build: ev.stream.trim() }, "Box Image");
-      },
-    );
+    docker.modem.followProgress(stream, (err: Error | null, output: Array<{ error?: string }>) => {
+      const failed = output?.find((o) => o.error);
+      if (err) reject(err);
+      else if (failed?.error) reject(new Error(failed.error));
+      else resolve();
+    });
   });
 }
 
 async function prepareImage(): Promise<void> {
   if (await imageExists(env.BOX_IMAGE)) return;
-  if (existsSync(`${env.BOX_BUILD_CONTEXT}/Dockerfile`)) {
-    log.info({ image: env.BOX_IMAGE }, "Baue Box Image, das kann einige Minuten dauern");
-    const stream = await docker.buildImage({ context: env.BOX_BUILD_CONTEXT, src: ["Dockerfile"] }, { t: env.BOX_IMAGE });
-    await followProgress(stream);
-    log.info({ image: env.BOX_IMAGE }, "Box Image gebaut");
-    return;
-  }
   log.info({ image: env.BOX_IMAGE }, "Lade Box Image");
-  await followProgress(await docker.pull(env.BOX_IMAGE));
+  try {
+    await followProgress(await docker.pull(env.BOX_IMAGE));
+  } catch (err) {
+    throw new Error(`Box Image ${env.BOX_IMAGE} fehlt. Baue es mit docker compose build box-image. (${err instanceof Error ? err.message : String(err)})`, { cause: err });
+  }
 }
 
 export function ensureImage(): Promise<void> {
@@ -82,6 +90,72 @@ async function findContainer(threadId: string): Promise<Docker.ContainerInfo | n
   return list[0] ?? null;
 }
 
+async function egressContainer(mode: "list" | "open"): Promise<string | null> {
+  const list = await docker.listContainers({ filters: { label: [`bibu.egress=${mode}`, `${LABEL_RUNNER}=${env.RUNNER_ID}`], status: ["running"] } });
+  return list[0]?.Id ?? null;
+}
+
+export async function egressAvailable(): Promise<boolean> {
+  try {
+    return Boolean((await egressContainer("list")) && (await egressContainer("open")));
+  } catch {
+    return false;
+  }
+}
+
+async function threadNetworks(threadId: string): Promise<Docker.NetworkInspectInfo[]> {
+  return docker.listNetworks({ filters: { label: [`${LABEL_THREAD}=${threadId}`, `${LABEL_RUNNER}=${env.RUNNER_ID}`] } });
+}
+
+async function removeNetwork(net: { Id: string; Name: string }): Promise<void> {
+  const n = docker.getNetwork(net.Id);
+  try {
+    const info = (await n.inspect()) as { Containers?: Record<string, unknown> };
+    for (const cid of Object.keys(info.Containers ?? {})) await n.disconnect({ Container: cid, Force: true }).catch(() => undefined);
+    await n.remove();
+  } catch (err) {
+    log.warn({ err: err instanceof Error ? err.message : err, network: net.Name }, "Box Netz konnte nicht entfernt werden");
+  }
+}
+
+async function createBoxNetwork(threadId: string, mode: "list" | "open"): Promise<string> {
+  const egress = await egressContainer(mode);
+  if (!egress) throw new Error(`Egress Proxy für ${mode === "list" ? "Nur Liste" : "Offen"} läuft nicht auf diesem Runner`);
+  const name = `${NETWORK_PREFIX}${threadId.slice(0, 8).toLowerCase()}-${Date.now().toString(36)}`;
+  const total = subnetCount(env.BOX_SUBNET_POOL);
+  const start = randomInt(total);
+  let lastErr: unknown = null;
+  for (let i = 0; i < Math.min(total, 64); i++) {
+    const subnet = subnetAt(env.BOX_SUBNET_POOL, (start + i) % total);
+    try {
+      const net = await docker.createNetwork({
+        Name: name,
+        Driver: "bridge",
+        Internal: true,
+        CheckDuplicate: true,
+        Labels: { [LABEL_RUNNER]: env.RUNNER_ID, [LABEL_THREAD]: threadId, [LABEL_NETWORK]: mode },
+        IPAM: { Config: [{ Subnet: subnet }] },
+      });
+      await net.connect({ Container: egress, EndpointConfig: { Aliases: ["egress"] } });
+      return name;
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/overlap|in use|conflict/i.test(msg)) break;
+    }
+  }
+  throw new Error(`Box Netz konnte nicht angelegt werden: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`);
+}
+
+async function ensureEgressAttached(threadId: string, mode: "list" | "open"): Promise<void> {
+  const egress = await egressContainer(mode);
+  if (!egress) throw new Error("Egress Proxy läuft nicht auf diesem Runner");
+  for (const net of await threadNetworks(threadId)) {
+    const info = (await docker.getNetwork(net.Id).inspect()) as { Containers?: Record<string, unknown> };
+    if (!Object.keys(info.Containers ?? {}).includes(egress)) await docker.getNetwork(net.Id).connect({ Container: egress, EndpointConfig: { Aliases: ["egress"] } });
+  }
+}
+
 function mountFor(sub: string, target: string, readOnly: boolean): Docker.MountSettings {
   if (env.BOX_MOUNT_MODE === "bind") {
     return { Type: "bind", Source: `${env.HOST_DATA_DIR}/${sub}`, Target: target, ReadOnly: readOnly };
@@ -89,16 +163,28 @@ function mountFor(sub: string, target: string, readOnly: boolean): Docker.MountS
   return { Type: "volume", Source: env.BIBU_DATA_VOLUME, Target: target, ReadOnly: readOnly, VolumeOptions: { Subpath: sub } } as Docker.MountSettings;
 }
 
-export async function ensureBox(threadId: string, userId: string, mount: WorkspaceMount): Promise<{ containerId: string; created: boolean }> {
+function boxEnv(network: BoxNetwork): string[] {
+  const base = ["HOME=/home/node", "LANG=C.UTF-8", "BIBU_WORKSPACE=/workspace"];
+  if (network === "none") return base;
+  return [...base, `HTTP_PROXY=${PROXY_URL}`, `HTTPS_PROXY=${PROXY_URL}`, `http_proxy=${PROXY_URL}`, `https_proxy=${PROXY_URL}`, "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"];
+}
+
+async function removeBox(threadId: string, info: Docker.ContainerInfo | null): Promise<void> {
+  if (info) await docker.getContainer(info.Id).remove({ force: true }).catch(() => undefined);
+  for (const net of await threadNetworks(threadId).catch(() => [])) await removeNetwork(net);
+}
+
+export async function ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork): Promise<{ containerId: string; created: boolean }> {
   lastUsed.set(threadId, Date.now());
-  const signature = mountSignature(mount);
+  const sig = signature(mount, network);
   let existing = await findContainer(threadId);
-  if (existing && existing.Labels[LABEL_MOUNTS] !== signature) {
-    log.info({ threadId }, "Mounts geändert, Box wird neu erstellt");
-    await docker.getContainer(existing.Id).remove({ force: true }).catch(() => undefined);
+  if (existing && existing.Labels[LABEL_MOUNTS] !== sig) {
+    log.info({ threadId, network }, "Mounts oder Netz geändert, Box wird neu erstellt");
+    await removeBox(threadId, existing);
     existing = null;
   }
   if (existing) {
+    if (network !== "none") await ensureEgressAttached(threadId, network);
     if (existing.State !== "running") {
       events.onStatus(threadId, "starting");
       await docker.getContainer(existing.Id).start();
@@ -110,29 +196,40 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
   await ensureImage();
   await ensureDir(mount.workspace);
   for (const p of mount.plugins) await ensureDir(p.path);
+  for (const net of await threadNetworks(threadId)) await removeNetwork(net);
+  const netName = network === "none" ? "none" : await createBoxNetwork(threadId, network);
   const mounts = [mountFor(mount.workspace, "/workspace", false), ...mount.plugins.map((p) => mountFor(p.path, `/plugins/${p.name}`, true))];
-  const container = await docker.createContainer({
-    Image: env.BOX_IMAGE,
-    name: `bibu-box-${threadId.slice(0, 8)}-${Date.now().toString(36)}`,
-    Cmd: ["sleep", "infinity"],
-    WorkingDir: "/workspace",
-    Tty: false,
-    Labels: { [LABEL_THREAD]: threadId, [LABEL_USER]: userId, [LABEL_RUNNER]: env.RUNNER_ID, [LABEL_MOUNTS]: signature },
-    Env: ["HOME=/root", "LANG=C.UTF-8", "BIBU_WORKSPACE=/workspace"],
-    HostConfig: {
-      Mounts: mounts,
-      Memory: env.BOX_MEMORY_MB * 1024 * 1024,
-      NanoCpus: Math.round(env.BOX_CPUS * 1e9),
-      PidsLimit: 1024,
-      NetworkMode: env.BOX_NETWORK,
-      SecurityOpt: ["no-new-privileges"],
-      Init: true,
-    },
-  });
-  await container.start();
-  events.onStatus(threadId, "running");
-  log.info({ threadId, container: container.id }, "Box gestartet");
-  return { containerId: container.id, created: true };
+  try {
+    const container = await docker.createContainer({
+      Image: env.BOX_IMAGE,
+      name: `bibu-box-${threadId.slice(0, 8).toLowerCase()}-${Date.now().toString(36)}`,
+      Cmd: ["sleep", "infinity"],
+      WorkingDir: "/workspace",
+      Tty: false,
+      User: env.BOX_USER,
+      Labels: { [LABEL_THREAD]: threadId, [LABEL_USER]: userId, [LABEL_RUNNER]: env.RUNNER_ID, [LABEL_MOUNTS]: sig, [LABEL_NETWORK]: network },
+      Env: boxEnv(network),
+      HostConfig: {
+        Mounts: mounts,
+        Memory: env.BOX_MEMORY_MB * 1024 * 1024,
+        NanoCpus: Math.round(env.BOX_CPUS * 1e9),
+        PidsLimit: env.BOX_PIDS,
+        NetworkMode: netName,
+        SecurityOpt: ["no-new-privileges"],
+        CapDrop: ["ALL"],
+        Privileged: false,
+        Init: true,
+      },
+    });
+    await container.start();
+    events.onStatus(threadId, "running");
+    log.info({ threadId, container: container.id, network }, "Box gestartet");
+    return { containerId: container.id, created: true };
+  } catch (err) {
+    for (const net of await threadNetworks(threadId).catch(() => [])) await removeNetwork(net);
+    events.onStatus(threadId, "stopped");
+    throw err;
+  }
 }
 
 export type ExecRequest = {
@@ -144,6 +241,12 @@ export type ExecRequest = {
   env?: Record<string, string>;
   stdin?: string;
 };
+
+const running = new Map<string, string>();
+
+function pidFile(execId: string): string {
+  return `/tmp/bibu-exec-${execId.replace(/[^a-zA-Z0-9-]/g, "")}.pid`;
+}
 
 export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | "stderr", data: string) => void) {
   const info = await findContainer(req.threadId);
@@ -190,7 +293,10 @@ export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | 
     stream.on("error", () => resolve());
   });
   running.delete(req.execId);
-  void container.exec({ Cmd: ["rm", "-f", pidFile(req.execId)] }).then((e) => e.start({})).catch(() => undefined);
+  void container
+    .exec({ Cmd: ["rm", "-f", pidFile(req.execId)] })
+    .then((e) => e.start({}))
+    .catch(() => undefined);
   const inspected = await exec.inspect();
   const exitCode = inspected.ExitCode ?? -1;
   lastUsed.set(req.threadId, Date.now());
@@ -202,12 +308,6 @@ export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | 
     timedOut: exitCode === 137 && Date.now() - started >= req.timeoutSec * 1000 - 500,
     truncated,
   };
-}
-
-const running = new Map<string, string>();
-
-function pidFile(execId: string): string {
-  return `/tmp/bibu-exec-${execId.replace(/[^a-zA-Z0-9-]/g, "")}.pid`;
 }
 
 export async function cancelExec(execId: string): Promise<boolean> {
@@ -229,14 +329,17 @@ export async function cancelExec(execId: string): Promise<boolean> {
 
 export async function stopBox(threadId: string): Promise<boolean> {
   const info = await findContainer(threadId);
-  if (!info) return false;
+  if (!info) {
+    for (const net of await threadNetworks(threadId).catch(() => [])) await removeNetwork(net);
+    return false;
+  }
   const c = docker.getContainer(info.Id);
   try {
     if (info.State === "running") await c.stop({ t: 5 });
   } catch (err) {
     log.warn({ err, threadId }, "Box Stop fehlgeschlagen");
   }
-  await c.remove({ force: true }).catch(() => undefined);
+  await removeBox(threadId, info);
   lastUsed.delete(threadId);
   events.onStatus(threadId, "stopped");
   log.info({ threadId }, "Box gestoppt");
@@ -254,7 +357,7 @@ export async function boxStatus(threadId: string) {
 }
 
 export async function listBoxes() {
-  const list = await docker.listContainers({ all: true, filters: { label: [`${LABEL_RUNNER}=${env.RUNNER_ID}`] } });
+  const list = await docker.listContainers({ all: true, filters: { label: [`${LABEL_RUNNER}=${env.RUNNER_ID}`, LABEL_THREAD] } });
   return {
     boxes: list.map((c) => {
       const threadId = c.Labels[LABEL_THREAD] ?? "";
@@ -264,7 +367,18 @@ export async function listBoxes() {
   };
 }
 
+async function removeOrphanNetworks(): Promise<void> {
+  const nets = await docker.listNetworks({ filters: { label: [`${LABEL_RUNNER}=${env.RUNNER_ID}`, LABEL_THREAD] } });
+  const { boxes } = await listBoxes();
+  const alive = new Set(boxes.map((b) => b.threadId));
+  for (const n of nets) {
+    const t = n.Labels?.[LABEL_THREAD];
+    if (t && !alive.has(t) && n.Name.startsWith(NETWORK_PREFIX)) await removeNetwork(n);
+  }
+}
+
 export function startIdleReaper(): NodeJS.Timeout {
+  void removeOrphanNetworks().catch(() => undefined);
   return setInterval(async () => {
     try {
       const { boxes } = await listBoxes();
@@ -277,6 +391,7 @@ export function startIdleReaper(): NodeJS.Timeout {
         }
         if (Date.now() - lu > limit) await stopBox(b.threadId);
       }
+      await removeOrphanNetworks();
     } catch (err) {
       log.warn({ err }, "Leerlauf Prüfung fehlgeschlagen");
     }
@@ -290,4 +405,15 @@ export async function dockerAvailable(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function writeAllowlist(domains: string[]): Promise<number> {
+  const clean = [...new Set(domains.map((d) => d.trim().toLowerCase()).filter((d) => /^[a-z0-9.-]+$/.test(d) && d.includes(".")))];
+  await mkdir(env.EGRESS_CONFIG_DIR, { recursive: true });
+  const file = path.join(env.EGRESS_CONFIG_DIR, "allowlist");
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, `${clean.join("\n")}\n`, { mode: 0o644 });
+  await rename(tmp, file);
+  log.info({ domains: clean.length }, "Allowlist für den Egress Proxy geschrieben");
+  return clean.length;
 }

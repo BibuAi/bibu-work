@@ -24,7 +24,10 @@ Architektur: [docs/architecture.md](docs/architecture.md). Entscheidungen dieser
 | --- | --- |
 | `web` | Next.js Oberfläche, leitet `/api` an den Core weiter. Einziger Dienst mit Port. |
 | `core` | Hono Dienst mit Login, Agent Loop, Jobs (pg-boss), Werkzeugen, Automatisierungen. Führt beim Start die Migrationen aus. |
-| `runner` | Verbindet sich selbst per WebSocket zum Core, startet Boxen über Docker, führt Befehle aus, liefert Dateien. Baut beim ersten Start das Box Image. |
+| `runner` | Verbindet sich selbst per WebSocket zum Core, startet Boxen über den Docker Wächter, führt Befehle aus, liefert Dateien. Läuft ohne root und ohne Docker Socket. |
+| `docker-guard` | Einziger Dienst mit Docker Socket. Lässt nur gehärtete Boxen dieses Runners zu. |
+| `egress-list`, `egress-open` | Squid Proxies für die Box Netze „Nur Liste“ und „Offen“, sperren private Bereiche, Host und Metadaten. |
+| `box-image` | Baut nur das Box Image und beendet sich sofort. |
 | `postgres` | Einzige Datenbank, auch für die Warteschlange. |
 | `browserless` | Gemeinsamer Browser Dienst für alle Threads. |
 | `firecrawl-*` | Firecrawl mit seinen Abhängigkeiten (Profil `firecrawl`). |
@@ -72,7 +75,7 @@ HTTPS ohne Dokploy: `DOMAIN=bibu.example.com`, `APP_URL=https://bibu.example.com
 
 Hinweise:
 
-- Der Runner braucht `/var/run/docker.sock` des Servers. Dokploy erlaubt das für Compose Dienste.
+- Nur der Dienst `docker-guard` bekommt `/var/run/docker.sock` des Servers. Dokploy erlaubt das für Compose Dienste. `DOCKER_GUARD_TOKEN` muss gesetzt sein.
 - Das Daten Volume heißt fest `bibuwork-data` (änderbar über `BIBU_DATA_VOLUME`), weil der Runner es per Name in die Boxen einhängt. Bei mehreren Instanzen auf einem Server jeweils einen eigenen Namen setzen.
 - Webhooks erreichen BibuWork über `https://<domain>/api/hooks/<token>`.
 - Für Web Push muss die Seite über HTTPS laufen. VAPID Schlüssel erzeugt der Core beim ersten Start selbst, wenn keine gesetzt sind.
@@ -131,7 +134,7 @@ Installation als ZIP unter Erweiterungen, Plugins oder durch Ablegen unter `user
 
 Diese Runde ist auf Funktionen ausgerichtet und noch nicht für den Betrieb mit der ganzen Familie gehärtet. Bewusst offen:
 
-- **Der Runner bekommt `/var/run/docker.sock`.** Wer den Runner kontrolliert, kontrolliert den Docker Host. Vor dem Familienbetrieb wird das durch einen gehärteten Runner (rootless Docker oder VM) ersetzt.
+- **Der Docker Wächter hat den Socket.** Er lässt nur gehärtete Boxen zu, ist aber ein Dienst mit Zugriff auf den Docker Host. Eine Lücke im Wächter wäre eine Lücke zum Host. Rootless Docker oder eine VM pro Runner senken das Risiko weiter.
 - Boxen haben vollen Netzzugang, es gibt noch keinen Egress Proxy und keine Netzregeln.
 - Keine Freigabe Dialoge, kein Kill Switch, keine Row Level Security. Die Trennung der Nutzer erfolgt über `userId` in jeder Abfrage.
 - Box, Runner und Core laufen im Container als root.

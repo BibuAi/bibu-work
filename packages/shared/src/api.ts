@@ -33,6 +33,7 @@ export const UpdateThreadInput = z.object({
   pinned: z.boolean().optional(),
   provider: ProviderId.nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
+  networkMode: z.enum(["none", "list", "open"]).nullable().optional(),
 });
 
 export const SendMessageInput = z.object({

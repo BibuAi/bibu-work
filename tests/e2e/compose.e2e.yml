@@ -10,11 +10,23 @@ services:
     security_opt: ["no-new-privileges:true"]
     volumes:
       - ./tests/e2e/mock-llm:/srv:ro
+    networks: [core-out]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4010/health"]
       interval: 3s
       timeout: 3s
       retries: 20
+
+  lan-bait:
+    image: node:22-alpine
+    command: ["node", "-e", "require('http').createServer((q,r)=>r.end('bait')).listen(80,'0.0.0.0')"]
+    read_only: true
+    user: "1000:1000"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    networks: [boxapi]
 
   core:
     environment:
@@ -29,7 +41,6 @@ services:
 
   runner:
     environment:
-      RUNNER_ID: e2e
       RUNNER_NAME: E2E Runner
       BOX_IDLE_MINUTES: 5
 

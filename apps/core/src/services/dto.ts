@@ -11,6 +11,7 @@ export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   status: t.status,
   pinned: t.pinned,
   runnerId: t.runnerId,
+  networkMode: t.networkMode ?? null,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
   lastActivityAt: t.lastActivityAt.toISOString(),

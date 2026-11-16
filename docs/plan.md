@@ -30,7 +30,7 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 | 0 | Repo, CI, Lint, Tests, gitleaks Scan | erledigt |
 | 1 | Row Level Security mit getrennten Rollen | erledigt |
 | 2 | Freigaben pro Aufruf, Kill Switch, Abbruch der Prozessgruppe | erledigt |
-| 3 | Socket Proxy, nicht root, getrennte Netze, Egress Proxy, Box ohne Schlüssel | offen |
+| 3 | Docker Wächter, nicht root, getrennte Netze, Egress Proxy, Box ohne Schlüssel | erledigt |
 | 4 | Mehrere Runner mit Labels, privat Runner, Abnahmetest Nebenkosten | offen |
 | 5 | Bildschirm Stufe mit Desktop Box | offen |
 | 6 | VM Schnittstelle hinter RunnerClient | offen |
