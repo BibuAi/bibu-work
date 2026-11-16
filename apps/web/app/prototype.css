@@ -311,7 +311,6 @@ button.filerow:hover { background: var(--sunken); color: var(--ink); }
 .work.closed .work-wrap { grid-template-rows: 0fr; }
 .work-list { min-height: 0; overflow: hidden; margin-left: 6px; padding-left: 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 .work.closed .work-list { border-left-color: transparent; }
-.thought { padding: 5px 0; font-size: 13px; line-height: 1.5; color: var(--ink-3); font-style: italic; overflow: hidden; animation: grow .2s var(--soft) backwards; }
 .step { overflow: hidden; animation: grow .18s var(--soft) backwards; }
 .step:not(.closed) { overflow: visible; }
 .step-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 0; font-size: 13px; color: var(--ink-2); text-align: left; border-radius: 6px; transition: color .15s var(--ease); }

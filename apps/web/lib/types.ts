@@ -16,6 +16,7 @@ export type {
   WorkflowStep,
   AutomationTarget,
   ToolCallPart,
+  NoticePart,
   ApprovalDTO,
   Decision,
 } from "@bibu/shared";

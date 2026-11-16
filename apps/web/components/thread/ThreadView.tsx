@@ -14,6 +14,7 @@ import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
 import { Composer, type PendingAttachment } from "./Composer";
 import { MessageList, type OpenTarget } from "./Messages";
+import { Glyph } from "./ToolGlyph";
 import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
 
 type ModelOptions = { defaultProvider: ProviderId | null; providers: Array<{ id: ProviderId; label: string; defaultModel: string | null; models: Array<{ id: string; name: string }> }> };
@@ -425,16 +426,16 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             <div className="banner"><Icon name="pause" />{job.pauseReason}<button className="btn solid sm" onClick={() => void control("resume")}>Fortsetzen</button></div>
           )}
           {sleepingWake && (
-            <div className="banner sleep">
-              <Icon name="moon" />
-              <span>Schläft bis {new Date(sleepingWake.at).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Eine neue Nachricht weckt den Thread.</span>
+            <div className="sleep-chip" title="Eine neue Nachricht weckt den Thread ebenfalls.">
+              <Glyph kind="moon" active />
+              <span>Schläft bis {new Date(sleepingWake.at).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
               <button
-                className="btn ghost sm"
+                type="button"
                 onClick={() =>
                   void Promise.all(wakeups.filter((w) => w.threadId === threadId).map((w) => post(`/automations/${w.id}/run`))).then(() => setTimeout(() => void reloadWakeups(), 1500))
                 }
               >
-                Jetzt aufwecken
+                Aufwecken
               </button>
             </div>
           )}
@@ -479,7 +480,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             onSend={send}
             onControl={(a) => void control(a)}
           />
-          <p className="hint">{job?.status === "waiting" ? "BibuWork wartet auf deine Freigabe." : job?.status === "running" ? "Neue Nachrichten liest BibuWork am nächsten Prüfpunkt." : "BibuWork arbeitet in Schritten und meldet sich, wenn er fertig ist."}</p>
+          <p className={`hint${job?.status === "waiting" ? " show" : ""}`}>BibuWork wartet auf deine Freigabe.</p>
         </div>
       </div>
       <div className={`drop-ov${dragging ? " show" : ""}`}><span><Icon name="clip" />Dateien hier ablegen</span></div>

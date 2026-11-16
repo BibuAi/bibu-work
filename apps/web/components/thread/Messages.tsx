@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { StreamText } from "./StreamText";
 import { bytes } from "@/lib/format";
-import type { FileDTO, JobDTO, MessageDTO, MessagePart, ToolCallPart } from "@/lib/types";
+import { renderMarkdown } from "@/lib/markdown";
+import type { FileDTO, JobDTO, MessageDTO, MessagePart, NoticePart, ToolCallPart } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 import { Menu } from "../ui";
 import { HtmlCard } from "./HtmlCard";
-import { ToolGlyph } from "./ToolGlyph";
+import { Glyph, ToolGlyph } from "./ToolGlyph";
+import { buildPieces, fmtDuration, groupMessages, plain, type Seg, type SteerPiece, type Thought, type WorkItem } from "@/lib/timeline";
 
 export type OpenTarget = { kind: "file"; file: FileDTO } | { kind: "html"; title: string; html: string } | { kind: "path"; path: string };
 
@@ -22,7 +24,7 @@ const toolLabel: Record<string, [string, string]> = {
   web_search: ["Firecrawl sucht im Web", "Im Web gesucht"],
   browser: ["Nutzt Browser", "Browser genutzt"],
   screen: ["Bedient den Bildschirm", "Bildschirm bedient"],
-  send_email: ["Bereitet Mail vor", "Mail"],
+  send_email: ["Bereitet Mail vor", "Mail vorbereitet"],
   request_mode: ["Fragt nach mehr Rechten", "Mehr Rechte angefragt"],
   use_skill: ["Lädt Skill", "Skill geladen"],
   read_skill_file: ["Liest Skill Datei", "Skill Datei gelesen"],
@@ -32,11 +34,20 @@ const toolLabel: Record<string, [string, string]> = {
   schedule_wakeup: ["Plant Wake up", "Wake up geplant"],
 };
 
+function prettyTool(name: string): string {
+  return name
+    .replace(/^mcp__|^plugin__/, "")
+    .split("__")
+    .map((s) => s.replace(/[_-]+/g, " ").trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function labelFor(c: ToolCallPart): string {
   const l = toolLabel[c.toolName];
   if (l) return c.status === "running" ? l[0] : l[1];
-  const pretty = c.toolName.replace(/^mcp__|^plugin__/, "").replace(/__/g, " · ");
-  return c.status === "running" ? `Nutzt ${pretty}` : pretty;
+  const pretty = prettyTool(c.toolName);
+  return c.status === "running" ? `Nutzt ${pretty}` : pretty.charAt(0).toUpperCase() + pretty.slice(1);
 }
 
 function metaFor(c: ToolCallPart): string {
@@ -45,17 +56,51 @@ function metaFor(c: ToolCallPart): string {
   return String(v).split("\n")[0]?.slice(0, 120) ?? "";
 }
 
+const Markdown = memo(function Markdown({ text, className }: { text: string; className: string }) {
+  const html = useMemo(() => renderMarkdown(text), [text]);
+  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+});
 
+function ThoughtRow({ t, live }: { t: Thought; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const expandable = t.body.length > 0;
+  return (
+    <div className={`step think${open ? "" : " closed"}${live ? " live" : ""}`}>
+      <button className="step-head" aria-expanded={expandable ? open : undefined} disabled={!expandable} onClick={() => setOpen(!open)}>
+        <span className="step-ic"><Glyph kind="idea" active={live} /></span>
+        <span className="step-label">{t.title}</span>
+        <span className="step-meta prose">{open ? "" : plain(t.body)}</span>
+        {expandable && <Icon name="chev" className="chev" />}
+      </button>
+      {expandable && (
+        <div className="step-wrap">
+          <div className="step-clip">
+            <Markdown className="thought-body md-in" text={t.body} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function inputValue(v: unknown): string {
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s.length > 400 ? `${s.slice(0, 400)} …` : s;
+}
 
 function Step({ c }: { c: ToolCallPart }) {
   const [open, setOpen] = useState(false);
+  const input = c.input && typeof c.input === "object" && !Array.isArray(c.input) ? Object.entries(c.input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "") : [];
+  const failed = c.status === "error" || c.isError === true;
   return (
-    <div className={`step${open ? "" : " closed"}`}>
+    <div className={`step${open ? "" : " closed"}${failed ? " failed" : ""}`}>
       <button className="step-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="step-ic"><ToolGlyph toolName={c.toolName} active={c.status === "running"} /></span>
         <span className="step-label">{labelFor(c)}</span>
         <span className="step-meta">{metaFor(c)}</span>
-        <span className="step-state">{c.status === "running" ? <span className="spin" /> : c.status === "waiting" ? <Icon name="shield" className="wait" /> : c.status === "pending" ? <Icon name="clock" className="wait" /> : c.status === "error" ? <Icon name="x" className="err" /> : <Icon name="check" />}</span>
+        <span className="step-state">
+          {c.status === "running" ? null : c.status === "waiting" ? <Icon name="shield" className="wait" /> : c.status === "pending" ? <Icon name="clock" className="wait" /> : failed ? <Icon name="x" className="err" /> : null}
+        </span>
         <Icon name="chev" className="chev" />
       </button>
       <div className="step-wrap">
@@ -63,11 +108,16 @@ function Step({ c }: { c: ToolCallPart }) {
           <div className="step-detail">
             <span>Werkzeug</span>
             <span className="mono">{c.toolName}</span>
+            {input.slice(0, 8).map(([k, v]) => (
+              <Fragment key={k}>
+                <span>{k}</span>
+                <span className="mono">{inputValue(v)}</span>
+              </Fragment>
+            ))}
             {c.summary && (<><span>Ergebnis</span><span>{c.summary}</span></>)}
-            {c.durationMs !== undefined && (<><span>Dauer</span><span>{(c.durationMs / 1000).toFixed(1)} s</span></>)}
+            {c.durationMs !== undefined && (<><span>Dauer</span><span>{fmtDuration(c.durationMs)}</span></>)}
           </div>
-          <div className="step-out">{JSON.stringify(c.input, null, 2)}</div>
-          {c.output && <div className="step-out">{c.output.length > 6000 ? `${c.output.slice(0, 6000)}\n…` : c.output}</div>}
+          {c.output && <pre className="step-out">{c.output.length > 6000 ? `${c.output.slice(0, 6000)}\n…` : c.output}</pre>}
         </div>
       </div>
     </div>
@@ -85,27 +135,6 @@ function FileChip({ f, onOpen }: { f: FileDTO; onOpen: (t: OpenTarget) => void }
       <a className="icon-btn sm" href={`/api/files/${f.id}?download=1`} onClick={(e) => e.stopPropagation()} aria-label="Herunterladen" title="Herunterladen"><Icon name="download" /></a>
     </button>
   );
-}
-
-type Group =
-  | { type: "user"; m: MessageDTO }
-  | { type: "notice"; m: MessageDTO }
-  | { type: "reception"; m: MessageDTO }
-  | { type: "bot"; jobId: string | null; ms: MessageDTO[] };
-
-function groupMessages(list: MessageDTO[]): Group[] {
-  const out: Group[] = [];
-  for (const m of list) {
-    if (m.role === "user") out.push({ type: "user", m });
-    else if (m.kind === "notice") out.push({ type: "notice", m });
-    else if (m.kind === "reception") out.push({ type: "reception", m });
-    else {
-      const last = out[out.length - 1];
-      if (last?.type === "bot" && last.jobId === m.jobId) last.ms.push(m);
-      else out.push({ type: "bot", jobId: m.jobId, ms: [m] });
-    }
-  }
-  return out;
 }
 
 function download(name: string, blob: Blob) {
@@ -145,7 +174,143 @@ function LiveBrowser({ c, live, onShow }: { c: ToolCallPart; live: boolean; onSh
   );
 }
 
-type BotProps = {
+type Live = { state: "running" | "paused" | "waiting"; since: string | null } | null;
+
+function liveLabel(work: WorkItem[], live: NonNullable<Live>): { text: string; glyph: ReactNode } {
+  if (live.state === "waiting") return { text: "Wartet auf deine Freigabe", glyph: <Icon name="shield" className="wait" /> };
+  if (live.state === "paused") return { text: "Pausiert", glyph: <Icon name="pause" /> };
+  const running = [...work].reverse().find((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step" && w.c.status === "running");
+  if (running) {
+    const meta = metaFor(running.c);
+    return { text: `${labelFor(running.c)}${meta ? ` · ${meta}` : ""}`, glyph: <ToolGlyph key={running.c.toolName} toolName={running.c.toolName} active /> };
+  }
+  const last = work[work.length - 1];
+  if (last?.kind === "thought") return { text: last.t.title, glyph: <Glyph key="idea" kind="idea" active /> };
+  return { text: "Denkt nach", glyph: <Glyph key="think" kind="think" active /> };
+}
+
+type SegProps = {
+  seg: Seg;
+  live: Live;
+  doneLabel: string;
+  files: Map<string, FileDTO>;
+  onOpen: (t: OpenTarget) => void;
+  streamingId: string | null;
+  autoOpen: boolean;
+  onShowBrowser: () => void;
+};
+
+function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, onShowBrowser }: SegProps) {
+  const [open, setOpen] = useState(autoOpen);
+  const showHead = live !== null || seg.work.some((w) => w.kind !== "note");
+  const head = live ? liveLabel(seg.work, live) : null;
+  const browserCalls = seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
+  const lastBrowser = browserCalls[browserCalls.length - 1];
+  const lastItem = seg.work[seg.work.length - 1];
+  return (
+    <>
+      {showHead && (
+        <div className={`work${open ? "" : " closed"}${live ? "" : " done"}${live && live.state !== "running" ? " paused" : ""}`}>
+          <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)} disabled={seg.work.length === 0}>
+            <span className="work-spin">{head?.glyph}</span>
+            <span className="work-label" key={head?.text ?? doneLabel}>{head?.text ?? doneLabel}</span>
+            {seg.work.length > 0 && <Icon name="chev" className="chev" />}
+          </button>
+          <div className="work-wrap">
+            <div className="work-list">
+              {seg.work.map((w) =>
+                w.kind === "thought" ? (
+                  <ThoughtRow key={w.key} t={w.t} live={live?.state === "running" && w === lastItem} />
+                ) : w.kind === "step" ? (
+                  <Step key={w.key} c={w.c} />
+                ) : (
+                  <div className="work-note" key={w.key}><Icon name={noticeIcon[w.part.kind] ?? "check"} />{w.part.text}</div>
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {lastBrowser && <LiveBrowser c={lastBrowser.c} live={live?.state === "running"} onShow={onShowBrowser} />}
+      {seg.body.map((b) =>
+        b.kind === "text" ? <StreamText key={b.key} text={b.text} streaming={b.messageId === streamingId} /> : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
+      )}
+      {seg.fileIds.length > 0 && (
+        <div className="files-row">
+          {seg.fileIds.map((id) => {
+            const f = files.get(id);
+            return f ? <FileChip key={id} f={f} onOpen={onOpen} /> : null;
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function UserParts({ m, files, onOpen, className }: { m: MessageDTO; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; className?: string }) {
+  const text = m.parts.filter((p) => p.type === "text").map((p) => (p.type === "text" ? p.text : "")).join("\n");
+  const atts = m.parts.filter((p): p is Extract<MessagePart, { type: "file" }> => p.type === "file");
+  return (
+    <>
+      {atts.length > 0 && (
+        <div className="att-list">
+          {atts.map((a) => (
+            <button className="att ro" key={a.fileId} onClick={() => { const f = files.get(a.fileId); if (f) onOpen({ kind: "file", file: f }); }}>
+              <Icon name={a.mediaType.startsWith("image/") ? "image" : "file"} />{a.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {text && <div className={`bubble${className ? ` ${className}` : ""}`}>{m.kind === "workflow-step" ? text.split("\n\n")[0] : text}</div>}
+    </>
+  );
+}
+
+function SteerView({ p, pending, files, onOpen, streamingId }: { p: SteerPiece; pending: boolean; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; streamingId: string | null }) {
+  return (
+    <div className="steer">
+      <div className="steer-msg">
+        <UserParts m={p.m} files={files} onOpen={onOpen} />
+        <div className={`steer-state${pending ? " pending" : ""}`}>
+          {pending ? <><i className="steer-dot" />Liest BibuWork am nächsten Prüfpunkt</> : <><Icon name="check" />Während der Arbeit übernommen</>}
+        </div>
+      </div>
+      {p.reply && <Reply m={p.reply} streamingId={streamingId} />}
+    </div>
+  );
+}
+
+function Reply({ m, streamingId }: { m: MessageDTO; streamingId: string | null }) {
+  const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+  if (!text.trim()) return null;
+  return (
+    <div className="steer-reply">
+      <Icon name="chat" />
+      <StreamText text={text} streaming={m.id === streamingId} />
+    </div>
+  );
+}
+
+const noticeIcon: Partial<Record<NoticePart["kind"], IconName>> = {
+  checkpoint: "flow",
+  paused: "pause",
+  resumed: "play",
+  cancelled: "stop",
+  budget: "alert",
+  error: "alert",
+  steering: "chat",
+  done: "check",
+  wake: "clock",
+  trigger: "clock",
+};
+
+function NoticeRow({ part }: { part: NoticePart }) {
+  const cls = part.kind === "error" ? " err" : part.kind === "paused" || part.kind === "budget" ? " warn" : part.kind === "resumed" ? " ok" : "";
+  return <div className={`notice${cls}`}><Icon name={noticeIcon[part.kind] ?? "check"} />{part.text}</div>;
+}
+
+type JobProps = {
+  jobId: string | null;
   ms: MessageDTO[];
   job: JobDTO | null;
   files: Map<string, FileDTO>;
@@ -157,50 +322,29 @@ type BotProps = {
   onShowBrowser: () => void;
 };
 
-function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser }: BotProps) {
-  const [open, setOpen] = useState(autoOpen);
-  const work: Array<{ kind: "thought"; text: string; key: string } | { kind: "step"; c: ToolCallPart; key: string }> = [];
-  const body: Array<{ kind: "text"; text: string; key: string; streaming: boolean } | { kind: "html"; part: Extract<MessagePart, { type: "html" }>; key: string }> = [];
-  const fileIds: string[] = [];
-  ms.forEach((m) => {
-    let ri = 0;
-    let ti = 0;
-    m.parts.forEach((p) => {
-      if (p.type === "reasoning") {
-        const key = `${m.id}-r${ri++}`;
-        if (p.text.trim()) work.push({ kind: "thought", text: p.text, key });
-      } else if (p.type === "tool-call") {
-        work.push({ kind: "step", c: p, key: p.toolCallId });
-        for (const id of p.fileIds ?? []) if (!fileIds.includes(id)) fileIds.push(id);
-      } else if (p.type === "text") {
-        const key = `${m.id}-t${ti++}`;
-        if (p.text) body.push({ kind: "text", text: p.text, key, streaming: m.id === streamingId });
-      } else if (p.type === "html") body.push({ kind: "html", part: p, key: `h-${p.id}` });
-    });
-  });
-  const running = job !== null && ms[0]?.jobId === job.id && (job.status === "running" || job.status === "queued");
-  const paused = job !== null && ms[0]?.jobId === job.id && job.status === "paused";
-  const waiting = job !== null && ms[0]?.jobId === job.id && job.status === "waiting";
-  const runningStep = [...work].reverse().find((w) => w.kind === "step" && w.c.status === "running");
-  const steps = work.filter((w) => w.kind === "step").length;
-  let label = "Denkt nach";
-  if (runningStep && runningStep.kind === "step") label = `${labelFor(runningStep.c)}${metaFor(runningStep.c) ? ` · ${metaFor(runningStep.c)}` : ""}`;
-  else if (waiting) label = "Wartet auf Freigabe";
-  else if (paused) label = "Pausiert";
-  else if (!running) {
-    const ownJob = job !== null && ms[0]?.jobId === job.id ? job : null;
-    const start = new Date(ownJob?.startedAt ?? ms[0]?.createdAt ?? Date.now()).getTime();
-    const end = new Date(ownJob?.finishedAt ?? ms[ms.length - 1]?.createdAt ?? Date.now()).getTime();
-    const secs = Math.max(1, Math.round((end - start) / 1000));
-    const stopped = ownJob?.status === "cancelled" ? "Abgebrochen" : ownJob?.status === "failed" ? "Fehlgeschlagen" : null;
-    label = stopped ?? `Gearbeitet für ${secs} s${steps ? ` · ${steps} ${steps === 1 ? "Schritt" : "Schritte"}` : ""}`;
-  }
-  const browserCalls = work.filter((w): w is { kind: "step"; c: ToolCallPart; key: string } => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
-  const lastBrowser = browserCalls[browserCalls.length - 1];
-  const textAll = body
-    .filter((b) => b.kind === "text")
+function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser }: JobProps) {
+  const own = job !== null && jobId !== null && job.id === jobId ? job : null;
+  const active = own !== null && (own.status === "running" || own.status === "queued" || own.status === "paused" || own.status === "waiting");
+  const live: Live = active && own ? { state: own.status === "paused" ? "paused" : own.status === "waiting" ? "waiting" : "running", since: own.startedAt } : null;
+  const pieces = useMemo(() => buildPieces(ms), [ms]);
+  const segs = pieces.filter((p): p is Seg => p.kind === "seg");
+  const lastSeg = segs[segs.length - 1] ?? null;
+  const placeholder: Seg | null = active && lastSeg === null ? { kind: "seg", key: "pending", work: [], body: [], fileIds: [], start: own?.startedAt ?? new Date().toISOString(), end: null } : null;
+  const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
+  const doneLabel = (s: Seg): string => {
+    const isLast = s === lastSeg;
+    const end = s.end ?? (isLast ? (own?.finishedAt ?? lastMessageAt) : null) ?? s.start;
+    const dur = fmtDuration(new Date(end).getTime() - new Date(s.start).getTime());
+    const steps = s.work.filter((w) => w.kind === "step").length;
+    if (isLast && own?.status === "cancelled") return `Abgebrochen nach ${dur}`;
+    if (isLast && own?.status === "failed") return `Fehlgeschlagen nach ${dur}`;
+    return `Gearbeitet für ${dur}${steps ? ` · ${steps} ${steps === 1 ? "Schritt" : "Schritte"}` : ""}`;
+  };
+  const textAll = segs
+    .flatMap((s) => s.body)
     .map((b) => (b.kind === "text" ? b.text : ""))
-    .join(String.fromCharCode(10, 10));
+    .filter(Boolean)
+    .join("\n\n");
   const exportDocx = async () => {
     const res = await fetch(`/api/threads/${threadId}/export-docx`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: textAll }) });
     if (!res.ok) return;
@@ -208,38 +352,24 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onR
     const name = disp.includes("UTF-8''") ? decodeURIComponent(disp.split("UTF-8''")[1] ?? "") : "Antwort.docx";
     download(name || "Antwort.docx", await res.blob());
   };
-  const showWork = true;
+  const segProps = { files, onOpen, streamingId, autoOpen, onShowBrowser };
   return (
     <div className="msg bot">
       <div className="body">
-        {showWork && (
-          <div className={`work${open ? "" : " closed"}${running ? "" : " done"}${paused || waiting ? " paused" : ""}`}>
-            <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <span className="work-spin">{runningStep?.kind === "step" ? <ToolGlyph key={runningStep.c.toolName} toolName={runningStep.c.toolName} active /> : <span className="spin" />}</span>
-              <span className="work-label" key={label}>{label}</span>
-              <Icon name="chev" className="chev" />
-            </button>
-            <div className="work-wrap">
-              <div className="work-list">
-                {work.map((w) => (w.kind === "thought" ? <div className="thought" key={w.key}>{w.text}</div> : <Step key={w.key} c={w.c} />))}
-              </div>
-            </div>
-          </div>
+        {pieces.map((p) =>
+          p.kind === "seg" ? (
+            <SegView key={p.key} seg={p} live={p === lastSeg ? live : null} doneLabel={doneLabel(p)} {...segProps} />
+          ) : p.kind === "steer" ? (
+            <SteerView key={p.key} p={p} pending={active && !p.read} files={files} onOpen={onOpen} streamingId={streamingId} />
+          ) : p.kind === "reply" ? (
+            <Reply key={p.key} m={p.m} streamingId={streamingId} />
+          ) : (
+            <NoticeRow key={p.key} part={p.part} />
+          ),
         )}
-        {lastBrowser && <LiveBrowser c={lastBrowser.c} live={running} onShow={onShowBrowser} />}
-        {body.map((b) =>
-          b.kind === "text" ? <StreamText key={b.key} text={b.text} streaming={b.streaming} /> : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
-        )}
-        {fileIds.length > 0 && (
-          <div className="files-row">
-            {fileIds.map((id) => {
-              const f = files.get(id);
-              return f ? <FileChip key={id} f={f} onOpen={onOpen} /> : null;
-            })}
-          </div>
-        )}
+        {placeholder && <SegView key="pending" seg={placeholder} live={live} doneLabel="" {...segProps} />}
       </div>
-      {textAll && !running && (
+      {textAll && !active && (
         <div className="actions">
           <button className="icon-btn sm" title="Kopieren" aria-label="Kopieren" onClick={() => void navigator.clipboard?.writeText(textAll)}>
             <Icon name="copy" />
@@ -264,19 +394,6 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onR
   );
 }
 
-const noticeIcon: Record<string, IconName> = {
-  checkpoint: "check",
-  paused: "pause",
-  resumed: "play",
-  cancelled: "stop",
-  budget: "alert",
-  error: "alert",
-  steering: "chat",
-  done: "check",
-  wake: "clock",
-  trigger: "clock",
-};
-
 export function MessageList({
   messages,
   job,
@@ -299,63 +416,31 @@ export function MessageList({
   onShowBrowser: () => void;
 }) {
   const groups = useMemo(() => groupMessages(messages), [messages]);
-  const lastBot = groups.reduce((acc, g, i) => (g.type === "bot" ? i : acc), -1);
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const lastJob = groups.reduce((acc, g, i) => (g.type === "job" ? i : acc), -1);
+  const lastUser = [...messages].reverse().find((m) => m.role === "user" && m.kind !== "steering");
   const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
   const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused" || job.status === "waiting");
+  const pending = busy && job !== null && !groups.some((g) => g.type === "job" && g.jobId === job.id);
+  const shared = { job, files, onOpen, streamingId, autoOpen, threadId, onShowBrowser };
   return (
     <>
       {groups.map((g, gi) => {
         if (g.type === "user") {
-          const text = g.m.parts.filter((p) => p.type === "text").map((p) => (p.type === "text" ? p.text : "")).join("\n");
-          const atts = g.m.parts.filter((p): p is Extract<MessagePart, { type: "file" }> => p.type === "file");
-          const tag = g.m.kind === "steering" ? "Während der Arbeit" : g.m.kind === "trigger" ? "Automatisch" : g.m.kind === "workflow-step" ? "Workflow" : null;
+          const tag = g.m.kind === "trigger" ? "Automatisch" : g.m.kind === "workflow-step" ? "Workflow" : null;
           return (
             <div className="msg user" key={g.m.id}>
               {tag && <div className="tag-line">{tag}</div>}
-              {atts.length > 0 && (
-                <div className="att-list">
-                  {atts.map((a) => (
-                    <button className="att ro" key={a.fileId} onClick={() => { const f = files.get(a.fileId); if (f) onOpen({ kind: "file", file: f }); }}>
-                      <Icon name={a.mediaType.startsWith("image/") ? "image" : "file"} />{a.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {text && <div className={`bubble${g.m.kind === "steering" ? " steer" : ""}`}>{g.m.kind === "workflow-step" ? text.split("\n\n")[0] : text}</div>}
+              <UserParts m={g.m} files={files} onOpen={onOpen} />
             </div>
           );
         }
         if (g.type === "notice") {
           const p = g.m.parts[0];
-          if (!p || p.type !== "notice") return null;
-          const cls = p.kind === "error" ? " err" : p.kind === "paused" || p.kind === "budget" ? " warn" : p.kind === "resumed" ? " ok" : "";
-          return <div className={`notice${cls}`} key={g.m.id}><Icon name={noticeIcon[p.kind] ?? "check"} />{p.text}</div>;
+          return p && p.type === "notice" ? <NoticeRow key={g.m.id} part={p} /> : null;
         }
-        if (g.type === "reception") {
-          const text = g.m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
-          return (
-            <div className="reception" key={g.m.id}>
-              <small>Empfang</small>
-              <StreamText text={text} streaming={g.m.id === streamingId} />
-            </div>
-          );
-        }
-        return (
-          <BotBlock
-            key={g.ms[0]?.id}
-            ms={g.ms}
-            job={job}
-            files={files}
-            onOpen={onOpen}
-            streamingId={streamingId}
-            autoOpen={autoOpen}
-            threadId={threadId}
-            onRetry={gi === lastBot && !busy && lastUserText ? () => onRetry(lastUserText) : null}
-            onShowBrowser={onShowBrowser}
-          />
-        );
+        return <JobBlock key={g.ms[0]?.id} jobId={g.jobId} ms={g.ms} onRetry={gi === lastJob && !busy && lastUserText ? () => onRetry(lastUserText) : null} {...shared} />;
       })}
+      {pending && job && <JobBlock key={`pending-${job.id}`} jobId={job.id} ms={[]} onRetry={null} {...shared} />}
     </>
   );
 }

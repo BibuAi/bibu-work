@@ -430,7 +430,7 @@ export function Sidebar() {
           </div>
         </div>
 
-        <div className={`wk${sleeping.length ? " show" : ""}${slOpen && sleeping.length ? " open" : ""}`}>
+        <div className={`wk slim${sleeping.length ? " show" : ""}${slOpen && sleeping.length ? " open" : ""}`}>
           <div className="wk-in">
             <div className="wk-box">
               <div className="wk-listw">

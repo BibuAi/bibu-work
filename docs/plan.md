@@ -45,6 +45,9 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 | Animierte Aktionen (Flamme für Firecrawl und eigene Bewegung pro Werkzeug) | erledigt |
 | Skill Marktplatz mit skills.sh, Installation aus GitHub, eigene Skills | erledigt |
 | MCP Marktplatz mit offizieller Registry, Schlüssel Dialog, OAuth Anmeldung | erledigt |
+| Eigene animierte SVG Icons pro Werkzeug, Flamme im Firecrawl Stil | erledigt |
+| Thread Verlauf: ein Block pro Job, Nachrichten während der Arbeit mit Status, Gedanken mit Titel | erledigt |
+| Kompakter Schlaf Hinweis in Chat und Seitenleiste | erledigt |
 
 ## Offen nach Runde 2
 

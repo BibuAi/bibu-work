@@ -16,10 +16,7 @@ import {
   Download,
   Ellipsis,
   Eye,
-  FileSearch,
   FileText,
-  Flame,
-  FolderOpen,
   Folder,
   Globe,
   House,
@@ -108,7 +105,6 @@ export const icons = {
   link: Link,
   mail: Mail,
   eye: Eye,
-  flame: Flame,
   send: Send,
   sparkles: Sparkles,
   alarm: AlarmClock,
@@ -118,8 +114,6 @@ export const icons = {
   verified: BadgeCheck,
   external: ExternalLink,
   star: Star,
-  folderOpen: FolderOpen,
-  fileSearch: FileSearch,
   write: PenLine,
 } satisfies Record<string, LucideIcon>;
 
