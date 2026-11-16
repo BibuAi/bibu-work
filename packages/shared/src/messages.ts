@@ -79,7 +79,7 @@ export type ThreadDTO = {
   id: string;
   projectId: string | null;
   title: string;
-  permissionMode: "text" | "browser" | "full";
+  permissionMode: "text" | "browser" | "full" | "screen";
   provider: "chatgpt" | "anthropic" | "openai" | null;
   model: string | null;
   status: ThreadStatus;
@@ -133,6 +133,8 @@ export type ThreadEvent =
   | { type: "terminal"; toolCallId: string; stream: "stdout" | "stderr" | "cmd"; data: string; at: string }
   | { type: "box.status"; status: "starting" | "running" | "stopped"; runnerId: string | null }
   | { type: "browser"; url: string; title: string; screenshotFileId: string | null }
+  | { type: "screen.frame"; data: string; at: string }
+  | { type: "screen.state"; active: boolean; expiresAt: string | null; reason: string | null }
   | { type: "files.changed" }
   | { type: "approval"; approval: import("./policy").ApprovalDTO };
 

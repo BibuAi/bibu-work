@@ -109,6 +109,7 @@ export const userLimits = pgTable("user_limits", {
   userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
   monthlyCostUsd: doublePrecision("monthly_cost_usd"),
   monthlyTokens: integer("monthly_tokens"),
+  screenAllowed: boolean("screen_allowed").notNull().default(false),
   updatedAt: updatedAt(),
 });
 
@@ -147,7 +148,7 @@ export const threads = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     title: text("title").notNull().default("Neuer Thread"),
-    permissionMode: text("permission_mode").$type<"text" | "browser" | "full">().notNull().default("text"),
+    permissionMode: text("permission_mode").$type<"text" | "browser" | "full" | "screen">().notNull().default("text"),
     provider: text("provider").$type<"chatgpt" | "anthropic" | "openai">(),
     model: text("model"),
     toolPolicy: jsonb("tool_policy").$type<Record<string, "allow" | "ask" | "deny">>().notNull().default({}),
@@ -315,7 +316,7 @@ export const workflows = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     projectId: text("project_id"),
-    permissionMode: text("permission_mode").$type<"text" | "browser" | "full">().notNull().default("text"),
+    permissionMode: text("permission_mode").$type<"text" | "browser" | "full" | "screen">().notNull().default("text"),
     params: jsonb("params").$type<WorkflowParam[]>().notNull().default([]),
     steps: jsonb("steps").$type<WorkflowStep[]>().notNull().default([]),
     createdAt: createdAt(),

@@ -112,8 +112,8 @@ class WsRunnerClient implements RunnerClient {
     });
   }
 
-  ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork) {
-    return this.call("box.ensure", { threadId, userId, mount, network }, { timeoutMs: 180_000 });
+  ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork, desktop: boolean) {
+    return this.call("box.ensure", { threadId, userId, mount, network, desktop }, { timeoutMs: 300_000 });
   }
 
   async setAllowlist(domains: string[]) {

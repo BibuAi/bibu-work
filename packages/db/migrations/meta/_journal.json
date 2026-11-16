@@ -43,6 +43,13 @@
       "when": 1794789994700,
       "tag": "0005_woozy_karnak",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794791558470,
+      "tag": "0006_free_apocalypse",
+      "breakpoints": true
     }
   ]
 }

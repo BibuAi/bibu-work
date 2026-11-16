@@ -6,6 +6,8 @@ import { threadDTO } from "../../services/dto";
 import { db } from "../../db";
 import { defineTool } from "../types";
 import { createWakeup } from "../../automations/service";
+import { PermissionMode, modeAllows } from "@bibu/shared";
+import { assertScreenAllowed } from "../../services/screen";
 
 export const rememberTool = defineTool({
   name: "remember",
@@ -39,17 +41,17 @@ export const scheduleWakeupTool = defineTool({
   },
 });
 
-const modeRank = { text: 0, browser: 1, full: 2 } as const;
 
 export const requestModeTool = defineTool({
   name: "request_mode",
   category: "core",
   description:
     "Bittet um einen anderen Permission Mode für diesen Thread, zum Beispiel browser für Webseiten bedienen oder full für die Shell. Eine Erhöhung braucht eine Freigabe des Nutzers. Danach stehen die zusätzlichen Werkzeuge im nächsten Schritt bereit.",
-  schema: z.object({ mode: z.enum(["text", "browser", "full"]), reason: z.string().min(3).max(500) }),
+  schema: z.object({ mode: PermissionMode, reason: z.string().min(3).max(500) }),
   label: (i) => i.mode,
-  classify: (i, ctx) => (modeRank[i.mode] > modeRank[ctx.mode] ? [{ rule: "mode.escalate" as const, detail: `${ctx.mode} → ${i.mode}` }] : []),
+  classify: (i, ctx) => (!modeAllows(ctx.mode, i.mode) ? [{ rule: "mode.escalate" as const, detail: `${ctx.mode} → ${i.mode}` }] : []),
   async execute(input, ctx) {
+    if (input.mode === "screen") await assertScreenAllowed(ctx.userId);
     const [t] = await db.update(threads).set({ permissionMode: input.mode, updatedAt: new Date() }).where(eq(threads.id, ctx.threadId)).returning();
     if (t) {
       ctx.emit({ type: "thread.updated", thread: threadDTO(t) });

@@ -7,6 +7,7 @@ import { browserTool } from "./builtin/browser";
 import { exportDocxTool, renderHtmlTool } from "./builtin/output";
 import { rememberTool, requestModeTool, scheduleWakeupTool } from "./builtin/agent";
 import { sendEmailTool } from "./builtin/mail";
+import { screenTool } from "./builtin/screen";
 import { mcpToolsFor } from "../services/mcp";
 import { pluginToolsFor } from "../services/plugins";
 import { log } from "../log";
@@ -26,12 +27,13 @@ export const builtinTools: ToolDef[] = [
   sendEmailTool,
   browserTool,
   shellTool,
+  screenTool,
 ];
 
 const privateBlocked = new Set(["web_fetch", "web_search", "browser", "send_email"]);
 
-export async function toolsForThread(userId: string, mode: PermissionMode, opts: { privat?: boolean } = {}): Promise<Map<string, ToolDef>> {
-  const all: ToolDef[] = builtinTools.filter((t) => !(opts.privat && privateBlocked.has(t.name)));
+export async function toolsForThread(userId: string, mode: PermissionMode, opts: { privat?: boolean; screen?: boolean } = {}): Promise<Map<string, ToolDef>> {
+  const all: ToolDef[] = builtinTools.filter((t) => !(opts.privat && privateBlocked.has(t.name)) && (t.category !== "screen" || opts.screen === true));
   if (modeAllows(mode, toolCategoryMinMode.mcp) && !opts.privat) {
     all.push(...(await mcpToolsFor(userId).catch((err) => (log.warn({ err }, "MCP Werkzeuge nicht geladen"), []))));
   }

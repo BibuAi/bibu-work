@@ -15,6 +15,7 @@ import { emailAvailable, notify, vapidPublicKey } from "../../services/notify";
 import { checkpointDTO, jobDTO, notificationDTO, threadDTO } from "../../services/dto";
 import { runnerHub } from "../../runner/hub";
 import { killState } from "../../services/killswitch";
+import { screenAllowed } from "../../services/screen";
 
 export const userRoutes = router();
 
@@ -36,6 +37,7 @@ userRoutes.get("/me", async (c) => {
       hasOpenaiKey: Boolean(settings.openaiApiKey),
       memoryEnabled: settings.memoryEnabled,
       defaultPermissionMode: settings.defaultPermissionMode,
+      screenAllowed: await screenAllowed(u.id),
       notifications: settings.notifications,
     },
     instance: {

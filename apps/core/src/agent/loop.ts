@@ -9,6 +9,7 @@ import { toolsForThread } from "../tools/registry";
 import { executeTool } from "../tools/execute";
 import type { ToolContext } from "../tools/types";
 import { ensureThreadBox, isPrivateThread, runnerForThread } from "../services/workspace";
+import { screenAllowed, stopScreenSession } from "../services/screen";
 import { budgetState } from "../services/budget";
 import { getModelSettings } from "../services/settings";
 import { notify } from "../services/notify";
@@ -96,7 +97,7 @@ export async function runJob(jobId: string): Promise<void> {
     let mode = thread.permissionMode;
     let liveThread = thread;
     const privat = await isPrivateThread(threadId, userId);
-    let tools = await toolsForThread(userId, mode, { privat });
+    let tools = await toolsForThread(userId, mode, { privat, screen: await screenAllowed(userId) });
     const workspace = workspaceFor(userId, thread);
 
     const makeCtx = (toolCallId: string): ToolContext => ({
@@ -232,7 +233,7 @@ export async function runJob(jobId: string): Promise<void> {
         liveThread = fresh;
         if (fresh.permissionMode !== mode) {
           mode = fresh.permissionMode;
-          tools = await toolsForThread(userId, mode, { privat });
+          tools = await toolsForThread(userId, mode, { privat, screen: await screenAllowed(userId) });
         }
       }
 
@@ -346,6 +347,7 @@ export async function runJob(jobId: string): Promise<void> {
   }
 
   const terminal = finalStatus !== "paused" && finalStatus !== "waiting";
+  if (finalStatus === "cancelled" || finalStatus === "failed") stopScreenSession(threadId, finalStatus === "cancelled" ? "Job abgebrochen" : "Job fehlgeschlagen");
   const finished = await updateJob(jobId, {
     status: finalStatus,
     pauseReason: finalStatus === "paused" ? finalReason : null,

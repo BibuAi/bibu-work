@@ -17,6 +17,8 @@ const Env = z.object({
   BOX_MEMORY_MB: z.coerce.number().default(2048),
   BOX_CPUS: z.coerce.number().default(2),
   BOX_USER: z.string().default("1000:1000"),
+  BOX_DESKTOP_IMAGE: z.string().default("bibuwork-box-desktop:latest"),
+  RUNNER_SCREEN: z.enum(["true", "false"]).default("false"),
   BOX_API_URL: z.string().optional(),
   RUNNER_SHARED_DATA: z.enum(["true", "false"]).default("false"),
   BOX_PIDS: z.coerce.number().int().default(512),

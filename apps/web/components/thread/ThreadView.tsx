@@ -8,6 +8,7 @@ import type { ApprovalDTO, CheckpointDTO, FileDTO, JobDTO, MessageDTO, Permissio
 import type { MenuItem } from "../ui";
 import { PermissionDock } from "./PermissionDock";
 import { ApprovalCard } from "./ApprovalCard";
+import { ScreenView, type ScreenState } from "./ScreenView";
 import { ThreadPolicyButton } from "./ThreadPolicy";
 import { useApp } from "../AppContext";
 import { Icon } from "../Icon";
@@ -53,6 +54,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   const [terminal, setTerminal] = useState<TermLine[]>([]);
   const [browser, setBrowser] = useState<BrowserState>(null);
   const [box, setBox] = useState("stopped");
+  const [screen, setScreen] = useState<ScreenState>({ active: false, expiresAt: null, frame: null, at: null });
   const [filesVersion, setFilesVersion] = useState(0);
   const [open, setOpen] = useState<OpenTarget | null>(null);
   const [openSeq, setOpenSeq] = useState(0);
@@ -118,8 +120,10 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
     setBrowser(null);
     setAttachments([]);
     setStreamingId(null);
+    setScreen({ active: false, expiresAt: null, frame: null, at: null });
     if (!threadId) return;
     void load();
+    void get<{ active: boolean; expiresAt: string | null }>(`/threads/${threadId}/screen`).then((s) => setScreen((cur) => ({ ...cur, ...s })), () => undefined);
     void get<Array<{ toolCallId: string; stream: TermLine["stream"]; data: string }>>(`/threads/${threadId}/terminal`).then(setTerminal, () => undefined);
     void get<{ running: boolean }>(`/threads/${threadId}/box`).then((b) => setBox(b.running ? "running" : "stopped"), () => undefined);
   }, [threadId, load]);
@@ -174,6 +178,12 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             break;
           case "files.changed":
             setFilesVersion((v) => v + 1);
+            break;
+          case "screen.frame":
+            setScreen((s) => ({ ...s, frame: e.data, at: e.at }));
+            break;
+          case "screen.state":
+            setScreen((s) => ({ ...s, active: e.active, expiresAt: e.expiresAt }));
             break;
           case "approval":
             setData((d) => (d ? { ...d, approvals: mergeApproval(d.approvals, e.approval) } : d));
@@ -308,8 +318,12 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
 
   async function changeMode(m: PermissionMode) {
     if (!threadId) return setNewMode(m);
-    const t = await patch<ThreadDTO>(`/threads/${threadId}`, { permissionMode: m });
-    setData((d) => (d ? { ...d, thread: t } : d));
+    try {
+      const t = await patch<ThreadDTO>(`/threads/${threadId}`, { permissionMode: m });
+      setData((d) => (d ? { ...d, thread: t } : d));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Ändern fehlgeschlagen");
+    }
   }
 
   const killReason = me?.killSwitch.active ? `Kill Switch aktiv${me.killSwitch.scope === "global" ? " für alle" : ""}${me.killSwitch.reason ? `: ${me.killSwitch.reason}` : ""}. Neue Werkzeugaufrufe sind gesperrt.` : null;
@@ -393,6 +407,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
         <div className="dock-in">
           <button className={`jump${atBottom ? "" : " show"}`} onClick={() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; setAtBottom(true); }} aria-label="Nach unten"><Icon name="up" className="flip" /></button>
           {blockReason && <div className={`banner${killReason ? " kill" : ""}`}><Icon name={killReason ? "stop" : "alert"} />{blockReason}</div>}
+          {threadId && <ScreenView threadId={threadId} state={screen} onError={toast} />}
           {approvals.map((a) => (
             <ApprovalCard
               key={a.id}
@@ -424,7 +439,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
               </button>
             </div>
           )}
-          <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} extra={threadId ? <ThreadPolicyButton threadId={threadId} /> : null} />
+          <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} extra={threadId ? <ThreadPolicyButton threadId={threadId} /> : null} />
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
             disabledReason={killReason ? "Kill Switch aktiv" : blockReason ? "Budget erreicht" : null}

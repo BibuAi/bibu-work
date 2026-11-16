@@ -3,7 +3,7 @@ import WebSocket from "ws";
 import { CoreToRunner, runnerMethods, type RunnerToCore } from "@bibu/shared";
 import { env } from "./env";
 import { log } from "./log";
-import { boxStatus, cancelExec, dockerAvailable, egressAvailable, ensureBox, ensureImage, execInBox, listBoxes, setBoxEvents, startIdleReaper, stopBox, writeAllowlist } from "./boxes";
+import { boxStatus, cancelExec, dockerAvailable, egressAvailable, ensureBox, ensureImage, execInBox, listBoxes, screenAvailable, setBoxEvents, startIdleReaper, stopBox, writeAllowlist } from "./boxes";
 import { fsList, fsRead, fsRemove, fsWrite } from "./fs-ops";
 
 let socket: WebSocket | null = null;
@@ -22,7 +22,7 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
   switch (method) {
     case "box.ensure": {
       const p = runnerMethods["box.ensure"].params.parse(params);
-      return ensureBox(p.threadId, p.userId, p.mount, p.network);
+      return ensureBox(p.threadId, p.userId, p.mount, p.network, p.desktop);
     }
     case "box.exec": {
       const p = runnerMethods["box.exec"].params.parse(params);
@@ -74,6 +74,7 @@ async function connect(): Promise<void> {
   if (await dockerAvailable()) {
     capabilities.push("docker");
     if (await egressAvailable()) capabilities.push("egress");
+    if (await screenAvailable()) capabilities.push("screen");
     else log.warn("Kein Egress Proxy gefunden, Boxen laufen nur ohne Netz");
   } else log.error("Docker ist nicht erreichbar, Boxen sind nicht verfügbar");
 

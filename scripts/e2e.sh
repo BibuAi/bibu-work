@@ -20,6 +20,8 @@ RUNNER_TOKEN=$(rand)
 DOCKER_GUARD_TOKEN=$(rand)
 RUNNER_ID=e2e
 RUNNER_LABELS=cloud
+RUNNER_SCREEN=true
+CORE_RUNNER_PORT=3315
 BOX_SUBNET_POOL=10.214.0.0/16
 BIBU_NET_PREFIX=10.215
 BIBU_DATA_VOLUME=bibu-e2e-data
@@ -42,7 +44,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ "${E2E_BUILD:-1}" = "1" ]; then compose build migrate runner web egress-list box-image; fi
+if [ "${E2E_BUILD:-1}" = "1" ]; then compose --profile screen build migrate runner web egress-list box-image box-desktop-image; fi
 compose up -d --wait --wait-timeout 300 postgres mock-llm greenmail lan-bait core docker-guard egress-list egress-open runner web
 echo "E2E_ENV_FILE=$envfile" >&2
 E2E_ENV_FILE="$envfile" E2E_BASE_URL="http://localhost:$port" npx vitest run tests/e2e "$@"

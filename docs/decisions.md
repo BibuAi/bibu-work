@@ -90,3 +90,11 @@ Kurz festgehalten, wo die Vorgaben Spielraum ließen. Jeweils die einfachste Lö
 - **Parameter in Skripten.** Parameter werden nie in Skripte eingesetzt, sondern als Umgebungsvariablen `BIBU_PARAM_<NAME>` mit sicherer Quotierung übergeben. Ein Mail Betreff kann so keine Befehle einschleusen.
 - **Mail senden.** Das Werkzeug `send_email` fällt immer unter die Regel „Mails und Nachrichten senden“ und braucht standardmäßig eine Freigabe.
 - **Grenzen.** Plugins laufen nur auf Runnern mit `shared-data`. Der Ordner Watch sieht nur Dateien auf dem Volume des Core.
+
+## Bildschirm Stufe
+
+- **Eigene Stufe über Voll.** `screen` ist ein vierter Permission Mode. Er ist aus, bis der Admin ihn für einen Nutzer freischaltet (`user_limits.screen_allowed`). Ohne Freischaltung lehnen Thread Anlage, Moduswechsel und `request_mode` mit 403 ab, und das Werkzeug wird nicht angeboten. Entzieht der Admin die Stufe, enden laufende Sitzungen sofort.
+- **Jede Sitzung braucht eine Freigabe.** `screen.control` ist eine Regel, die sich nicht lockern lässt: weder Nutzer, Thread, Admin noch „Immer erlauben“ machen daraus ein Erlauben, nur ein Verbot greift. Erst `screen start` braucht die Freigabe, danach gilt die Sitzung für eine vom Admin gesetzte Dauer (Standard 15 Minuten). Stopp im Thread, Zeitablauf, Kill Switch, Abbruch und Entzug beenden sie.
+- **Desktop Box.** Ein zweites Ziel im Box Image enthält Xvfb, Fluxbox, xdotool, ImageMagick und Firefox ESR. Es läuft wie jede Box als uid 1000 ohne Capabilities, mit demselben Netz pro Box und denselben Egress Regeln. Nur Runner mit `RUNNER_SCREEN=true` und gebautem Desktop Image melden die Fähigkeit `screen`, und Threads im Bildschirm Modus werden nur an solche Runner gebunden.
+- **Live Ansicht über Bilder statt VNC.** Die Live Ansicht im Thread zeigt etwa alle zwei Sekunden ein JPEG, das der Core über die bestehende Runner Verbindung holt und per SSE ausliefert. Einen VNC Server in der Box haben wir bewusst nicht offen: er bräuchte einen zusätzlichen Weg vom Browser in das isolierte Box Netz. Das Modell bekommt nach jeder Aktion den neuesten Screenshot als Bild.
+- **Eingaben ohne Shell Einschleusung.** Text wird für xdotool sicher quotiert, Tastennamen sind auf ein enges Muster begrenzt.

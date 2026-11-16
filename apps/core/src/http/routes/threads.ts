@@ -3,7 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
-import { CreateThreadInput, JobControlInput, SendMessageInput, UpdateThreadInput, workspaceFor, type ThreadEvent } from "@bibu/shared";
+import { CreateThreadInput, JobControlInput, SendMessageInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
@@ -11,6 +11,7 @@ import { checkpointDTO, jobDTO, messageDTO, threadDTO } from "../../services/dto
 import { activeJob, BudgetBlockedError, cancelJob, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
 import { getThread } from "../../agent/threads";
 import { getUserSettings } from "../../services/settings";
+import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
 import { runnerHub } from "../../runner/hub";
 import { closeBrowserSession } from "../../services/browser";
 import { storeUpload, toFileDTO, mediaTypeFor, fileHeaders, registerAgentFile } from "../../services/files";
@@ -39,6 +40,7 @@ threadRoutes.post("/", async (c) => {
     if (!p) notFound("Projekt");
   }
   const settings = await getUserSettings(u.id);
+  if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
   const [t] = await db
     .insert(threads)
     .values({ userId: u.id, projectId: input.projectId ?? null, title: input.title || "Neuer Thread", permissionMode: input.permissionMode ?? settings.defaultPermissionMode, provider: input.provider ?? null, model: input.model ?? null })
@@ -79,8 +81,8 @@ threadRoutes.patch("/:id", async (c) => {
     const [p] = await db.select().from(projects).where(and(eq(projects.id, input.projectId), eq(projects.userId, u.id)));
     if (!p) notFound("Projekt");
   }
-  const rankOf = { text: 0, browser: 1, full: 2 } as const;
-  if (input.permissionMode && rankOf[input.permissionMode] > rankOf[t.permissionMode]) {
+  if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
+  if (input.permissionMode && !modeAllows(t.permissionMode, input.permissionMode)) {
     await db.insert(auditLog).values({
       userId: u.id,
       threadId: t.id,
@@ -229,6 +231,21 @@ threadRoutes.post("/:id/box/stop", async (c) => {
   if (!t) notFound("Thread");
   await runnerHub.get(t.runnerId)?.stopBox(t.id);
   return c.json({ ok: true });
+});
+
+threadRoutes.get("/:id/screen", async (c) => {
+  const t = await getThread(c.get("user").id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  return c.json(screenSession(t.id));
+});
+
+threadRoutes.post("/:id/screen/stop", async (c) => {
+  const u = c.get("user");
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  const stopped = stopScreenSession(t.id, "vom Nutzer gestoppt");
+  await db.insert(auditLog).values({ userId: u.id, threadId: t.id, tool: "screen_stop", category: "policy", permissionMode: t.permissionMode, decision: "user", status: "ok", input: { stopped } });
+  return c.json({ stopped });
 });
 
 threadRoutes.post("/:id/uploads", async (c) => {

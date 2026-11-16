@@ -189,7 +189,7 @@ export async function startThreadTask(opts: {
   title: string;
   prompt: string;
   projectId: string | null;
-  permissionMode: "text" | "browser" | "full";
+  permissionMode: "text" | "browser" | "full" | "screen";
   threadId?: string | null;
   kind: JobKind;
   noticeText?: string;

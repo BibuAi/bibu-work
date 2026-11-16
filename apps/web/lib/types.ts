@@ -37,6 +37,7 @@ export type Me = {
     hasOpenaiKey: boolean;
     memoryEnabled: boolean;
     defaultPermissionMode: PermissionMode;
+    screenAllowed: boolean;
     notifications: NotificationPrefs;
   };
   instance: {

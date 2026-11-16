@@ -27,9 +27,9 @@ const LABEL_NETWORK = "bibu.network";
 const NETWORK_PREFIX = "bibu-net-";
 const PROXY_URL = "http://egress:3128";
 
-function signature(mount: WorkspaceMount, network: BoxNetwork): string {
+function signature(mount: WorkspaceMount, network: BoxNetwork, desktop: boolean): string {
   return createHash("sha1")
-    .update(JSON.stringify([mount.workspace, [...mount.plugins].sort((a, b) => a.name.localeCompare(b.name)), network, env.BOX_USER]))
+    .update(JSON.stringify([mount.workspace, [...mount.plugins].sort((a, b) => a.name.localeCompare(b.name)), network, env.BOX_USER, desktop]))
     .digest("hex")
     .slice(0, 16);
 }
@@ -37,7 +37,6 @@ function signature(mount: WorkspaceMount, network: BoxNetwork): string {
 const MAX_CAPTURE = 256 * 1024;
 
 const lastUsed = new Map<string, number>();
-let imageReady: Promise<void> | null = null;
 
 export type BoxEvents = { onStatus: (threadId: string, status: "starting" | "running" | "stopped") => void };
 let events: BoxEvents = { onStatus: () => undefined };
@@ -65,24 +64,32 @@ async function followProgress(stream: NodeJS.ReadableStream): Promise<void> {
   });
 }
 
-async function prepareImage(): Promise<void> {
-  if (await imageExists(env.BOX_IMAGE)) return;
-  log.info({ image: env.BOX_IMAGE }, "Lade Box Image");
+async function prepareImage(image: string): Promise<void> {
+  if (await imageExists(image)) return;
+  log.info({ image }, "Lade Box Image");
   try {
-    await followProgress(await docker.pull(env.BOX_IMAGE));
+    await followProgress(await docker.pull(image));
   } catch (err) {
-    throw new Error(`Box Image ${env.BOX_IMAGE} fehlt. Baue es mit docker compose build box-image. (${err instanceof Error ? err.message : String(err)})`, { cause: err });
+    throw new Error(`Box Image ${image} fehlt. Baue es mit docker compose build. (${err instanceof Error ? err.message : String(err)})`, { cause: err });
   }
 }
 
-export function ensureImage(): Promise<void> {
-  if (!imageReady) {
-    imageReady = prepareImage().catch((err) => {
-      imageReady = null;
+const imagesReady = new Map<string, Promise<void>>();
+
+export function ensureImage(image = env.BOX_IMAGE): Promise<void> {
+  let p = imagesReady.get(image);
+  if (!p) {
+    p = prepareImage(image).catch((err) => {
+      imagesReady.delete(image);
       throw err;
     });
+    imagesReady.set(image, p);
   }
-  return imageReady;
+  return p;
+}
+
+export async function screenAvailable(): Promise<boolean> {
+  return env.RUNNER_SCREEN === "true" && (await imageExists(env.BOX_DESKTOP_IMAGE));
 }
 
 async function findContainer(threadId: string): Promise<Docker.ContainerInfo | null> {
@@ -174,9 +181,11 @@ async function removeBox(threadId: string, info: Docker.ContainerInfo | null): P
   for (const net of await threadNetworks(threadId).catch(() => [])) await removeNetwork(net);
 }
 
-export async function ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork): Promise<{ containerId: string; created: boolean }> {
+export async function ensureBox(threadId: string, userId: string, mount: WorkspaceMount, network: BoxNetwork, desktop: boolean): Promise<{ containerId: string; created: boolean }> {
+  if (desktop && env.RUNNER_SCREEN !== "true") throw new Error("Dieser Runner hat keinen Bildschirm");
   lastUsed.set(threadId, Date.now());
-  const sig = signature(mount, network);
+  const sig = signature(mount, network, desktop);
+  const image = desktop ? env.BOX_DESKTOP_IMAGE : env.BOX_IMAGE;
   let existing = await findContainer(threadId);
   if (existing && existing.Labels[LABEL_MOUNTS] !== sig) {
     log.info({ threadId, network }, "Mounts oder Netz geändert, Box wird neu erstellt");
@@ -193,7 +202,7 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
     return { containerId: existing.Id, created: false };
   }
   events.onStatus(threadId, "starting");
-  await ensureImage();
+  await ensureImage(image);
   await ensureDir(mount.workspace);
   for (const p of mount.plugins) await ensureDir(p.path);
   for (const net of await threadNetworks(threadId)) await removeNetwork(net);
@@ -201,9 +210,9 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
   const mounts = [mountFor(mount.workspace, "/workspace", false), ...mount.plugins.map((p) => mountFor(p.path, `/plugins/${p.name}`, true))];
   try {
     const container = await docker.createContainer({
-      Image: env.BOX_IMAGE,
+      Image: image,
       name: `bibu-box-${threadId.slice(0, 8).toLowerCase()}-${Date.now().toString(36)}`,
-      Cmd: ["sleep", "infinity"],
+      Cmd: desktop ? ["bibu-desktop"] : ["sleep", "infinity"],
       WorkingDir: "/workspace",
       Tty: false,
       User: env.BOX_USER,

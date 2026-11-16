@@ -22,6 +22,8 @@ function plan(body) {
   const text = textOf(user?.content);
   const shell = /(?:^|\n)SHELL:\s*([\s\S]+)$/.exec(text);
   if (shell && offered(body, "shell")) return { tool: { name: "shell", args: { command: shell[1].trim(), timeoutSec: 120 } } };
+  const screen = /(?:^|\n)SCREEN:\s*(\{[^\n]*\})/.exec(text);
+  if (screen && offered(body, "screen")) return { tool: { name: "screen", args: JSON.parse(screen[1]) } };
   const web = /(?:^|\n)WEB:\s*([^\n]+)/.exec(text);
   if (web && offered(body, "web_search")) return { tool: { name: "web_search", args: { query: web[1].trim(), limit: 3 } } };
   const mail = /MAIL:\s*([^|\n]+)\|\s*([^\n]+)/.exec(text);

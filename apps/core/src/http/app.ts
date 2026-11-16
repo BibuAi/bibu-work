@@ -15,6 +15,7 @@ import { userRoutes } from "./routes/user";
 import { adminRoutes } from "./routes/admin";
 import { adminSafetyRoutes, safetyRoutes } from "./routes/safety";
 import { KillSwitchError } from "../services/killswitch";
+import { ScreenForbiddenError } from "../services/screen";
 import { egressAdminRoutes } from "./routes/egress";
 import { runnerAdminRoutes } from "./routes/runners";
 
@@ -24,6 +25,7 @@ export function createApp() {
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
     if (err instanceof KillSwitchError) return c.json({ error: err.message, killSwitch: true }, 423);
+    if (err instanceof ScreenForbiddenError) return c.json({ error: err.message }, 403);
     log.error({ err }, "Anfrage fehlgeschlagen");
     return c.json({ error: err instanceof Error ? err.message : "Interner Fehler" }, 500);
   });

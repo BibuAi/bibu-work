@@ -28,6 +28,14 @@ export class Client {
     return { status: res.status, data: parseBody(text) };
   }
 
+  async stream(path: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    const headers: Record<string, string> = { origin: BASE, accept: "text/event-stream" };
+    if (this.cookies.size) headers.cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const res = await fetch(`${BASE}/api${path}`, { headers, signal });
+    if (!res.ok || !res.body) throw new Error(`Stream ${path} -> ${res.status}`);
+    return res.body;
+  }
+
   async call<T>(path: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
     const r = await this.raw(path, init);
     if (r.status >= 400) throw new Error(`${init.method ?? "GET"} ${path} -> ${r.status} ${JSON.stringify(r.data)}`);

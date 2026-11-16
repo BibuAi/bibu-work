@@ -11,7 +11,7 @@ import { FormDialog, type FormField } from "@/components/FormDialog";
 import { useApp } from "@/components/AppContext";
 import { PolicyEditor, usePolicyRules, type PolicyMap } from "@/components/PolicyEditor";
 
-type AdminUser = { id: string; name: string; email: string; role: string; disabled: boolean; createdAt: string; monthCostUsd: number; monthTokens: number; limitCostUsd: number | null; limitTokens: number | null };
+type AdminUser = { id: string; name: string; email: string; role: string; disabled: boolean; createdAt: string; monthCostUsd: number; monthTokens: number; limitCostUsd: number | null; limitTokens: number | null; screenAllowed: boolean };
 type Invite = { id: string; email: string | null; role: string; url: string; usedAt: string | null; expiresAt: string; createdAt: string };
 type Models = {
   hasAnthropicKey: boolean;
@@ -92,6 +92,19 @@ function SafetyTab() {
   const builtin = (key: string): Decision => rules.find((x) => x.key === key)?.default ?? "ask";
   const [egress, setEgress] = useState<{ defaultMode: "none" | "list" | "open"; allowlist: string[]; runners: Array<{ id: string; name: string; egress: boolean }> } | null>(null);
   const [allowText, setAllowText] = useState("");
+  const [screenCfg, setScreenCfg] = useState<{ sessionMinutes: number; frameIntervalMs: number } | null>(null);
+  useEffect(() => {
+    void get<{ sessionMinutes: number; frameIntervalMs: number }>("/admin/screen").then(setScreenCfg);
+  }, []);
+  const saveScreen = async (next: { sessionMinutes: number; frameIntervalMs: number }) => {
+    setScreenCfg(next);
+    try {
+      await put("/admin/screen", next);
+      toast("Gespeichert");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
   useEffect(() => {
     void get<{ defaultMode: "none" | "list" | "open"; allowlist: string[]; runners: Array<{ id: string; name: string; egress: boolean }> }>("/admin/egress").then((e) => {
       setEgress(e);
@@ -165,6 +178,20 @@ function SafetyTab() {
           </div>
         </div>
       )}
+      <h3 className="pg-h3">Bildschirm Stufe</h3>
+      {screenCfg && (
+        <div className="pg-list">
+          <Row
+            main="Dauer einer Sitzung in Minuten"
+            sub="Jede Sitzung braucht eine Freigabe und endet danach automatisch. Freigeschaltet wird die Stufe pro Nutzer im Tab Nutzer."
+            right={<input className="fld sm" style={{ width: 90 }} type="number" min={1} max={240} defaultValue={screenCfg.sessionMinutes} onBlur={(e) => void saveScreen({ ...screenCfg, sessionMinutes: Math.min(240, Math.max(1, Math.round(Number(e.target.value)))) })} />}
+          />
+          <Row
+            main="Abstand der Live Bilder in Millisekunden"
+            right={<input className="fld sm" style={{ width: 90 }} type="number" min={500} max={10000} step={500} defaultValue={screenCfg.frameIntervalMs} onBlur={(e) => void saveScreen({ ...screenCfg, frameIntervalMs: Math.min(10_000, Math.max(500, Math.round(Number(e.target.value)))) })} />}
+          />
+        </div>
+      )}
       <h3 className="pg-h3">Vorgaben für Freigaben</h3>
       <p className="pg-foot" style={{ marginTop: 0 }}>Gilt für alle Nutzer, solange sie in ihren Einstellungen oder im Thread nichts anderes festlegen. Was du hier verbietest, können Nutzer nicht lockern.</p>
       <div className="pg-card">
@@ -231,7 +258,7 @@ function UsersTab() {
           {list.map((u) => (
             <Row
               key={u.id}
-              main={<><span className="avatar sm">{initials(u.name)}</span>{u.name}<span className="tag soft">{u.role === "admin" ? "Admin" : "Nutzer"}</span>{u.disabled && <span className="tag warn">Gesperrt</span>}</>}
+              main={<><span className="avatar sm">{initials(u.name)}</span>{u.name}<span className="tag soft">{u.role === "admin" ? "Admin" : "Nutzer"}</span>{u.screenAllowed && <span className="tag warn">Bildschirm</span>}{u.disabled && <span className="tag warn">Gesperrt</span>}</>}
               sub={`${u.email}. Diesen Monat ${money(u.monthCostUsd)} und ${tokens(u.monthTokens)} Tokens. Limit ${u.limitCostUsd !== null ? money(u.limitCostUsd) : "keins"}${u.limitTokens !== null ? `, ${tokens(u.limitTokens)} Tokens` : ""}.`}
               right={
                 <>
@@ -242,6 +269,14 @@ function UsersTab() {
                       items={[
                         { label: u.role === "admin" ? "Zum Nutzer machen" : "Zum Admin machen", icon: "shield", onClick: () => void patch(`/admin/users/${u.id}`, { role: u.role === "admin" ? "user" : "admin" }).then(load) },
                         { label: u.disabled ? "Entsperren" : "Sperren", icon: "x", onClick: () => void patch(`/admin/users/${u.id}`, { disabled: !u.disabled }).then(load) },
+                        {
+                          label: u.screenAllowed ? "Bildschirm Stufe entziehen" : "Bildschirm Stufe erlauben",
+                          icon: "monitor",
+                          onClick: () =>
+                            u.screenAllowed
+                              ? void put(`/admin/users/${u.id}/screen`, { allowed: false }).then(load)
+                              : confirm("Bildschirm Stufe erlauben", `${u.name} darf dann Threads auf Bildschirm stellen. Jede Sitzung braucht trotzdem eine Freigabe und endet nach dem Zeitlimit.`, "Erlauben", () => void put(`/admin/users/${u.id}/screen`, { allowed: true }).then(load)),
+                        },
                         { sep: true },
                         { label: "Entfernen", icon: "trash", danger: true, onClick: () => confirm("Nutzer entfernen", `${u.name} und alle Daten dieses Kontos werden gelöscht.`, "Entfernen", () => void del(`/admin/users/${u.id}`).then(load).then(() => toast("Entfernt"))) },
                       ]}

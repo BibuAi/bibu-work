@@ -11,16 +11,16 @@ export class NoRunnerError extends Error {}
 type ThreadRow = typeof threads.$inferSelect;
 type ProjectRow = typeof projects.$inferSelect;
 
-export type ThreadRequirements = { labels: string[]; privat: boolean; project: ProjectRow | null };
+export type ThreadRequirements = { labels: string[]; privat: boolean; screen: boolean; project: ProjectRow | null };
 
 export async function threadRequirements(t: ThreadRow): Promise<ThreadRequirements> {
   const [project] = t.projectId ? await db.select().from(projects).where(eq(projects.id, t.projectId)) : [];
   const labels = [...new Set([...t.runnerLabels, ...(project?.private ? [PRIVATE_LABEL] : [])])];
-  return { labels, privat: labels.includes(PRIVATE_LABEL), project: project ?? null };
+  return { labels, privat: labels.includes(PRIVATE_LABEL), screen: t.permissionMode === "screen", project: project ?? null };
 }
 
 function fits(runner: RunnerClient, req: ThreadRequirements): boolean {
-  return runner.info.labels.includes(PRIVATE_LABEL) === req.privat && req.labels.every((l) => runner.info.labels.includes(l));
+  return runner.info.labels.includes(PRIVATE_LABEL) === req.privat && req.labels.every((l) => runner.info.labels.includes(l)) && (!req.screen || runner.info.capabilities.includes("screen"));
 }
 
 async function loadThread(threadId: string, userId: string): Promise<ThreadRow> {
@@ -36,14 +36,20 @@ export async function runnerForThread(threadId: string, userId: string): Promise
   if (bound) {
     const r = runnerHub.get(bound);
     if (!r) throw new NoRunnerError(`Der Runner „${bound}“ dieses Threads ist nicht verbunden. Ein Thread bleibt auf seinem Runner.`);
-    if (!fits(r, req)) throw new NoRunnerError(`Der Runner „${r.info.name}“ erfüllt die Anforderungen dieses Threads nicht mehr (${req.privat ? "privat nötig" : "kein privat Runner erlaubt"}).`);
+    if (!fits(r, req)) throw new NoRunnerError(`Der Runner „${r.info.name}“ erfüllt die Anforderungen dieses Threads nicht (${req.screen && !r.info.capabilities.includes("screen") ? "kein Bildschirm" : req.privat ? "privat nötig" : "kein privat Runner erlaubt"}).`);
     if (!t.runnerId) await db.update(threads).set({ runnerId: r.info.id }).where(eq(threads.id, t.id));
     return r;
   }
-  const selected = runnerHub.select({ labels: req.labels, privat: req.privat, capabilities: ["docker"] }) ?? runnerHub.select({ labels: req.labels, privat: req.privat, capabilities: ["fs"] });
+  const selected = req.screen
+    ? runnerHub.select({ labels: req.labels, privat: req.privat, capabilities: ["docker", "screen"] })
+    : (runnerHub.select({ labels: req.labels, privat: req.privat, capabilities: ["docker"] }) ?? runnerHub.select({ labels: req.labels, privat: req.privat, capabilities: ["fs"] }));
   if (!selected) {
     throw new NoRunnerError(
-      req.privat ? "Kein privat Runner verbunden. Private Daten verlassen keinen anderen Runner." : `Kein passender Runner verbunden${req.labels.length ? ` (Labels: ${req.labels.join(", ")})` : ""}.`,
+      req.screen
+        ? "Kein Runner mit Bildschirm verbunden."
+        : req.privat
+          ? "Kein privat Runner verbunden. Private Daten verlassen keinen anderen Runner."
+          : `Kein passender Runner verbunden${req.labels.length ? ` (Labels: ${req.labels.join(", ")})` : ""}.`,
     );
   }
   await db.update(threads).set({ runnerId: selected.info.id }).where(eq(threads.id, t.id));
@@ -71,6 +77,6 @@ export async function ensureThreadBox(threadId: string, userId: string): Promise
         .from(plugins)
         .where(and(eq(plugins.userId, userId), eq(plugins.enabled, true)))
     : [];
-  await runner.ensureBox(threadId, userId, { workspace: workspaceFor(userId, t), plugins: enabled }, await boxNetworkFor(t, runner));
+  await runner.ensureBox(threadId, userId, { workspace: workspaceFor(userId, t), plugins: enabled }, await boxNetworkFor(t, runner), t.permissionMode === "screen");
   return runner;
 }

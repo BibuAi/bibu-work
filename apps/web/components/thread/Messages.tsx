@@ -12,6 +12,8 @@ import { HtmlCard } from "./HtmlCard";
 export type OpenTarget = { kind: "file"; file: FileDTO } | { kind: "html"; title: string; html: string } | { kind: "path"; path: string };
 
 const toolIcon: Record<string, IconName> = {
+  screen: "monitor",
+  send_email: "mail",
   shell: "terminal",
   read_file: "file",
   write_file: "edit",
@@ -35,6 +37,8 @@ const toolLabel: Record<string, [string, string]> = {
   web_fetch: ["Liest Webseite", "Webseite gelesen"],
   web_search: ["Sucht im Web", "Im Web gesucht"],
   browser: ["Nutzt Browser", "Browser genutzt"],
+  screen: ["Bedient den Bildschirm", "Bildschirm bedient"],
+  send_email: ["Bereitet Mail vor", "Mail"],
   render_html: ["Baut Ansicht", "Ansicht erstellt"],
   export_docx: ["Erstellt Word Dokument", "Word Dokument erstellt"],
   remember: ["Merkt sich etwas", "Gemerkt"],

@@ -63,6 +63,7 @@ describe.skipIf(!enabled)("Abnahme: Nebenkosten mit zwei Runnern", () => {
   let userId = "";
 
   beforeAll(async () => {
+    await waitFor("Greenmail bereit", async () => (await fetch(`${GREENMAIL_API}/api/configuration`).catch(() => null))?.ok, 120_000, 1000);
     admin = await adminClient();
     userId = (await admin.call<{ user: { id: string } }>("/me")).user.id;
     const created = await admin.call<{ id: string; token: string }>("/admin/runners", { json: { name: "E2E Privat", labels: ["privat"] } });

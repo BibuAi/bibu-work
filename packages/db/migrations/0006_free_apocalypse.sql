@@ -1,0 +1,1 @@
+ALTER TABLE "user_limits" ADD COLUMN "screen_allowed" boolean DEFAULT false NOT NULL;

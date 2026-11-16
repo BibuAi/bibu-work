@@ -178,7 +178,7 @@ export const UserSettingsInput = z.object({
   openaiBaseUrl: z.string().max(400).nullable().optional(),
   openaiApiKey: z.string().max(400).nullable().optional(),
   memoryEnabled: z.boolean().optional(),
-  defaultPermissionMode: PermissionMode.optional(),
+  defaultPermissionMode: PermissionMode.exclude(["screen"]).optional(),
   notifications: NotificationPrefs.optional(),
 });
 

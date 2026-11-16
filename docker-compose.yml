@@ -149,7 +149,7 @@ services:
     environment:
       GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
       GUARD_RUNNER_ID: ${RUNNER_ID:-local}
-      GUARD_IMAGES: ${BOX_IMAGE:-bibuwork-box:latest}
+      GUARD_IMAGES: ${BOX_IMAGE:-bibuwork-box:latest},${BOX_DESKTOP_IMAGE:-bibuwork-box-desktop:latest}
       GUARD_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibuwork-data}
       GUARD_MOUNT_MODE: volume
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -186,6 +186,8 @@ services:
       DOCKER_GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
       EGRESS_CONFIG_DIR: /egress
       BOX_IMAGE: ${BOX_IMAGE:-bibuwork-box:latest}
+      BOX_DESKTOP_IMAGE: ${BOX_DESKTOP_IMAGE:-bibuwork-box-desktop:latest}
+      RUNNER_SCREEN: ${RUNNER_SCREEN:-false}
       BOX_MOUNT_MODE: volume
       BIBU_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibuwork-data}
       BOX_SUBNET_POOL: ${BOX_SUBNET_POOL:-10.213.0.0/16}
@@ -263,7 +265,24 @@ services:
   box-image:
     build:
       context: box
+      target: box
     image: ${BOX_IMAGE:-bibuwork-box:latest}
+    restart: "no"
+    entrypoint: ["true"]
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      disable: true
+    logging: *logging
+
+  box-desktop-image:
+    build:
+      context: box
+      target: desktop
+    image: ${BOX_DESKTOP_IMAGE:-bibuwork-box-desktop:latest}
+    profiles: ["screen"]
     restart: "no"
     entrypoint: ["true"]
     network_mode: none

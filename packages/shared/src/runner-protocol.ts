@@ -23,6 +23,7 @@ export const BoxEnsureParams = z.object({
   userId: z.string(),
   mount: WorkspaceMount,
   network: BoxNetwork.default("none"),
+  desktop: z.boolean().default(false),
 });
 export const BoxEnsureResult = z.object({ containerId: z.string(), created: z.boolean() });
 

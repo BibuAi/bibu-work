@@ -5,6 +5,7 @@ import { bus } from "../bus";
 import { log } from "../log";
 import { runnerHub } from "../runner/hub";
 import { closeBrowserSession } from "./browser";
+import { stopScreenSessionsFor } from "./screen";
 import { jobDTO, threadDTO } from "./dto";
 
 export class KillSwitchError extends Error {}
@@ -75,6 +76,7 @@ async function stopEverything(targetUserId: string | null): Promise<{ jobs: numb
   }
   const owned = targetUserId ? await sysDb.select({ id: threads.id }).from(threads).where(eq(threads.userId, targetUserId)) : await sysDb.select({ id: threads.id }).from(threads);
   for (const t of owned) await closeBrowserSession(t.id);
+  stopScreenSessionsFor(targetUserId, "Kill Switch");
   return { jobs: affected.length, boxes };
 }
 

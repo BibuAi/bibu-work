@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, lt, sql as dsql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, invitations, session, usage, user, userLimits } from "@bibu/db";
+import { getScreenSettings, saveScreenSettings, stopScreenSessionsFor } from "../../services/screen";
 import { AdminModelSettingsInput, BudgetInput, CreateInviteInput } from "@bibu/shared";
 import { sysDb as db } from "../../db";
 import { env } from "../../env";
@@ -40,6 +41,7 @@ adminRoutes.get("/users", async (c) => {
         monthTokens: s?.tokens ?? 0,
         limitCostUsd: l?.monthlyCostUsd ?? null,
         limitTokens: l?.monthlyTokens ?? null,
+        screenAllowed: l?.screenAllowed ?? false,
       };
     }),
   );
@@ -53,6 +55,26 @@ adminRoutes.patch("/users/:id", async (c) => {
   const [u] = await db.update(user).set({ ...input, updatedAt: new Date() }).where(eq(user.id, id)).returning();
   if (!u) notFound("Nutzer");
   if (input.disabled) await db.delete(session).where(eq(session.userId, id));
+  return c.json({ ok: true });
+});
+
+adminRoutes.put("/users/:id/screen", async (c) => {
+  const me = c.get("user");
+  const { allowed } = await body(c, z.object({ allowed: z.boolean() }));
+  const id = c.req.param("id");
+  const [u] = await db.select({ id: user.id }).from(user).where(eq(user.id, id));
+  if (!u) notFound("Nutzer");
+  await db.insert(userLimits).values({ userId: id, screenAllowed: allowed }).onConflictDoUpdate({ target: userLimits.userId, set: { screenAllowed: allowed, updatedAt: new Date() } });
+  if (!allowed) stopScreenSessionsFor(id, "Bildschirm Stufe entzogen");
+  await db.insert(auditLog).values({ userId: me.id, tool: "screen_permission", category: "admin", permissionMode: "-", decision: "admin", status: "ok", input: { target: id, allowed } });
+  return c.json({ ok: true });
+});
+
+adminRoutes.get("/screen", async (c) => c.json(await getScreenSettings()));
+
+adminRoutes.put("/screen", async (c) => {
+  const input = await body(c, z.object({ sessionMinutes: z.number().int().min(1).max(240), frameIntervalMs: z.number().int().min(500).max(10_000) }));
+  await saveScreenSettings(input);
   return c.json({ ok: true });
 });
 

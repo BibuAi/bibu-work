@@ -31,9 +31,12 @@ export function strictest(decisions: Decision[]): Decision {
 
 export type PolicyLayers = { admin: PolicyMap; user: PolicyMap; thread: PolicyMap; approvedInThread: string[] };
 
+export const alwaysAsk = new Set<string>(["screen.control"]);
+
 export function resolveKey(key: string, layers: PolicyLayers, fallback: Decision): Decision {
   if (layers.admin[key] === "deny") return "deny";
-  return layers.thread[key] ?? layers.user[key] ?? layers.admin[key] ?? fallback;
+  const d = layers.thread[key] ?? layers.user[key] ?? layers.admin[key] ?? fallback;
+  return alwaysAsk.has(key) && d === "allow" ? "ask" : d;
 }
 
 export type PolicyOutcome = { decision: Decision; askKeys: string[]; denyKeys: string[] };
@@ -43,7 +46,7 @@ export function decide(toolName: string, hits: RuleHit[], layers: PolicyLayers):
   const entries = [
     { key: toolKey, d: resolveKey(toolKey, layers, "allow") },
     ...hits.map((h) => ({ key: h.rule as string, d: resolveKey(h.rule, layers, policyRules[h.rule].default) })),
-  ].map((e) => (e.d === "ask" && layers.approvedInThread.includes(e.key) ? { ...e, d: "allow" as Decision } : e));
+  ].map((e) => (e.d === "ask" && !alwaysAsk.has(e.key) && layers.approvedInThread.includes(e.key) ? { ...e, d: "allow" as Decision } : e));
   return {
     decision: strictest(entries.map((e) => e.d)),
     askKeys: [...new Set(entries.filter((e) => e.d === "ask").map((e) => e.key))],

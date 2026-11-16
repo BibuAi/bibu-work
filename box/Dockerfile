@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS box
 ENV DEBIAN_FRONTEND=noninteractive PIP_BREAK_SYSTEM_PACKAGES=1 PIP_DISABLE_PIP_VERSION_CHECK=1 LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget git jq unzip zip xz-utils less nano procps file tree \
@@ -12,3 +12,13 @@ RUN mkdir -p /workspace /home/node/.npm-global && chown -R node:node /workspace 
 USER node
 WORKDIR /workspace
 CMD ["sleep", "infinity"]
+
+FROM box AS desktop
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      xvfb fluxbox xdotool x11-utils imagemagick firefox-esr fonts-dejavu-core fonts-liberation xterm dbus-x11 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 desktop.sh /usr/local/bin/bibu-desktop
+ENV DISPLAY=:99
+USER node
+CMD ["bibu-desktop"]

@@ -53,15 +53,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [core, runner, web, box]
+        target: [core, runner, web, egress, box, box-desktop]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - name: Build ${{ matrix.target }}
         uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.target == 'box' && 'box' || '.' }}
-          target: ${{ matrix.target != 'box' && matrix.target || '' }}
+          context: ${{ startsWith(matrix.target, 'box') && 'box' || '.' }}
+          target: ${{ matrix.target == 'box-desktop' && 'desktop' || matrix.target }}
           push: false
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}

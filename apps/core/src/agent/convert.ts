@@ -16,7 +16,13 @@ const providerMetaKey: Record<ProviderId, string> = { anthropic: "anthropic", ch
 
 export async function toModelPrompt(system: string, rows: Row[], userId: string, provider: ProviderId, excludeIds: Set<string>): Promise<LanguageModelV4Prompt> {
   const prompt: LanguageModelV4Prompt = [{ role: "system", content: system }];
-  const fileIds = rows.flatMap((r) => (r.role === "user" ? r.parts.filter((p): p is Extract<MessagePart, { type: "file" }> => p.type === "file").map((p) => p.fileId) : []));
+  const screenParts = rows.flatMap((r) => r.parts.filter((p): p is Extract<MessagePart, { type: "tool-call" }> => p.type === "tool-call" && p.toolName === "screen" && Boolean(p.fileIds?.length)));
+  const latestScreen = screenParts[screenParts.length - 1];
+  const latestScreenFile = latestScreen?.fileIds?.[latestScreen.fileIds.length - 1] ?? null;
+  const fileIds = [
+    ...rows.flatMap((r) => (r.role === "user" ? r.parts.filter((p): p is Extract<MessagePart, { type: "file" }> => p.type === "file").map((p) => p.fileId) : [])),
+    ...(latestScreenFile ? [latestScreenFile] : []),
+  ];
   const fileRows = fileIds.length ? await db.select().from(files).where(and(eq(files.userId, userId), inArray(files.id, fileIds))) : [];
   const fileMap = new Map(fileRows.map((f) => [f.id, f]));
   const metaKey = providerMetaKey[provider];
@@ -67,6 +73,11 @@ export async function toModelPrompt(system: string, rows: Row[], userId: string,
     }
     if (assistant.length) prompt.push({ role: "assistant", content: assistant });
     if (results.length) prompt.push({ role: "tool", content: results });
+    const shot = latestScreen && latestScreenFile && row.parts.includes(latestScreen) ? fileMap.get(latestScreenFile) : undefined;
+    if (shot && shot.size <= IMAGE_MAX) {
+      const data = await (await storeForRoot(userId, shot.root)).read(shot.path).catch(() => null);
+      if (data) prompt.push({ role: "user", content: [{ type: "text", text: "[Aktueller Bildschirm nach dem letzten screen Aufruf]" }, { type: "file", mediaType: "image/jpeg", filename: shot.name, data: { type: "data", data } }] });
+    }
   }
   return prompt;
 }
