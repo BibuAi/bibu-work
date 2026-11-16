@@ -6,10 +6,9 @@ import { createPortal } from "react-dom";
 import { ApiError, del, get, patch, post, subscribe, upload } from "@/lib/api";
 import type { ApprovalDTO, CheckpointDTO, FileDTO, JobDTO, MessageDTO, PermissionMode, ProviderId, ThreadDTO, ThreadEvent } from "@/lib/types";
 import type { MenuItem } from "../ui";
-import { PermissionDock } from "./PermissionDock";
+import { PermissionPicker } from "./PermissionPicker";
 import { ApprovalCard } from "./ApprovalCard";
 import { ScreenView, type ScreenState } from "./ScreenView";
-import { ThreadPolicyButton } from "./ThreadPolicy";
 import { useApp } from "../AppContext";
 import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
@@ -439,7 +438,6 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
               </button>
             </div>
           )}
-          <PermissionDock mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} extra={threadId ? <ThreadPolicyButton threadId={threadId} /> : null} />
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
             disabledReason={killReason ? "Kill Switch aktiv" : blockReason ? "Budget erreicht" : null}
@@ -447,6 +445,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             onAddFiles={(f) => void addFiles(f)}
             onRemoveAttachment={(k) => setAttachments((a) => a.filter((x) => x.key !== k))}
             modelLabel={modelLabel}
+            permission={<PermissionPicker mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} threadId={threadId ?? null} />}
             modelItems={modelItems}
             project={project}
             projects={threadId ? null : projects}

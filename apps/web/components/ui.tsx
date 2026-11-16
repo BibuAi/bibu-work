@@ -49,7 +49,8 @@ export function Menu({
             <button
               key={i}
               className={`menu-item${it.icon ? " file" : ""}${it.danger ? " danger" : ""}${it.checked ? " on" : ""}`}
-              role="menuitem"
+              role={it.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={it.checked === undefined ? undefined : it.checked}
               onClick={() => {
                 setOpen(false);
                 it.onClick();
@@ -60,6 +61,7 @@ export function Menu({
                 <span>{it.label}</span>
                 {it.sub && <span className="menu-sub">{it.sub}</span>}
               </span>
+              {it.icon && it.checked && <Icon name="check" className="menu-check" />}
             </button>
           ),
         )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { JobDTO, ProjectDTO } from "@/lib/types";
 import { Icon } from "../Icon";
 import { Menu, type MenuItem } from "../ui";
@@ -14,6 +14,7 @@ export function Composer(props: {
   onAddFiles: (files: File[]) => void;
   onRemoveAttachment: (key: string) => void;
   modelLabel: string;
+  permission: ReactNode;
   modelItems: MenuItem[];
   project: ProjectDTO | null;
   projects: ProjectDTO[] | null;
@@ -130,6 +131,7 @@ export function Composer(props: {
             )}
           />
         )}
+        {props.permission}
         <span className="spacer" />
         <Menu
           dir="up"

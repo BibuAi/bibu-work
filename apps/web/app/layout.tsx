@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { iconSprite } from "@/lib/icons";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -23,9 +22,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true" focusable="false">
-          <defs dangerouslySetInnerHTML={{ __html: iconSprite }} />
-        </svg>
         {children}
       </body>
     </html>

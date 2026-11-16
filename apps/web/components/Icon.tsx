@@ -1,9 +1,6 @@
-import type { IconName } from "@/lib/icons";
+import { icons, type IconName } from "@/lib/icons";
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {
-  return (
-    <svg className={`i${className ? ` ${className}` : ""}`} aria-hidden="true">
-      <use href={`#i-${name}`} />
-    </svg>
-  );
+  const Glyph = icons[name];
+  return <Glyph className={`i${className ? ` ${className}` : ""}`} strokeWidth={1.75} aria-hidden="true" focusable="false" />;
 }

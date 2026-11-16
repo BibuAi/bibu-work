@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { del, get, patch, put } from "@/lib/api";
 import type { Decision } from "@/lib/types";
 import { useApp } from "../AppContext";
-import { Icon } from "../Icon";
 import { PolicyEditor, policyLabelOf, usePolicyRules, type PolicyMap } from "../PolicyEditor";
 import { Dialog, Seg } from "../ui";
 
@@ -12,10 +11,9 @@ type UserPolicy = { user: PolicyMap; admin: PolicyMap; approvalTimeoutMinutes: n
 type Net = "none" | "list" | "open";
 const netLabel: Record<Net, string> = { none: "Kein Netz", list: "Nur Liste", open: "Offen" };
 
-export function ThreadPolicyButton({ threadId }: { threadId: string }) {
+export function ThreadPolicyDialog({ threadId, open, onClose }: { threadId: string; open: boolean; onClose: () => void }) {
   const { toast } = useApp();
   const rules = usePolicyRules();
-  const [open, setOpen] = useState(false);
   const [policy, setPolicy] = useState<PolicyMap>({});
   const [approved, setApproved] = useState<string[]>([]);
   const [base, setBase] = useState<UserPolicy | null>(null);
@@ -65,11 +63,7 @@ export function ThreadPolicyButton({ threadId }: { threadId: string }) {
   }
 
   return (
-    <>
-      <button className="icon-btn sm" type="button" title="Freigaben in diesem Thread" aria-label="Freigaben in diesem Thread" onClick={() => setOpen(true)}>
-        <Icon name="keys" />
-      </button>
-      <Dialog open={open} title="Freigaben in diesem Thread" onClose={() => setOpen(false)} width={640}>
+    <Dialog open={open} title="Freigaben in diesem Thread" onClose={onClose} width={640}>
         <div className="dlg-body">
           <p className="dlg-sub">Regeln hier gelten nur für diesen Thread und gehen deinen eigenen Einstellungen und den Vorgaben des Admins vor.</p>
           <PolicyEditor rules={rules} value={policy} inherited={inherited} inheritLabel="Sonst" onChange={(n) => void save(n)} />
@@ -92,7 +86,6 @@ export function ThreadPolicyButton({ threadId }: { threadId: string }) {
             ))
           )}
         </div>
-      </Dialog>
-    </>
+    </Dialog>
   );
 }
