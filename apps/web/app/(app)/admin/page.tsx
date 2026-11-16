@@ -581,7 +581,7 @@ function RunnersTab() {
                   {!r.managed && <span className="tag soft">Bootstrap</span>}
                 </>
               }
-              sub={`${r.id} · ${r.connected ? `verbunden${r.address ? ` von ${r.address}` : ""}, Last ${r.load ?? 0}` : `zuletzt ${relTime(r.lastSeenAt)}`} · ${r.capabilities.join(", ") || "keine Fähigkeiten"} · ${r.threads} Threads · ${r.boxes.filter((b) => b.running).length} Boxen laufen${r.version ? ` · Version ${r.version}` : ""}`}
+              sub={`${r.id} · ${r.connected ? `verbunden${r.address ? ` von ${r.address}` : ""}, Last ${r.load ?? 0}` : `zuletzt ${relTime(r.lastSeenAt)}`} · ${r.capabilities.filter((c) => !c.startsWith("backend:") && c !== "kvm" && c !== "cpu-virt").join(", ") || "keine Fähigkeiten"} · Backend ${r.capabilities.find((c) => c.startsWith("backend:"))?.slice(8) ?? "docker"} · KVM ${r.capabilities.includes("kvm") ? "verfügbar" : r.capabilities.includes("cpu-virt") ? "möglich, /dev/kvm nicht durchgereicht" : "nein"} · ${r.threads} Threads · ${r.boxes.filter((b) => b.running).length} Boxen laufen${r.version ? ` · Version ${r.version}` : ""}`}
               right={
                 <Menu
                   align="right"

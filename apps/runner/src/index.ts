@@ -3,7 +3,11 @@ import WebSocket from "ws";
 import { CoreToRunner, runnerMethods, type RunnerToCore } from "@bibu/shared";
 import { env } from "./env";
 import { log } from "./log";
-import { boxStatus, cancelExec, dockerAvailable, egressAvailable, ensureBox, ensureImage, execInBox, listBoxes, screenAvailable, setBoxEvents, startIdleReaper, stopBox, writeAllowlist } from "./boxes";
+import { egressAvailable, ensureImage, screenAvailable, setBoxEvents, startIdleReaper, writeAllowlist } from "./boxes";
+import { selectBackend } from "./backend";
+import { detectKvm, kvmCapabilities } from "./kvm";
+
+const backend = selectBackend("docker");
 import { fsList, fsRead, fsRemove, fsWrite } from "./fs-ops";
 
 let socket: WebSocket | null = null;
@@ -22,26 +26,26 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
   switch (method) {
     case "box.ensure": {
       const p = runnerMethods["box.ensure"].params.parse(params);
-      return ensureBox(p.threadId, p.userId, p.mount, p.network, p.desktop);
+      return backend.ensure(p.threadId, p.userId, p.mount, p.network, p.desktop);
     }
     case "box.exec": {
       const p = runnerMethods["box.exec"].params.parse(params);
-      return execInBox({ ...p, execId: id }, (stream, data) => sendMsg({ type: "output", id, stream, data }));
+      return backend.exec({ ...p, execId: id }, (stream, data) => sendMsg({ type: "output", id, stream, data }));
     }
     case "box.cancel": {
       const p = runnerMethods["box.cancel"].params.parse(params);
-      return { cancelled: await cancelExec(p.execId) };
+      return { cancelled: await backend.cancel(p.execId) };
     }
     case "box.stop": {
       const p = runnerMethods["box.stop"].params.parse(params);
-      return { stopped: await stopBox(p.threadId) };
+      return { stopped: await backend.stop(p.threadId) };
     }
     case "box.status": {
       const p = runnerMethods["box.status"].params.parse(params);
-      return boxStatus(p.threadId);
+      return backend.status(p.threadId);
     }
     case "box.list":
-      return listBoxes();
+      return backend.list();
     case "fs.remove": {
       const p = runnerMethods["fs.remove"].params.parse(params);
       return { removed: await fsRemove(p.root, p.path) };
@@ -71,7 +75,10 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
 async function connect(): Promise<void> {
   const capabilities = ["fs"];
   if (env.RUNNER_SHARED_DATA === "true") capabilities.push("shared-data");
-  if (await dockerAvailable()) {
+  const kvm = await detectKvm();
+  capabilities.push(...kvmCapabilities(kvm), `backend:${backend.kind}`);
+  log.info({ kvm: kvm.kvm, cpuVirt: kvm.cpuVirt, reason: kvm.reason }, "Virtualisierung geprüft");
+  if (await backend.available()) {
     capabilities.push("docker");
     if (await egressAvailable()) capabilities.push("egress");
     if (await screenAvailable()) capabilities.push("screen");

@@ -33,6 +33,6 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 | 3 | Docker Wächter, nicht root, getrennte Netze, Egress Proxy, Box ohne Schlüssel | erledigt |
 | 4 | Mehrere Runner mit Labels, privat Runner, Abnahmetest Nebenkosten | erledigt |
 | 5 | Bildschirm Stufe mit Desktop Box | erledigt |
-| 6 | VM Schnittstelle hinter RunnerClient | offen |
+| 6 | VM Schnittstelle hinter RunnerClient | erledigt |
 | 7 | Sortierbare Threads, Workflow Canvas, eigener ChatGPT Login | offen |
 | 8 | Lizenz, README, SECURITY, CONTRIBUTING | offen |

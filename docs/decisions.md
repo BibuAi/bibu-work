@@ -98,3 +98,8 @@ Kurz festgehalten, wo die Vorgaben Spielraum ließen. Jeweils die einfachste Lö
 - **Desktop Box.** Ein zweites Ziel im Box Image enthält Xvfb, Fluxbox, xdotool, ImageMagick und Firefox ESR. Es läuft wie jede Box als uid 1000 ohne Capabilities, mit demselben Netz pro Box und denselben Egress Regeln. Nur Runner mit `RUNNER_SCREEN=true` und gebautem Desktop Image melden die Fähigkeit `screen`, und Threads im Bildschirm Modus werden nur an solche Runner gebunden.
 - **Live Ansicht über Bilder statt VNC.** Die Live Ansicht im Thread zeigt etwa alle zwei Sekunden ein JPEG, das der Core über die bestehende Runner Verbindung holt und per SSE ausliefert. Einen VNC Server in der Box haben wir bewusst nicht offen: er bräuchte einen zusätzlichen Weg vom Browser in das isolierte Box Netz. Das Modell bekommt nach jeder Aktion den neuesten Screenshot als Bild.
 - **Eingaben ohne Shell Einschleusung.** Text wird für xdotool sicher quotiert, Tastennamen sind auf ein enges Muster begrenzt.
+
+## VM Schnittstelle
+
+- **Nur die Schnittstelle.** Im Runner liegen alle Box Operationen hinter `BoxBackend` (`apps/runner/src/backend.ts`): bereitstellen, ausführen, abbrechen, stoppen, Status, Liste. Docker ist die einzige Implementierung, ein VM Backend würde dieselbe Schnittstelle erfüllen, ohne dass Core, Protokoll oder `RunnerClient` sich ändern. Wer `vm` wählt, bekommt einen klaren Fehler.
+- **KVM Erkennung.** Der Runner prüft beim Verbinden, ob `/dev/kvm` lesbar und schreibbar ist (Fähigkeit `kvm`) und ob die CPU Virtualisierung kann (`cpu-virt`, aus vmx oder svm in `/proc/cpuinfo`). Zusätzlich meldet er sein Backend (`backend:docker`). Der Admin sieht das pro Runner. Der Runner bekommt `/dev/kvm` heute nicht durchgereicht, weil noch nichts damit startet.
