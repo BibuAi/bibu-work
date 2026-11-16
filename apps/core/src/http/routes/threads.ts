@@ -3,7 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
-import { CreateThreadInput, JobControlInput, SendMessageInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
+import { CreateThreadInput, JobControlInput, SendMessageInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
@@ -230,6 +230,20 @@ threadRoutes.post("/:id/box/stop", async (c) => {
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
   await runnerHub.get(t.runnerId)?.stopBox(t.id);
+  return c.json({ ok: true });
+});
+
+threadRoutes.put("/order", async (c) => {
+  const u = c.get("user");
+  const { ids } = await body(c, ThreadOrderInput);
+  const unique = [...new Set(ids)];
+  const own = await db.select({ id: threads.id }).from(threads).where(and(eq(threads.userId, u.id), inArray(threads.id, unique)));
+  if (own.length !== unique.length) notFound("Thread");
+  await db.transaction(async (tx) => {
+    for (const [i, id] of unique.entries()) await tx.update(threads).set({ sortOrder: i }).where(and(eq(threads.id, id), eq(threads.userId, u.id)));
+  });
+  const rows = await db.select().from(threads).where(and(eq(threads.userId, u.id), inArray(threads.id, unique)));
+  for (const t of rows) bus.user(u.id, { type: "thread.updated", thread: threadDTO(t) });
   return c.json({ ok: true });
 });
 

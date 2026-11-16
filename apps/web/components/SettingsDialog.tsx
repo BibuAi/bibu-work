@@ -10,6 +10,7 @@ import { PolicyEditor, usePolicyRules, type PolicyMap } from "./PolicyEditor";
 
 type ChatgptStatus = {
   connected: boolean;
+  needsReconnect: boolean;
   email: string | null;
   plan: string | null;
   flow: { status: "pending"; userCode: string; verificationUrl: string; expiresAt: string } | { status: "error"; error: string } | null;
@@ -89,7 +90,8 @@ function ChatgptConnect({ onChange }: { onChange: () => void }) {
     );
   return (
     <div className="conn-box">
-      <p>Melde dich mit deinem ChatGPT Konto an. Du bekommst einen Code, den du auf der Seite von OpenAI eingibst. Die Anmeldung bleibt verschlüsselt auf deinem Server.</p>
+      <p>Melde dich mit deinem ChatGPT Konto an. Du bekommst einen Code, den du auf der Seite von OpenAI eingibst. BibuWork bekommt eine eigene Anmeldung, die verschlüsselt nur auf deinem Server liegt und nichts mit dem Codex CLI auf deinem Rechner teilt.</p>
+      {st.needsReconnect && <div className="errline">Die bisherige Anmeldung stammte aus einer Codex Anmeldedatei und wird nicht mehr genutzt. Bitte einmal neu verbinden.</div>}
       {st.flow?.status === "error" && <div className="errline">{st.flow.error}</div>}
       <button className="btn solid" style={{ width: "fit-content" }} onClick={start} disabled={busy}>{busy ? "Fordere an…" : "Code anfordern"}</button>
     </div>

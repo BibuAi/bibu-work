@@ -36,6 +36,15 @@ export const UpdateThreadInput = z.object({
   networkMode: z.enum(["none", "list", "open"]).nullable().optional(),
 });
 
+export const ThreadOrderInput = z.object({ ids: z.array(z.string().min(1)).min(1).max(1000) });
+
+export function compareThreads(a: { sortOrder: number | null; lastActivityAt: string }, b: { sortOrder: number | null; lastActivityAt: string }): number {
+  if (a.sortOrder === null && b.sortOrder === null) return b.lastActivityAt.localeCompare(a.lastActivityAt);
+  if (a.sortOrder === null) return -1;
+  if (b.sortOrder === null) return 1;
+  return a.sortOrder - b.sortOrder || b.lastActivityAt.localeCompare(a.lastActivityAt);
+}
+
 export const SendMessageInput = z.object({
   text: z.string().max(100_000),
   fileIds: z.array(z.string()).max(20).default([]),
@@ -83,6 +92,7 @@ export const WorkflowStep = z.object({
   runnerLabels: z.array(RunnerLabel).max(8).default([]),
   script: z.string().max(20_000).default(""),
   projectId: z.string().nullable().default(null),
+  position: z.object({ x: z.number().min(0).max(20_000), y: z.number().min(0).max(20_000) }).nullable().default(null),
 });
 export type WorkflowStep = z.infer<typeof WorkflowStep>;
 

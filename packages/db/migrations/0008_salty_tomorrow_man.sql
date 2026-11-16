@@ -1,0 +1,1 @@
+ALTER TABLE "threads" ADD COLUMN "sort_order" double precision;

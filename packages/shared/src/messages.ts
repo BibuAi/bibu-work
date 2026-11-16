@@ -84,6 +84,7 @@ export type ThreadDTO = {
   model: string | null;
   status: ThreadStatus;
   pinned: boolean;
+  sortOrder: number | null;
   runnerId: string | null;
   networkMode: "none" | "list" | "open" | null;
   runnerLabels: string[];

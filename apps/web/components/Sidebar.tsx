@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { del, patch, post } from "@/lib/api";
+import { del, patch, post, put } from "@/lib/api";
 import { initials, relTime } from "@/lib/format";
 import type { ProjectDTO, ThreadDTO } from "@/lib/types";
 import { useApp, type Wakeup } from "./AppContext";
@@ -53,9 +53,21 @@ function sleepTarget(choice: string): Date {
   return d;
 }
 
-type RowProps = { t: ThreadDTO; free: boolean; active: boolean; unread: boolean; two: boolean; projectName: string; items: MenuItem[] };
+type DragProps = {
+  dragging: boolean;
+  mark: "before" | "after" | null;
+  onDragStart: (e: React.DragEvent) => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
+};
 
-function ThreadRow({ t, free, active, unread, two, projectName, items }: RowProps) {
+type RowProps = { t: ThreadDTO; free: boolean; active: boolean; unread: boolean; two: boolean; projectName: string; items: MenuItem[]; drag: DragProps };
+
+type Group = "pinned" | "free" | `p:${string}`;
+type DropTarget = { group: Group; id: string | null; after: boolean };
+
+function ThreadRow({ t, free, active, unread, two, projectName, items, drag }: RowProps) {
   const working = t.status === "running";
   const paused = t.status === "paused" || t.status === "waiting";
   const prev = useRef(t.status);
@@ -83,7 +95,14 @@ function ThreadRow({ t, free, active, unread, two, projectName, items }: RowProp
     <Icon name="pin" className="pin-ic" />
   ) : null;
   return (
-    <div className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}${settle ? " settle" : ""}`}>
+    <div
+      className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}${settle ? " settle" : ""}${drag.dragging ? " dragging" : ""}${drag.mark ? ` drop-${drag.mark}` : ""}`}
+      draggable
+      onDragStart={drag.onDragStart}
+      onDragOver={drag.onDragOver}
+      onDrop={drag.onDrop}
+      onDragEnd={drag.onDragEnd}
+    >
       <Link className={`chat${free ? " free" : ""}${two ? " two" : ""}`} href={`/t/${t.id}`}>
         <span className={`st${icon ? " on" : ""}`}>{icon}</span>
         {two ? (
@@ -214,8 +233,77 @@ export function Sidebar() {
     ];
   };
 
-  const row = (t: ThreadDTO, inProject: boolean) => (
-    <ThreadRow key={t.id} t={t} free={!inProject} active={t.id === activeId} unread={isUnread(t)} two={flat && prefs.pTag} projectName={pName(t)} items={threadMenu(t)} />
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [drop, setDrop] = useState<DropTarget | null>(null);
+
+  const groupList = (g: Group): ThreadDTO[] => (g === "pinned" ? pinned : g === "free" ? free : awake.filter((t) => t.projectId === g.slice(2) && !t.pinned));
+
+  const applyDrop = async (id: string, target: DropTarget) => {
+    const moving = threads.find((t) => t.id === id);
+    if (!moving) return;
+    const list = groupList(target.group).filter((t) => t.id !== id);
+    const at = target.id === null ? list.length : Math.max(0, list.findIndex((t) => t.id === target.id) + (target.after ? 1 : 0));
+    const ordered = [...list.slice(0, at), moving, ...list.slice(at)].map((t) => t.id);
+    try {
+      if (target.group === "pinned" && !moving.pinned) await patch(`/threads/${id}`, { pinned: true });
+      else if (target.group === "free" && (moving.pinned || (!flat && moving.projectId !== null))) await patch(`/threads/${id}`, flat ? { pinned: false } : { pinned: false, projectId: null });
+      else if (target.group.startsWith("p:") && (moving.pinned || moving.projectId !== target.group.slice(2))) await patch(`/threads/${id}`, { pinned: false, projectId: target.group.slice(2) });
+      await put("/threads/order", { ids: ordered });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Verschieben fehlgeschlagen");
+    }
+  };
+
+  const dragFor = (t: ThreadDTO, group: Group): DragProps => ({
+    dragging: dragId === t.id,
+    mark: drop && drop.id === t.id && dragId !== t.id ? (drop.after ? "after" : "before") : null,
+    onDragStart: (e) => {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", t.id);
+      setDragId(t.id);
+    },
+    onDragOver: (e) => {
+      if (!dragId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+      const b = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > b.top + b.height / 2;
+      if (!drop || drop.id !== t.id || drop.after !== after || drop.group !== group) setDrop({ group, id: t.id, after });
+    },
+    onDrop: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = dragId;
+      const target = drop;
+      setDragId(null);
+      setDrop(null);
+      if (id && target && id !== target.id) void applyDrop(id, target);
+    },
+    onDragEnd: () => {
+      setDragId(null);
+      setDrop(null);
+    },
+  });
+
+  const zone = (group: Group) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!dragId) return;
+      e.preventDefault();
+      if (!drop || drop.group !== group || drop.id !== null) setDrop({ group, id: null, after: true });
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const id = dragId;
+      const target = drop;
+      setDragId(null);
+      setDrop(null);
+      if (id && target) void applyDrop(id, target);
+    },
+  });
+
+  const row = (t: ThreadDTO, inProject: boolean, group: Group) => (
+    <ThreadRow key={t.id} t={t} free={!inProject} active={t.id === activeId} unread={isUnread(t)} two={flat && prefs.pTag} projectName={pName(t)} items={threadMenu(t)} drag={dragFor(t, group)} />
   );
 
   const projectMenu = (p: ProjectDTO): MenuItem[] => [
@@ -306,7 +394,7 @@ export function Sidebar() {
           {pinned.length > 0 && (
             <>
               <div className="nav-head"><span>Angepinnt</span></div>
-              <div className="flat-list">{pinned.map((t) => row(t, false))}</div>
+              <div className={`flat-list drop-zone${drop?.group === "pinned" && drop.id === null ? " over" : ""}`} {...zone("pinned")}>{pinned.map((t) => row(t, false, "pinned"))}</div>
             </>
           )}
           <div className="nav-head">
@@ -330,14 +418,14 @@ export function Sidebar() {
                   </div>
                 </div>
                 <div className="proj-wrap">
-                  <div className="proj-clip">{list.map((t) => row(t, true))}</div>
+                  <div className={`proj-clip drop-zone${drop?.group === `p:${p.id}` && drop.id === null ? " over" : ""}`} {...zone(`p:${p.id}`)}>{list.map((t) => row(t, true, `p:${p.id}`))}</div>
                 </div>
               </div>
             );
           })}
           <div className="nav-head"><span>Threads</span></div>
-          <div className="flat-list">
-            {free.map((t) => row(t, false))}
+          <div className={`flat-list drop-zone${drop?.group === "free" && drop.id === null ? " over" : ""}`} {...zone("free")}>
+            {free.map((t) => row(t, false, "free"))}
             {free.length === 0 && <div className="nav-head" style={{ marginTop: 0, fontWeight: 400 }}><span>Noch keine Threads</span></div>}
           </div>
         </div>

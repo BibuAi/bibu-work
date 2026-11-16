@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { get, subscribe } from "@/lib/api";
+import { compareThreads } from "@bibu/shared";
 import type { JobDTO, Me, NotificationDTO, ProjectDTO, ThreadDTO, UserEvent } from "@/lib/types";
 
 type Toast = { id: number; text: string; action?: { label: string; fn: () => void } };
@@ -115,7 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toastSeq = useRef(0);
 
   const reloadMe = useCallback(async () => setMe(await get<Me>("/me")), []);
-  const reloadThreads = useCallback(async () => setThreads(await get<ThreadDTO[]>("/threads")), []);
+  const reloadThreads = useCallback(async () => setThreads((await get<ThreadDTO[]>("/threads")).sort(compareThreads)), []);
   const reloadProjects = useCallback(async () => setProjects(await get<ProjectDTO[]>("/projects")), []);
   const reloadNotifications = useCallback(async () => setNotifications(await get<NotificationDTO[]>("/notifications")), []);
 
@@ -144,7 +145,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (e.type === "thread.updated") {
           setThreads((list) => {
             const rest = list.filter((t) => t.id !== e.thread.id);
-            return [e.thread, ...rest].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+            return [e.thread, ...rest].sort(compareThreads);
           });
         } else if (e.type === "thread.deleted") {
           setThreads((list) => list.filter((t) => t.id !== e.threadId));

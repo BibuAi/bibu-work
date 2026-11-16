@@ -11,12 +11,13 @@ import { PageShell } from "@/components/PageShell";
 import { Icon } from "@/components/Icon";
 import { Seg, Switch } from "@/components/ui";
 import { RunWorkflowDialog } from "@/components/RunWorkflowDialog";
+import { WorkflowCanvas } from "@/components/WorkflowCanvas";
 import { useApp } from "@/components/AppContext";
 
 type Draft = { name: string; description: string; projectId: string | null; permissionMode: PermissionMode; params: WorkflowParam[]; steps: WorkflowStep[] };
 
 const newId = () => Math.random().toString(36).slice(2, 10);
-const blank: Draft = { name: "", description: "", projectId: null, permissionMode: "text", params: [], steps: [{ id: newId(), title: "", instruction: "", runnerLabels: [], script: "", projectId: null }] };
+const blank: Draft = { name: "", description: "", projectId: null, permissionMode: "text", params: [], steps: [{ id: newId(), title: "", instruction: "", runnerLabels: [], script: "", projectId: null, position: null }] };
 
 export default function WorkflowEditPage() {
   const { id } = useParams<{ id: string }>();
@@ -29,6 +30,8 @@ export default function WorkflowEditPage() {
   const [run, setRun] = useState<Workflow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"list" | "canvas">("list");
+  const [sel, setSel] = useState<string | null>(null);
 
   const liveRun = runs.find((r) => r.status === "running" || r.status === "queued" || r.status === "paused") ?? null;
   useEffect(() => {
@@ -57,6 +60,58 @@ export default function WorkflowEditPage() {
     const [s] = next.splice(i, 1);
     if (s) next.splice(i + d, 0, s);
     set({ steps: next });
+  };
+
+  const stateOf = (i: number): "run" | "done" | "" => (liveRun?.status === "running" && liveRun.currentStep === i ? "run" : liveRun !== null && liveRun.currentStep > i ? "done" : "");
+  const addStep = () => {
+    const nid = newId();
+    set({ steps: [...draft.steps, { id: nid, title: "", instruction: "", runnerLabels: [], script: "", projectId: null, position: null }] });
+    setSel(nid);
+  };
+  const stepCard = (s: WorkflowStep, i: number, inCanvas: boolean) => {
+    const st = stateOf(i);
+    const active = st === "run";
+    const done = st === "done";
+    return (
+            <div className={`ed-step${active ? " run" : ""}${done ? " done" : ""}`} key={s.id}>
+              <div className="ed-top">
+                <span className="ed-n">{i + 1}</span>
+                <input className="fld sm grow" placeholder="Titel des Schritts" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} />
+                {!inCanvas && <button className="icon-btn sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Nach oben"><Icon name="up" /></button>}
+                {!inCanvas && <button className="icon-btn sm" disabled={i === draft.steps.length - 1} onClick={() => move(i, 1)} aria-label="Nach unten"><Icon name="up" className="flip" /></button>}
+                <button className="icon-btn sm" disabled={draft.steps.length === 1} onClick={() => {
+                    set({ steps: draft.steps.filter((_, j) => j !== i) });
+                    if (sel === s.id) setSel(null);
+                  }} aria-label="Löschen"><Icon name="trash" /></button>
+              </div>
+              <textarea className="fld area sm" placeholder={s.script.trim() ? "Beschreibung (das Skript läuft ohne Agent)" : "Anweisung für den Agenten"} value={s.instruction} onChange={(e) => setStep(i, { instruction: e.target.value })} />
+              <details className="ed-more" open={s.runnerLabels.length > 0 || s.script.trim().length > 0 || s.projectId !== null}>
+                <summary>Auf anderem Runner ausführen</summary>
+                <div className="ed-grid">
+                  <label className="fld-l">
+                    <span>Runner Labels, durch Komma getrennt (zum Beispiel privat oder cloud). Der Schritt läuft dann in einem eigenen Thread, nur sein Ergebnis kommt hierher zurück.</span>
+                    <input
+                      className="fld sm mono"
+                      placeholder="leer = in diesem Thread"
+                      value={s.runnerLabels.join(", ")}
+                      onChange={(e) => setStep(i, { runnerLabels: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) })}
+                    />
+                  </label>
+                  <label className="fld-l">
+                    <span>Projekt mit den Dateien für diesen Schritt</span>
+                    <select className="fld sm" value={s.projectId ?? ""} onChange={(e) => setStep(i, { projectId: e.target.value || null })}>
+                      <option value="">Kein Projekt</option>
+                      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.private ? " (privat)" : ""}</option>)}
+                    </select>
+                  </label>
+                  <label className="fld-l">
+                    <span>Skript statt Agent. Läuft direkt in der Box, nur die Standardausgabe wird als Ergebnis übernommen. Parameter stehen als BIBU_PARAM_NAME bereit.</span>
+                    <textarea className="fld area sm mono" placeholder="python3 auswertung.py" value={s.script} onChange={(e) => setStep(i, { script: e.target.value })} />
+                  </label>
+                </div>
+              </details>
+            </div>
+    );
   };
 
   async function save(): Promise<Workflow | null> {
@@ -144,51 +199,42 @@ export default function WorkflowEditPage() {
         <p className="pg-foot">In den Anweisungen mit {"{{schlüssel}}"} einsetzen. Auslöser liefern ihre Daten zusätzlich als {"{{payload}}"}.</p>
       </div>
 
-      <h3 className="pg-h3">Schritte</h3>
-      <div className="ed-list">
-        {draft.steps.map((s, i) => {
-          const active = liveRun?.status === "running" && liveRun.currentStep === i;
-          const done = liveRun !== null && liveRun.currentStep > i;
-          return (
-            <div className={`ed-step${active ? " run" : ""}${done ? " done" : ""}`} key={s.id}>
-              <div className="ed-top">
-                <span className="ed-n">{i + 1}</span>
-                <input className="fld sm grow" placeholder="Titel des Schritts" value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} />
-                <button className="icon-btn sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Nach oben"><Icon name="up" /></button>
-                <button className="icon-btn sm" disabled={i === draft.steps.length - 1} onClick={() => move(i, 1)} aria-label="Nach unten"><Icon name="up" className="flip" /></button>
-                <button className="icon-btn sm" disabled={draft.steps.length === 1} onClick={() => set({ steps: draft.steps.filter((_, j) => j !== i) })} aria-label="Löschen"><Icon name="trash" /></button>
-              </div>
-              <textarea className="fld area sm" placeholder={s.script.trim() ? "Beschreibung (das Skript läuft ohne Agent)" : "Anweisung für den Agenten"} value={s.instruction} onChange={(e) => setStep(i, { instruction: e.target.value })} />
-              <details className="ed-more" open={s.runnerLabels.length > 0 || s.script.trim().length > 0 || s.projectId !== null}>
-                <summary>Auf anderem Runner ausführen</summary>
-                <div className="ed-grid">
-                  <label className="fld-l">
-                    <span>Runner Labels, durch Komma getrennt (zum Beispiel privat oder cloud). Der Schritt läuft dann in einem eigenen Thread, nur sein Ergebnis kommt hierher zurück.</span>
-                    <input
-                      className="fld sm mono"
-                      placeholder="leer = in diesem Thread"
-                      value={s.runnerLabels.join(", ")}
-                      onChange={(e) => setStep(i, { runnerLabels: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) })}
-                    />
-                  </label>
-                  <label className="fld-l">
-                    <span>Projekt mit den Dateien für diesen Schritt</span>
-                    <select className="fld sm" value={s.projectId ?? ""} onChange={(e) => setStep(i, { projectId: e.target.value || null })}>
-                      <option value="">Kein Projekt</option>
-                      {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.private ? " (privat)" : ""}</option>)}
-                    </select>
-                  </label>
-                  <label className="fld-l">
-                    <span>Skript statt Agent. Läuft direkt in der Box, nur die Standardausgabe wird als Ergebnis übernommen. Parameter stehen als BIBU_PARAM_NAME bereit.</span>
-                    <textarea className="fld area sm mono" placeholder="python3 auswertung.py" value={s.script} onChange={(e) => setStep(i, { script: e.target.value })} />
-                  </label>
-                </div>
-              </details>
-            </div>
-          );
-        })}
-        <div><button className="btn ghost sm" onClick={() => set({ steps: [...draft.steps, { id: newId(), title: "", instruction: "", runnerLabels: [], script: "", projectId: null }] })}><Icon name="plus" />Schritt</button></div>
+      <div className="ed-bar" style={{ marginTop: 18 }}>
+        <h3 className="pg-h3" style={{ margin: 0 }}>Schritte</h3>
+        <span className="ed-sp" />
+        <Seg<"list" | "canvas"> value={view} options={[["list", "Liste"], ["canvas", "Canvas"]]} onChange={(v) => {
+          setView(v);
+          if (v === "canvas" && !draft.steps.some((x) => x.id === sel)) setSel(draft.steps[0]?.id ?? null);
+        }} />
       </div>
+      {view === "list" ? (
+        <div className="ed-list">
+          {draft.steps.map((s, i) => stepCard(s, i, false))}
+          <div><button className="btn ghost sm" onClick={addStep}><Icon name="plus" />Schritt</button></div>
+        </div>
+      ) : (
+        <>
+          <div className="ed-bar">
+            <button className="btn ghost sm" onClick={addStep}><Icon name="plus" />Schritt</button>
+            <button className="btn ghost sm" onClick={() => set({ steps: draft.steps.map((x) => ({ ...x, position: null })) })}>Anordnen</button>
+            <span className="pg-note">Ziehe Schritte frei auf der Fläche, klicke einen an, um ihn zu bearbeiten.</span>
+          </div>
+          <WorkflowCanvas
+            steps={draft.steps}
+            selected={sel}
+            stateOf={stateOf}
+            onSelect={setSel}
+            onMove={(sid, pos) => set({ steps: draft.steps.map((x) => (x.id === sid ? { ...x, position: pos } : x)) })}
+          />
+          <div className="cv-insp">
+            {(() => {
+              const i = draft.steps.findIndex((x) => x.id === sel);
+              const st = draft.steps[i];
+              return st ? stepCard(st, i, true) : <div className="pg-empty">Wähle einen Schritt im Canvas.</div>;
+            })()}
+          </div>
+        </>
+      )}
       {error && <div className="errline">{error}</div>}
 
       {!isNew && (

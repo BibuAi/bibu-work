@@ -103,3 +103,9 @@ Kurz festgehalten, wo die Vorgaben Spielraum ließen. Jeweils die einfachste Lö
 
 - **Nur die Schnittstelle.** Im Runner liegen alle Box Operationen hinter `BoxBackend` (`apps/runner/src/backend.ts`): bereitstellen, ausführen, abbrechen, stoppen, Status, Liste. Docker ist die einzige Implementierung, ein VM Backend würde dieselbe Schnittstelle erfüllen, ohne dass Core, Protokoll oder `RunnerClient` sich ändern. Wer `vm` wählt, bekommt einen klaren Fehler.
 - **KVM Erkennung.** Der Runner prüft beim Verbinden, ob `/dev/kvm` lesbar und schreibbar ist (Fähigkeit `kvm`) und ob die CPU Virtualisierung kann (`cpu-virt`, aus vmx oder svm in `/proc/cpuinfo`). Zusätzlich meldet er sein Backend (`backend:docker`). Der Admin sieht das pro Runner. Der Runner bekommt `/dev/kvm` heute nicht durchgereicht, weil noch nichts damit startet.
+
+## Oberfläche und eigener ChatGPT Login
+
+- **Reihenfolge per Ziehen.** Threads lassen sich in der Seitenleiste ziehen. Innerhalb einer Gruppe ändert das die Reihenfolge, zwischen Angepinnt, Projekten und Threads verschiebt es den Thread. Gespeichert wird `threads.sort_order` pro Nutzer, neue Threads ohne Platz stehen oben.
+- **Canvas für Workflows.** Der Workflow Editor hat neben der Liste eine Canvas Ansicht wie im Prototyp: Schritte als Knoten mit Pfeilen, frei verschiebbar, Anordnen setzt die automatische Anordnung zurück, ein Klick öffnet den Schritt im Inspektor. Positionen werden mit dem Workflow gespeichert.
+- **Eigene ChatGPT Anmeldung.** BibuWork meldet sich per Gerätecode selbst an und liest keine Anmeldedatei des Codex CLI. Ein früher übernommenes Token wird als `legacy` markiert und weder genutzt noch erneuert, weil eine Erneuerung das Token des lokalen Codex CLI ungültig machen würde. Der Nutzer sieht in den Einstellungen, dass er einmal neu verbinden muss. Tokens liegen nur verschlüsselt in der Datenbank des Core und verlassen ihn nicht.

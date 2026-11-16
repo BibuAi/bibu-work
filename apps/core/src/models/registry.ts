@@ -31,8 +31,8 @@ export async function listChatgptModels(userId: string): Promise<Array<{ id: str
 }
 
 async function hasChatgpt(userId: string): Promise<boolean> {
-  const [row] = await db.select({ userId: chatgptTokens.userId }).from(chatgptTokens).where(eq(chatgptTokens.userId, userId));
-  return Boolean(row);
+  const [row] = await db.select({ source: chatgptTokens.source }).from(chatgptTokens).where(eq(chatgptTokens.userId, userId));
+  return row?.source === "device";
 }
 
 export async function effectiveProvider(userId: string): Promise<{ provider: ProviderId | null; reason: string | null }> {

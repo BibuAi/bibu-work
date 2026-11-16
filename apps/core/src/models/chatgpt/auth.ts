@@ -1,4 +1,4 @@
-import { eq, lt } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { chatgptTokens } from "@bibu/db";
 import { db, sysDb } from "../../db";
 import { withUser } from "@bibu/db";
@@ -57,7 +57,7 @@ async function postJson(url: string, body: unknown, signal?: AbortSignal): Promi
   });
 }
 
-async function saveTokens(userId: string, t: TokenSet): Promise<void> {
+export async function saveTokens(userId: string, t: TokenSet): Promise<void> {
   const c = claimsOf(t.idToken);
   const values = {
     accessTokenEnc: encrypt(t.accessToken),
@@ -68,6 +68,7 @@ async function saveTokens(userId: string, t: TokenSet): Promise<void> {
     plan: c.plan,
     expiresAt: expiryOf(t.accessToken),
     lastRefreshAt: new Date(),
+    source: "device" as const,
   };
   await db
     .insert(chatgptTokens)
@@ -163,9 +164,11 @@ export function cancelDeviceFlow(userId: string): void {
 export async function chatgptStatus(userId: string) {
   const [row] = await db.select().from(chatgptTokens).where(eq(chatgptTokens.userId, userId));
   const flow = flows.get(userId);
+  const legacy = row?.source === "legacy";
   return {
-    connected: Boolean(row),
-    email: row?.email ?? null,
+    connected: Boolean(row) && !legacy,
+    needsReconnect: legacy,
+    email: legacy ? null : (row?.email ?? null),
     plan: row?.plan ?? null,
     accountId: row?.accountId ?? null,
     lastRefreshAt: row?.lastRefreshAt?.toISOString() ?? null,
@@ -185,9 +188,12 @@ export async function disconnectChatgpt(userId: string): Promise<void> {
 
 class PermanentRefreshError extends Error {}
 
+export const LEGACY_MESSAGE = "Diese ChatGPT Anmeldung wurde aus einer fremden Anmeldedatei übernommen und wird nicht mehr genutzt. Bitte in den Einstellungen per Gerätecode neu verbinden.";
+
 async function doRefresh(userId: string, reason: string): Promise<ChatGptAccess> {
   const [row] = await db.select().from(chatgptTokens).where(eq(chatgptTokens.userId, userId));
   if (!row) throw new Error("Kein ChatGPT Konto verbunden");
+  if (row.source !== "device") throw new Error(LEGACY_MESSAGE);
   const res = await postJson(`${env.CHATGPT_AUTH_ISSUER}/oauth/token`, {
     client_id: env.CHATGPT_CLIENT_ID,
     grant_type: "refresh_token",
@@ -225,6 +231,7 @@ function refreshOnce(userId: string, reason: string): Promise<ChatGptAccess> {
 export async function getChatgptAccess(userId: string): Promise<ChatGptAccess> {
   const [row] = await db.select().from(chatgptTokens).where(eq(chatgptTokens.userId, userId));
   if (!row) throw new Error("Kein ChatGPT Konto verbunden. Bitte in den Einstellungen verbinden.");
+  if (row.source !== "device") throw new Error(LEGACY_MESSAGE);
   const soon = Date.now() + 5 * 60 * 1000;
   const stale = Date.now() - row.lastRefreshAt.getTime() > 8 * 24 * 60 * 60 * 1000;
   if ((row.expiresAt && row.expiresAt.getTime() < soon) || (!row.expiresAt && stale)) {
@@ -239,7 +246,10 @@ export function forceChatgptRefresh(userId: string): Promise<ChatGptAccess> {
 
 export async function refreshExpiringChatgptTokens(): Promise<void> {
   const horizon = new Date(Date.now() + 60 * 60 * 1000);
-  const rows = await sysDb.select({ userId: chatgptTokens.userId }).from(chatgptTokens).where(lt(chatgptTokens.expiresAt, horizon));
+  const rows = await sysDb
+    .select({ userId: chatgptTokens.userId })
+    .from(chatgptTokens)
+    .where(and(lt(chatgptTokens.expiresAt, horizon), eq(chatgptTokens.source, "device")));
   for (const r of rows) {
     try {
       await withUser(r.userId, () => refreshOnce(r.userId, "scheduled"));

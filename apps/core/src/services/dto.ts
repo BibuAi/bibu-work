@@ -10,6 +10,7 @@ export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   model: t.model,
   status: t.status,
   pinned: t.pinned,
+  sortOrder: t.sortOrder ?? null,
   runnerId: t.runnerId,
   networkMode: t.networkMode ?? null,
   runnerLabels: t.runnerLabels,

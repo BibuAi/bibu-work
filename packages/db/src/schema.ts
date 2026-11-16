@@ -123,6 +123,7 @@ export const chatgptTokens = pgTable("chatgpt_tokens", {
   plan: text("plan"),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   lastRefreshAt: timestamp("last_refresh_at", { withTimezone: true }).notNull().defaultNow(),
+  source: text("source").$type<"device" | "legacy">().notNull().default("device"),
   createdAt: createdAt(),
 });
 
@@ -155,6 +156,7 @@ export const threads = pgTable(
     approvedRules: jsonb("approved_rules").$type<string[]>().notNull().default([]),
     status: text("status").$type<ThreadStatus>().notNull().default("idle"),
     pinned: boolean("pinned").notNull().default(false),
+    sortOrder: doublePrecision("sort_order"),
     runnerId: text("runner_id"),
     networkMode: text("network_mode").$type<"none" | "list" | "open">(),
     runnerLabels: jsonb("runner_labels").$type<string[]>().notNull().default([]),

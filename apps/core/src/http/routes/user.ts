@@ -324,6 +324,6 @@ userRoutes.get("/events", async (c) => {
 });
 
 userRoutes.get("/chatgpt-connected", async (c) => {
-  const [row] = await db.select({ userId: chatgptTokens.userId }).from(chatgptTokens).where(eq(chatgptTokens.userId, c.get("user").id));
-  return c.json({ connected: Boolean(row) });
+  const [row] = await db.select({ source: chatgptTokens.source }).from(chatgptTokens).where(eq(chatgptTokens.userId, c.get("user").id));
+  return c.json({ connected: row?.source === "device" });
 });
