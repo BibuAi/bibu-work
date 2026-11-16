@@ -11,6 +11,7 @@ export const policyRules = {
   "mcp.write": { label: "Schreibzugriffe über Verbindungen (MCP)", default: "ask" },
   "plugin.write": { label: "Plugin Werkzeuge mit Schreibzugriff", default: "ask" },
   "plugin.install": { label: "Plugins installieren", default: "ask" },
+  "skill.install": { label: "Skills installieren", default: "ask" },
   "screen.control": { label: "Bildschirm Steuerung", default: "ask" },
   "mode.escalate": { label: "Erhöhung des Permission Modes", default: "ask" },
 } as const satisfies Record<string, { label: string; default: Decision }>;

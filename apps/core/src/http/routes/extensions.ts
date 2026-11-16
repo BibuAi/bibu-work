@@ -1,15 +1,15 @@
 import { and, desc, eq } from "drizzle-orm";
-import { auditLog, mcpServers, plugins, userSettings } from "@bibu/db";
-import { HTTPException } from "hono/http-exception";
-import { policyRules, resolveKey, type PolicyMap } from "@bibu/shared";
-import { getAdminPolicy } from "../../services/policy";
-import { assertNotKilled } from "../../services/killswitch";
-import { McpServerInput } from "@bibu/shared";
+import { mcpServers, plugins } from "@bibu/db";
+import { assertInstallAllowed } from "../../services/install-policy";
+import { McpInstallInput, McpServerInput } from "@bibu/shared";
 import { z } from "zod";
 import { db } from "../../db";
 import { encrypt } from "../../crypto";
 import { body, notFound, router, bad } from "../context";
-import { closeMcp, testMcpServer } from "../../services/mcp";
+import { AUTH_NEEDED, closeMcp, finishMcpOAuth, McpOAuthError, signOutMcp, testMcpServer } from "../../services/mcp";
+import { readOAuth } from "../../services/mcp-oauth";
+import { fillRemote, installName, McpRegistryError, registryRemote, searchRegistry } from "../../services/mcp-registry";
+import { env } from "../../env";
 import { deletePlugin, installPluginZip, scanPlugins } from "../../services/plugins";
 
 export const mcpRoutes = router();
@@ -23,7 +23,9 @@ function mcpDTO(s: typeof mcpServers.$inferSelect) {
     url: s.url,
     enabled: s.enabled,
     hasHeaders: Boolean(s.headersEnc),
-    lastError: s.lastError,
+    registryName: s.registryName,
+    auth: s.lastError === AUTH_NEEDED ? ("needed" as const) : readOAuth(s.oauthEnc).tokens ? ("connected" as const) : null,
+    lastError: s.lastError === AUTH_NEEDED ? null : s.lastError,
     toolCount: s.toolCount,
     createdAt: s.createdAt.toISOString(),
   };
@@ -66,6 +68,57 @@ mcpRoutes.patch("/:id", async (c) => {
 
 mcpRoutes.post("/:id/test", async (c) => c.json(await testMcpServer(c.get("user").id, c.req.param("id"))));
 
+mcpRoutes.post("/:id/signout", async (c) => {
+  await signOutMcp(c.get("user").id, c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+async function registryGuard<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof McpRegistryError) bad(err.message);
+    throw err;
+  }
+}
+
+mcpRoutes.get("/registry", async (c) => c.json(await registryGuard(() => searchRegistry(c.req.query("q") ?? "", c.req.query("cursor") ?? null))));
+
+mcpRoutes.post("/install", async (c) => {
+  const u = c.get("user");
+  const input = await body(c, McpInstallInput);
+  const { entry, remote, raw } = await registryGuard(() => registryRemote(input.registryName, input.remote));
+  const filled = await registryGuard(async () => fillRemote(remote, raw, input.values));
+  const taken = new Set((await db.select({ name: mcpServers.name }).from(mcpServers).where(eq(mcpServers.userId, u.id))).map((r) => r.name));
+  const name = input.name ?? (await registryGuard(async () => installName(entry, taken)));
+  if (taken.has(name)) bad("Ein Server mit diesem Namen existiert bereits");
+  const [s] = await db
+    .insert(mcpServers)
+    .values({ userId: u.id, name, transport: remote.transport, url: filled.url, registryName: entry.name, enabled: true, headersEnc: Object.keys(filled.headers).length ? encrypt(JSON.stringify(filled.headers)) : null })
+    .returning();
+  if (!s) throw new Error("Server konnte nicht angelegt werden");
+  const test = await testMcpServer(u.id, s.id);
+  const [fresh] = await db.select().from(mcpServers).where(eq(mcpServers.id, s.id));
+  return c.json({ server: mcpDTO(fresh ?? s), test }, 201);
+});
+
+mcpRoutes.get("/oauth/callback", async (c) => {
+  const back = (status: string, msg: string) => c.redirect(`${env.APP_URL.replace(/\/+$/, "")}/extensions?tab=mcp&oauth=${status}&msg=${encodeURIComponent(msg)}`);
+  const error = c.req.query("error");
+  if (error) return back("fail", c.req.query("error_description") ?? error);
+  const code = c.req.query("code") ?? "";
+  const state = c.req.query("state") ?? "";
+  if (!code || !state) return back("fail", "Antwort des Anbieters unvollständig");
+  try {
+    const s = await finishMcpOAuth(c.get("user").id, state, code);
+    const test = await testMcpServer(c.get("user").id, s.id);
+    return back(test.ok ? "ok" : "fail", test.ok ? `${s.name}: ${test.tools.length} Werkzeuge` : (test.error ?? "Verbindung fehlgeschlagen"));
+  } catch (err) {
+    if (err instanceof McpOAuthError) return back("fail", err.message);
+    return back("fail", err instanceof Error ? err.message : String(err));
+  }
+});
+
 mcpRoutes.delete("/:id", async (c) => {
   const u = c.get("user");
   closeMcp(c.req.param("id"));
@@ -97,13 +150,7 @@ pluginRoutes.post("/", async (c) => {
   const form = await c.req.formData();
   const file = form.get("file");
   if (!file || typeof file === "string") bad("ZIP Datei fehlt");
-  await assertNotKilled(u.id);
-  const [us] = await db.select({ toolPolicy: userSettings.toolPolicy }).from(userSettings).where(eq(userSettings.userId, u.id));
-  const admin = await getAdminPolicy();
-  const verdict = resolveKey("plugin.install", { admin: admin.policy, user: (us?.toolPolicy ?? {}) as PolicyMap, thread: {}, approvedInThread: [] }, policyRules["plugin.install"].default);
-  if (verdict === "deny") throw new HTTPException(403, { message: "Plugins installieren ist durch die Richtlinie verboten" });
-  if (verdict === "ask" && form.get("confirm") !== "1") throw new HTTPException(428, { message: "Bitte die Installation ausdrücklich bestätigen" });
-  await db.insert(auditLog).values({ userId: u.id, tool: "plugin_install", category: "policy", permissionMode: "-", decision: verdict === "ask" ? "confirmed" : "allow", status: "ok", input: { file: file.name } });
+  await assertInstallAllowed(u.id, "plugin.install", form.get("confirm") === "1", { file: file.name });
   try {
     const p = await installPluginZip(u.id, new Uint8Array(await file.arrayBuffer()));
     if (!p) throw new Error("Plugin konnte nicht installiert werden");

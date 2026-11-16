@@ -164,6 +164,44 @@ export const McpServerInput = z.object({
   enabled: z.boolean().default(true),
 });
 
+export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export const SkillCustomInput = z.object({
+  name: z.string().trim().toLowerCase().regex(SKILL_NAME, "Nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 64 Zeichen"),
+  description: z.string().trim().min(1).max(1024),
+  instructions: z.string().trim().min(1).max(100_000),
+});
+
+export const SkillUpdateInput = z.object({
+  enabled: z.boolean().optional(),
+  description: z.string().trim().min(1).max(1024).optional(),
+  instructions: z.string().trim().min(1).max(100_000).optional(),
+});
+
+export const SkillInstallInput = z.object({
+  id: z.string().trim().min(3).max(300),
+  confirm: z.boolean().default(false),
+});
+
+export const SkillGithubInput = z.object({
+  ref: z.string().trim().min(3).max(400),
+  confirm: z.boolean().default(false),
+});
+
+export const McpInstallInput = z.object({
+  registryName: z.string().trim().min(1).max(300),
+  remote: z.number().int().min(0).max(20).default(0),
+  values: z.record(z.string(), z.string().max(4000)).default({}),
+  name: z.string().trim().min(1).max(60).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+});
+
+export type SkillSearchHit = { id: string; source: string; skillId: string; name: string; installs: number; installable: boolean };
+export type SkillDetail = { id: string; name: string; description: string; source: string; url: string; files: string[]; preview: string };
+export type SkillDTO = { id: string; name: string; description: string; source: "skills.sh" | "github" | "custom"; sourceRef: string | null; enabled: boolean; files: string[]; updatedAt: string };
+export type McpRegistryInput = { key: string; label: string; description: string; required: boolean; secret: boolean; placeholder: string };
+export type McpRegistryRemote = { transport: "http" | "sse"; url: string; inputs: McpRegistryInput[] };
+export type McpRegistryEntry = { name: string; title: string; description: string; version: string; repository: string | null; website: string | null; remotes: McpRegistryRemote[]; localOnly: boolean };
+
 export const NotificationPrefs = z.object({
   channels: z.object({ push: z.boolean(), ntfy: z.boolean(), email: z.boolean() }),
   events: z.object({ update: z.boolean(), checkpoint: z.boolean(), done: z.boolean(), error: z.boolean(), paused: z.boolean(), approval: z.boolean().default(true) }),

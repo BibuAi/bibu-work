@@ -382,6 +382,8 @@ export const mcpServers = pgTable(
     transport: text("transport").$type<"http" | "sse">().notNull().default("http"),
     url: text("url").notNull(),
     headersEnc: text("headers_enc"),
+    oauthEnc: text("oauth_enc"),
+    registryName: text("registry_name"),
     enabled: boolean("enabled").notNull().default(true),
     lastError: text("last_error"),
     toolCount: integer("tool_count").notNull().default(0),
@@ -422,6 +424,26 @@ export const plugins = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("plugins_user_name_idx").on(t.userId, t.name)],
+);
+
+export type SkillFile = { path: string; size: number; data: string };
+
+export const skills = pgTable(
+  "skills",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    source: text("source").$type<"skills.sh" | "github" | "custom">().notNull(),
+    sourceRef: text("source_ref"),
+    instructions: text("instructions").notNull(),
+    files: jsonb("files").$type<SkillFile[]>().notNull().default([]),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("skills_user_name_idx").on(t.userId, t.name)],
 );
 
 export const pushSubscriptions = pgTable(

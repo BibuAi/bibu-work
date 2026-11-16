@@ -111,6 +111,9 @@ services:
       CHATGPT_CLIENT_VERSION: ${CHATGPT_CLIENT_VERSION:-0.169.0}
       FIRECRAWL_API_URL: ${FIRECRAWL_API_URL:-http://firecrawl-api:3002}
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SKILLS_API_URL: ${SKILLS_API_URL:-https://skills.sh}
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL:-https://registry.modelcontextprotocol.io}
       BROWSERLESS_URL: ${BROWSERLESS_URL:-ws://browserless:3000}
       BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN:-bibu-browserless}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

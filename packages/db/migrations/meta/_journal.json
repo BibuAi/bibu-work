@@ -71,6 +71,20 @@
       "when": 1794793209843,
       "tag": "0009_legacy_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794822459748,
+      "tag": "0010_skills",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794822857725,
+      "tag": "0011_mcp_oauth",
+      "breakpoints": true
     }
   ]
 }

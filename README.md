@@ -126,6 +126,16 @@ pnpm --filter @bibu/db generate # Migration aus dem Schema erzeugen
 
 Kosten werden mit Listenpreisen geschätzt (im Admin Bereich änderbar), damit Budget und Kostenspitzen greifen.
 
+## Skills und MCP Server
+
+Unter Erweiterungen gibt es einen Marktplatz mit drei Bereichen:
+
+- **Skills** von [skills.sh](https://skills.sh): suchen, ansehen und mit einem Klick installieren. Der Inhalt kommt direkt aus dem GitHub Repository des Skills. Eigene Skills legst du im Editor an oder lädst sie über einen GitHub Link (`owner/repo/skill` oder `https://github.com/owner/repo/tree/main/skills/name`). Der Agent sieht Name und Beschreibung jedes aktiven Skills und lädt die Anweisungen mit `use_skill`, sobald eine Aufgabe passt.
+- **MCP Server** aus der [offiziellen Registry](https://registry.modelcontextprotocol.io): mit einem Klick verbinden. Braucht ein Server einen Schlüssel, fragt ein kurzer Dialog danach. Verlangt er eine Anmeldung (OAuth), leitet BibuWork einmal zur Anmeldeseite des Anbieters und zurück. Eigene Server trägst du wie bisher mit Adresse und Headern ein.
+- **Plugins** wie unten beschrieben.
+
+Die Installation eines Skills fragt standardmäßig einmal nach (Regel „Skills installieren“). `GITHUB_TOKEN` ist optional und hebt nur das Abruflimit von GitHub an.
+
 ## Plugins
 
 Ein Plugin ist ein Ordner mit `plugin.json`:
@@ -166,6 +176,7 @@ Kurz, ausführlich in [SECURITY.md](SECURITY.md) und [docs/decisions.md](docs/de
 - **Plugins nur neben dem Core.** Plugins laufen nur auf einem Runner, der das Datenvolume mit dem Core teilt. Der Ordner Beobachter sieht nur Dateien auf dem Volume des Core.
 - **ChatGPT Endpunkt inoffiziell.** Er kann sich ohne Ankündigung ändern.
 - **Rohe IP Adressen.** Der Modus „Offen“ lässt keine rohen IP Adressen zu, nur Namen.
+- **MCP nur entfernt.** Der Marktplatz verbindet nur Server mit Streamable HTTP oder SSE. Lokale MCP Pakete (npm, pip, Docker) laufen nicht. Für OAuth muss die Rückruf Adresse unter `APP_URL` für den Anbieter zulässig sein, manche verlangen `https`.
 - **Firecrawl und Browserless gehen direkt ins Internet.** Sie liegen in eigenen Netzen ohne Zugriff auf Datenbank, Runner oder Boxen, ihr ausgehender Verkehr läuft aber noch nicht über Squid.
 
 ## Lizenz

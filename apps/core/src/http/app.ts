@@ -1,3 +1,4 @@
+import { skillRoutes } from "./routes/skills";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { auth } from "../auth";
@@ -52,6 +53,7 @@ export function createApp() {
   authed.route("/automations", automationRoutes);
   authed.route("/mcp", mcpRoutes);
   authed.route("/plugins", pluginRoutes);
+  authed.route("/skills", skillRoutes);
   const admin = new Hono<AppEnv>();
   admin.use("*", requireAdmin);
   admin.route("/", adminRoutes);

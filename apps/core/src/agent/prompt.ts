@@ -4,6 +4,7 @@ import { permissionModeLabels, type PermissionMode } from "@bibu/shared";
 import { db } from "../db";
 import { getUserSettings } from "../services/settings";
 import { enabledPlugins } from "../services/plugins";
+import { enabledSkills } from "../services/skills";
 import type { ToolDef } from "../tools/types";
 
 export async function buildSystemPrompt(opts: {
@@ -13,10 +14,11 @@ export async function buildSystemPrompt(opts: {
   tools: Map<string, ToolDef>;
 }): Promise<string> {
   const { thread } = opts;
-  const [settings, project, plugins] = await Promise.all([
+  const [settings, project, plugins, skillList] = await Promise.all([
     getUserSettings(opts.userId),
     thread.projectId ? db.select().from(projects).where(and(eq(projects.id, thread.projectId), eq(projects.userId, opts.userId))).then((r) => r[0] ?? null) : null,
     enabledPlugins(opts.userId),
+    opts.tools.has("use_skill") ? enabledSkills(opts.userId) : Promise.resolve([]),
   ]);
   const mems = settings.memoryEnabled
     ? await db
@@ -55,6 +57,10 @@ export async function buildSystemPrompt(opts: {
   if (pluginInstr.length) {
     lines.push("", "Anweisungen aus Plugins:");
     for (const p of pluginInstr) lines.push(`## ${p.name}`, p.manifest.instructions.trim());
+  }
+  if (skillList.length) {
+    lines.push("", "Skills: Installierte Fähigkeiten mit eigenen Anweisungen. Wenn eine Aufgabe zu einem Skill passt, lade ihn zuerst mit use_skill und folge seinen Anweisungen.");
+    for (const s of skillList.slice(0, 60)) lines.push(`- ${s.name}: ${s.description.replace(/\s+/g, " ").slice(0, 300)}`);
   }
   return lines.join("\n");
 }

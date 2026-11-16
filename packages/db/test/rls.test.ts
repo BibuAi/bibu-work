@@ -13,6 +13,7 @@ import {
   messages,
   notifications,
   projects,
+  skills,
   terminalLog,
   threads,
   usage,
@@ -57,6 +58,7 @@ async function seed(t: TestDb, uid: string) {
     await t.db.insert(automations).values({ userId: uid, kind: "webhook", name: `hook ${uid}`, config: {}, webhookToken: `tok-${uid}` });
     await t.db.insert(userSettings).values({ userId: uid });
     await t.db.insert(chatgptTokens).values({ userId: uid, accessTokenEnc: "x", refreshTokenEnc: "y", idTokenEnc: "z" });
+    await t.db.insert(skills).values({ userId: uid, name: `skill-${uid}`, description: "d", source: "custom", instructions: `anleitung ${uid}` });
     return { project: p!, thread: th!, job: j! };
   });
 }
@@ -80,7 +82,7 @@ describe.skipIf(!ADMIN_URL)("Row Level Security", () => {
     await t?.drop();
   });
 
-  const tables = { projects, threads, jobs, messages, jobCheckpoints, auditLog, usage, memories, files, inbox, notifications, terminalLog, automations, userSettings, chatgptTokens };
+  const tables = { projects, threads, jobs, messages, jobCheckpoints, auditLog, usage, memories, files, inbox, notifications, terminalLog, automations, userSettings, chatgptTokens, skills };
 
   it("Nutzer A sieht in keiner Tabelle Zeilen von B", async () => {
     await withUser(A, async () => {

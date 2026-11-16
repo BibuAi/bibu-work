@@ -37,6 +37,15 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 | 7 | Sortierbare Threads, Workflow Canvas, eigener ChatGPT Login | erledigt |
 | 8 | Lizenz, README, SECURITY, CONTRIBUTING | erledigt |
 
+## Nach Runde 2
+
+| Thema | Stand |
+| --- | --- |
+| Berechtigung als Menü in der Chatbar, Lucide Icons, schnellere Animationen | erledigt |
+| Animierte Aktionen (Flamme für Firecrawl und eigene Bewegung pro Werkzeug) | erledigt |
+| Skill Marktplatz mit skills.sh, Installation aus GitHub, eigene Skills | erledigt |
+| MCP Marktplatz mit offizieller Registry, Schlüssel Dialog, OAuth Anmeldung | erledigt |
+
 ## Offen nach Runde 2
 
 - VM Backend hinter `BoxBackend` (Firecracker oder QEMU), Runner bekommt dafür `/dev/kvm`.
@@ -44,3 +53,5 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 - Live Ansicht des Bildschirms per VNC statt Einzelbildern.
 - Plugins und Ordner Beobachter auch auf Runnern ohne geteiltes Datenvolume.
 - DNS der Box Netze auf einen eigenen Resolver begrenzen.
+- Lokale MCP Pakete (npm, pip, Docker) in einer Box starten, damit auch Server ohne entfernten Zugang laufen.
+- Beschreibungen in der Skill Suche, solange skills.sh sie nicht in der öffentlichen Suche liefert.

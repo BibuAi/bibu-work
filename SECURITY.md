@@ -12,6 +12,8 @@ Bitte melde Sicherheitslücken nicht als öffentliches Issue. Nutze die private 
 - Code in einer Box erreicht den Host, die Datenbank, den Core, den Runner, den Docker Wächter, eine andere Box oder private Adressbereiche.
 - Ein kritischer Werkzeugaufruf läuft ohne die nötige Freigabe, oder der Kill Switch hält etwas nicht an.
 - Schlüssel, Tokens oder Passwörter gelangen in eine Box, ins Protokoll oder an einen anderen Nutzer.
+- Ein Skill kann Dateien außerhalb seines Ordners schreiben, ohne Freigabe installiert werden oder bei einem anderen Nutzer auftauchen.
+- Ein MCP Rückruf verbindet ein fremdes Konto oder Tokens tauchen unverschlüsselt auf.
 - Ein Runner kann sich ohne gültiges Token anmelden, sich selbst Labels geben oder Threads eines privaten Projekts außerhalb eines privat Runners ausführen.
 - Über den Docker Wächter lässt sich ein privilegierter Container, ein Host Mount oder ein Exec in einen fremden Container erzeugen.
 
@@ -25,6 +27,8 @@ Bitte melde Sicherheitslücken nicht als öffentliches Issue. Nutze die private 
 | Docker Zugriff | Wächter mit Endpunkt und Feld Allowlist, nur Boxen dieses Runners | `apps/runner/test/guard-policy.test.ts`, `apps/runner/test/guard-server.test.ts` |
 | Boxen | uid 1000, keine Capabilities, eigenes Netz, Squid, kein Schlüssel, kurzes Lauf Token | `tests/e2e/isolation.e2e.test.ts`, `apps/core/test/boxtoken.test.ts` |
 | Runner | Token pro Runner nur als Hash, Labels vom Admin, Sperren, Privat Trennung | `apps/core/test/runners.test.ts`, `tests/e2e/nebenkosten.e2e.test.ts` |
+| Skills | Installation nach Richtlinie, Pfade und Größen geprüft, getrennt pro Nutzer, Skripte nur in der Box | `apps/core/test/skills.test.ts`, `packages/db/test/rls.test.ts` |
+| MCP Anmeldung | OAuth mit PKCE, `state` an Server und Nutzer gebunden, Tokens verschlüsselt, keine Header Injection aus der Registry | `apps/core/test/mcp.test.ts` |
 | ChatGPT Anmeldung | Eigene Anmeldung, Tokens nur verschlüsselt, keine fremde Anmeldedatei | `apps/core/test/chatgpt.test.ts` |
 | Repository | Keine Geheimnisse im Repo, gitleaks vor jedem Push | `.gitignore`, CI |
 
