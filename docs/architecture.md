@@ -89,19 +89,20 @@ Jeder Thread hat einen Mode, der festlegt, welche Werkzeuge es dort gibt.
 
 | Stufe | Werkzeug | Regel |
 | --- | --- | --- |
-| Text | Firecrawl, nur Text lesen | Immer erlaubt |
-| Browser | Browserless, isolierte Sitzung | Pro Thread einschalten |
-| Bildschirm | Ganze Oberfläche | Standard aus, jedes Mal mit Freigabe, spätere Version |
+| Text | Firecrawl, nur Text lesen, Dateien | Immer erlaubt |
+| Browser | Browserless, isolierte Sitzung, MCP | Pro Thread einschalten |
+| Voll | Shell in der Box, Plugins | Pro Thread einschalten |
+| Bildschirm | Desktop in der Box mit Maus und Tastatur | Standard aus, nur vom Admin pro Nutzer freischaltbar, jede Sitzung mit Freigabe und Zeitlimit |
 
 - Nicht erlaubte Werkzeuge sind im Thread gar nicht vorhanden, das wird technisch erzwungen.
-- Kritische Aktionen wie Senden oder Löschen brauchen immer eine Freigabe.
+- Kritische Aktionen wie Senden oder Löschen fragen standardmäßig nach. Pro Aufruf entscheidet die Richtlinie aus Thread, Nutzer und Admin über erlauben, fragen oder verbieten, ein Verbot des Admins gilt immer.
 - Jede Stufe, die der Agent höher geht, steht im Protokoll.
 
 ### Boxen
 
 - Eine Box pro Thread, ein gehärteter Container ohne Docker Socket, mit Limits für Rechenzeit, Speicher und Laufzeit.
 - Die Box stoppt, wenn nichts mehr zu tun ist, und bekommt nie Passwörter, nur ein kurzes Token pro Lauf.
-- Echte VMs, zum Beispiel mit Firecracker oder QEMU, folgen als spätere Stufe hinter derselben Schnittstelle.
+- Echte VMs, zum Beispiel mit Firecracker oder QEMU, folgen als spätere Stufe hinter derselben Schnittstelle. Die Schnittstelle `BoxBackend` und die KVM Erkennung stehen, Docker ist das einzige Backend.
 
 ### Firecrawl und Browserless
 
@@ -109,7 +110,7 @@ Firecrawl und Browserless sind eigene Instanzen und laufen nicht in jeder Box. E
 
 - Beide laufen als eigene Dienste in der Ausführungsebene und werden von allen Threads gemeinsam genutzt.
 - Die Box ruft sie nie direkt auf. Der Aufruf geht über den Permission Broker, und nur wenn der Mode des Threads das Werkzeug erlaubt.
-- Beide sind genauso abgeschottet wie die Boxen. Sie haben ein eigenes Netz ohne Zugriff auf Server, Heimnetz oder andere Geräte, feste Limits und ausgehenden Verkehr nur über den Proxy mit Liste.
+- Beide liegen in eigenen Netzen ohne Zugriff auf Datenbank, Runner oder Boxen, nur der Core erreicht sie. Sie haben feste Limits. Ihr ausgehender Verkehr geht heute direkt ins Internet und noch nicht über den Proxy mit Liste.
 - Firecrawl liefert nur Text zurück. Browserless öffnet pro Thread eine eigene Sitzung mit frischem Profil, ohne gemeinsame Cookies, ohne Downloads. Die Sitzung wird am Ende gelöscht.
 - Die Zahl gleichzeitiger Sitzungen ist begrenzt, weitere warten in einer Schlange.
 - Auf einem Runner mit privaten Daten laufen sie nicht mit. Sie stehen auf einem eigenen Runner, damit private Daten und Internet getrennt bleiben.
@@ -118,7 +119,7 @@ Firecrawl und Browserless sind eigene Instanzen und laufen nicht in jeder Box. E
 
 - Ein Runner ist ein kleiner Dienst auf einem Server. Er baut die Verbindung selbst zum Core auf und holt Aufträge ab.
 - Jeder Runner hat Labels wie cloud oder home und Fähigkeiten wie Docker oder VM. Der Core wählt beim Start eines Threads den passenden Runner.
-- In der ersten Version läuft ein lokaler Runner auf demselben Server, schon über dieselbe Schnittstelle wie spätere Runner.
+- Ein lokaler Runner läuft im selben Stack, weitere Runner melden sich mit eigenem Token über den Port 4001 im privaten Netz. Der Admin vergibt Labels, ein Thread und ein Projekt bleiben auf ihrem Runner.
 
 ## Netz, Sicherheit und Betrieb
 
@@ -135,7 +136,7 @@ Nichts von außen kommt in Box, Netz oder PC. Alle Verbindungen gehen von innen 
 - Server und Runner hängen in einem privaten Netz. Das kann ein lokales Netz, WireGuard oder jedes andere VPN sein. BibuWork hängt von keinem bestimmten Produkt ab, damit jeder es selbst einrichten kann.
 - Der Standard ist das lokale Netz.
 - Runner zu Hause stehen in einem eigenen Netz ohne Zugriff auf andere Geräte. Boxen erreichen nur ausdrückliche Freigaben wie das Proton Drive.
-- Ausgehender Verkehr der Boxen läuft über einen Proxy mit Liste, zum Beispiel Squid. Private Adressbereiche sind gesperrt.
+- Ausgehender Verkehr der Boxen läuft über Squid, entweder nur zu einer Liste von Domains oder offen ins öffentliche Internet. Private Adressbereiche, Host und Metadaten sind immer gesperrt. Jede Box hat ein eigenes internes Netz.
 - Alle API Aufrufe an Modelle gehen nur nach außen.
 
 ### Schutz im Betrieb

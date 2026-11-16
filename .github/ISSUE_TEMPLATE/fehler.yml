@@ -1,0 +1,45 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie beschrieben
+labels: ["fehler"]
+body:
+  - type: markdown
+    attributes:
+      value: Danke für die Meldung. Bitte keine Schlüssel, Tokens oder persönlichen Daten einfügen.
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du getan, was hast du erwartet, was ist stattdessen passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      placeholder: |
+        1. Thread im Mode Voll anlegen
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version oder Commit
+    validations:
+      required: true
+  - type: dropdown
+    id: betrieb
+    attributes:
+      label: Betrieb
+      options:
+        - Docker Compose
+        - Dokploy
+        - Entwicklung lokal
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Auszug aus `docker compose logs core runner`, ohne Geheimnisse.
+      render: text

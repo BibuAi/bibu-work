@@ -35,4 +35,12 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 | 5 | Bildschirm Stufe mit Desktop Box | erledigt |
 | 6 | VM Schnittstelle hinter RunnerClient | erledigt |
 | 7 | Sortierbare Threads, Workflow Canvas, eigener ChatGPT Login | erledigt |
-| 8 | Lizenz, README, SECURITY, CONTRIBUTING | offen |
+| 8 | Lizenz, README, SECURITY, CONTRIBUTING | erledigt |
+
+## Offen nach Runde 2
+
+- VM Backend hinter `BoxBackend` (Firecracker oder QEMU), Runner bekommt dafür `/dev/kvm`.
+- Ausgehender Verkehr von Firecrawl und Browserless über Squid statt direkt.
+- Live Ansicht des Bildschirms per VNC statt Einzelbildern.
+- Plugins und Ordner Beobachter auch auf Runnern ohne geteiltes Datenvolume.
+- DNS der Box Netze auf einen eigenen Resolver begrenzen.

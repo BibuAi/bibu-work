@@ -1,0 +1,22 @@
+name: Funktion vorschlagen
+description: Eine Idee für BibuWork
+labels: ["wunsch"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Welches Problem soll gelöst werden?
+    validations:
+      required: true
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Vorschlag
+      description: Wie könnte es aussehen? Was soll ausdrücklich nicht passieren?
+    validations:
+      required: true
+  - type: textarea
+    id: sicherheit
+    attributes:
+      label: Auswirkung auf Sicherheit und Datenschutz
+      description: Braucht die Funktion neue Rechte, Netzzugang oder Daten anderer Nutzer?
