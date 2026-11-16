@@ -8,25 +8,9 @@ import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 import { Menu } from "../ui";
 import { HtmlCard } from "./HtmlCard";
+import { ToolGlyph } from "./ToolGlyph";
 
 export type OpenTarget = { kind: "file"; file: FileDTO } | { kind: "html"; title: string; html: string } | { kind: "path"; path: string };
-
-const toolIcon: Record<string, IconName> = {
-  screen: "monitor",
-  send_email: "mail",
-  shell: "terminal",
-  read_file: "file",
-  write_file: "edit",
-  list_files: "folder",
-  share_file: "file",
-  web_fetch: "globe",
-  web_search: "search",
-  browser: "globe",
-  render_html: "canvas",
-  export_docx: "file",
-  remember: "brain",
-  schedule_wakeup: "clock",
-};
 
 const toolLabel: Record<string, [string, string]> = {
   shell: ["Führt Befehl aus", "Befehl ausgeführt"],
@@ -34,11 +18,14 @@ const toolLabel: Record<string, [string, string]> = {
   write_file: ["Schreibt Datei", "Datei geschrieben"],
   list_files: ["Sieht Dateien an", "Dateien angesehen"],
   share_file: ["Teilt Datei", "Datei geteilt"],
-  web_fetch: ["Liest Webseite", "Webseite gelesen"],
-  web_search: ["Sucht im Web", "Im Web gesucht"],
+  web_fetch: ["Firecrawl liest Webseite", "Webseite gelesen"],
+  web_search: ["Firecrawl sucht im Web", "Im Web gesucht"],
   browser: ["Nutzt Browser", "Browser genutzt"],
   screen: ["Bedient den Bildschirm", "Bildschirm bedient"],
   send_email: ["Bereitet Mail vor", "Mail"],
+  request_mode: ["Fragt nach mehr Rechten", "Mehr Rechte angefragt"],
+  use_skill: ["Lädt Skill", "Skill geladen"],
+  read_skill_file: ["Liest Skill Datei", "Skill Datei gelesen"],
   render_html: ["Baut Ansicht", "Ansicht erstellt"],
   export_docx: ["Erstellt Word Dokument", "Word Dokument erstellt"],
   remember: ["Merkt sich etwas", "Gemerkt"],
@@ -54,7 +41,7 @@ function labelFor(c: ToolCallPart): string {
 
 function metaFor(c: ToolCallPart): string {
   const i = (c.input ?? {}) as Record<string, unknown>;
-  const v = i.command ?? i.url ?? i.query ?? i.path ?? i.filename ?? i.title ?? (i.action ? `${String(i.action)} ${String(i.url ?? i.selector ?? i.text ?? "")}` : "");
+  const v = i.command ?? i.url ?? i.query ?? i.path ?? i.filename ?? i.title ?? i.name ?? (i.action ? `${String(i.action)} ${String(i.url ?? i.selector ?? i.text ?? "")}` : "");
   return String(v).split("\n")[0]?.slice(0, 120) ?? "";
 }
 
@@ -65,7 +52,7 @@ function Step({ c }: { c: ToolCallPart }) {
   return (
     <div className={`step${open ? "" : " closed"}`}>
       <button className="step-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="step-ic"><Icon name={toolIcon[c.toolName] ?? (c.toolName.startsWith("mcp__") ? "plug" : "box")} /></span>
+        <span className="step-ic"><ToolGlyph toolName={c.toolName} active={c.status === "running"} /></span>
         <span className="step-label">{labelFor(c)}</span>
         <span className="step-meta">{metaFor(c)}</span>
         <span className="step-state">{c.status === "running" ? <span className="spin" /> : c.status === "waiting" ? <Icon name="shield" className="wait" /> : c.status === "pending" ? <Icon name="clock" className="wait" /> : c.status === "error" ? <Icon name="x" className="err" /> : <Icon name="check" />}</span>
@@ -228,7 +215,7 @@ function BotBlock({ ms, job, files, onOpen, streamingId, autoOpen, threadId, onR
         {showWork && (
           <div className={`work${open ? "" : " closed"}${running ? "" : " done"}${paused || waiting ? " paused" : ""}`}>
             <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <span className="work-spin"><span className="spin" /></span>
+              <span className="work-spin">{runningStep?.kind === "step" ? <ToolGlyph key={runningStep.c.toolName} toolName={runningStep.c.toolName} active /> : <span className="spin" />}</span>
               <span className="work-label" key={label}>{label}</span>
               <Icon name="chev" className="chev" />
             </button>

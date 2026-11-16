@@ -172,3 +172,43 @@ body:has(.auth-page) { overflow: auto; }
 @media (max-width: 560px) {
   .sugg button { border-radius: 14px; }
 }
+
+.glyph { position: relative; display: grid; place-items: center; width: 16px; height: 16px; color: inherit; }
+.glyph .i { width: 15px; height: 15px; transform-box: fill-box; transition: color .15s var(--ease); }
+.glyph.on[data-tone="fire"] { color: #E8590C; }
+.glyph.on[data-tone="warn"] { color: var(--warn); }
+.glyph.on[data-tone="accent"] { color: #7048E8; }
+.glyph.on { color: var(--ink); }
+.glyph.on[data-motion="flame"] .i { transform-origin: 50% 100%; animation: gFlame .7s ease-in-out infinite alternate; }
+.glyph.on[data-motion="flame"]::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 10px; height: 4px; margin-left: -5px; border-radius: 50%; background: #FFB24A; filter: blur(3px); opacity: .55; animation: gGlow .7s ease-in-out infinite alternate; }
+.glyph.on[data-motion="spin"] .i { animation: gSpin 2.4s linear infinite; }
+.glyph.on[data-motion="type"]::after { content: ""; position: absolute; right: 2px; bottom: 4px; width: 4px; height: 1.5px; border-radius: 1px; background: currentColor; animation: gBlink .9s steps(1) infinite; }
+.glyph.on[data-motion="write"] .i { transform-origin: 20% 80%; animation: gWrite .55s ease-in-out infinite alternate; }
+.glyph.on[data-motion="fly"] .i { animation: gFly 1.1s cubic-bezier(.5, 0, .5, 1) infinite; }
+.glyph.on[data-motion="scan"] .i { animation: gScan 1.2s ease-in-out infinite; }
+.glyph.on[data-motion="pulse"] .i { animation: gPulse 1s ease-in-out infinite; }
+.glyph.on[data-motion="ring"] .i { transform-origin: 50% 20%; animation: gRing 1.2s ease-in-out infinite; }
+.glyph.on[data-motion="glide"] .i { animation: gGlide 1.4s ease-in-out infinite; }
+.glyph.on[data-motion="plug"] .i { animation: gPlug .9s ease-in-out infinite; }
+.glyph.on[data-motion="twinkle"] .i { animation: gTwinkle 1.1s ease-in-out infinite; }
+.glyph.on[data-motion="bob"] .i { animation: gBob .9s ease-in-out infinite; }
+.step-ic .glyph { animation: pop .18s var(--ease) both; }
+.work-spin { width: 16px; height: 16px; }
+.work-spin .glyph { animation: pop .18s var(--ease) both; }
+.work-spin .glyph .i { width: 14px; height: 14px; }
+@keyframes gFlame { 0% { transform: scale(1, 1) rotate(-3deg); } 50% { transform: scale(.94, 1.1) rotate(2deg); } 100% { transform: scale(1.04, .96) rotate(-1deg); } }
+@keyframes gGlow { from { opacity: .35; transform: scaleX(.8); } to { opacity: .7; transform: scaleX(1.1); } }
+@keyframes gSpin { to { transform: rotate(360deg); } }
+@keyframes gBlink { 50% { opacity: 0; } }
+@keyframes gWrite { from { transform: rotate(-8deg) translate(-1px, 0); } to { transform: rotate(4deg) translate(1px, -1px); } }
+@keyframes gFly { 0% { transform: translate(0, 0); opacity: 1; } 45% { transform: translate(5px, -5px); opacity: 0; } 46% { transform: translate(-5px, 5px); opacity: 0; } 100% { transform: translate(0, 0); opacity: 1; } }
+@keyframes gScan { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1.5px); } }
+@keyframes gPulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.86); opacity: .7; } }
+@keyframes gRing { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-12deg); } 20%, 40% { transform: rotate(12deg); } }
+@keyframes gGlide { 0%, 100% { transform: translate(0, 0); } 30% { transform: translate(3px, 2px); } 60% { transform: translate(-2px, 3px); } }
+@keyframes gPlug { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+@keyframes gTwinkle { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(.82) rotate(12deg); opacity: .75; } }
+@keyframes gBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@media (prefers-reduced-motion: reduce) {
+  .glyph .i, .glyph::after { animation: none !important; }
+}
