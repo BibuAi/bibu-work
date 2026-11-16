@@ -257,7 +257,7 @@ export async function execInBox(req: ExecRequest, onOutput: (stream: "stdout" | 
   const container = docker.getContainer(info.Id);
   const exec = await container.exec({
     Cmd: ["setsid", "--wait", "bash", "-c", 'echo $$ > "$BIBU_PIDFILE"; exec timeout --signal=KILL "$BIBU_TIMEOUT" bash -lc \'mkdir -p "$BIBU_CWD" && cd "$BIBU_CWD" && eval "$BIBU_CMD"\''],
-    Env: [...Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${v}`), `BIBU_CMD=${req.command}`, `BIBU_CWD=${cwd}`, `BIBU_PIDFILE=${pidFile(req.execId)}`, `BIBU_TIMEOUT=${req.timeoutSec}s`],
+    Env: [...Object.entries(req.env ?? {}).map(([k, v]) => `${k}=${v}`), `BIBU_API=${env.boxApiUrl}`, `BIBU_CMD=${req.command}`, `BIBU_CWD=${cwd}`, `BIBU_PIDFILE=${pidFile(req.execId)}`, `BIBU_TIMEOUT=${req.timeoutSec}s`],
     AttachStdout: true,
     AttachStderr: true,
     AttachStdin: req.stdin !== undefined,

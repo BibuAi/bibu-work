@@ -38,6 +38,12 @@ export function emailAvailable(): boolean {
   return mailer !== null;
 }
 
+export async function sendEmail(opts: { to: string; subject: string; text: string }): Promise<string> {
+  if (!mailer) throw new Error("Der Admin hat keinen SMTP Server eingerichtet");
+  const info = await mailer.sendMail({ from: env.SMTP_FROM, to: opts.to, subject: opts.subject, text: opts.text });
+  return String(info.messageId ?? "");
+}
+
 async function sendPush(userId: string, payload: { title: string; body: string; url: string }): Promise<void> {
   if (!vapid) return;
   const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));

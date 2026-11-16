@@ -86,6 +86,8 @@ export type ThreadDTO = {
   pinned: boolean;
   runnerId: string | null;
   networkMode: "none" | "list" | "open" | null;
+  runnerLabels: string[];
+  parentThreadId: string | null;
   createdAt: string;
   updatedAt: string;
   lastActivityAt: string;
@@ -95,6 +97,8 @@ export type ProjectDTO = {
   id: string;
   name: string;
   instructions: string;
+  private: boolean;
+  runnerId: string | null;
   createdAt: string;
 };
 

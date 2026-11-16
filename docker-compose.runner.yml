@@ -1,0 +1,164 @@
+name: bibuwork-runner
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  docker-guard:
+    build:
+      context: .
+      target: runner
+    image: bibuwork-runner:latest
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    command: ["node", "--enable-source-maps", "dist/guard.js"]
+    environment:
+      GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
+      GUARD_RUNNER_ID: ${RUNNER_ID:?RUNNER_ID fehlt}
+      GUARD_IMAGES: ${BOX_IMAGE:-bibuwork-box:latest}
+      GUARD_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibu-runner-data}
+      GUARD_MOUNT_MODE: volume
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+    networks: [dockerapi]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2375/_ping',{headers:{'x-bibu-guard':process.env.GUARD_TOKEN}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging: *logging
+
+  runner:
+    image: bibuwork-runner:latest
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    environment:
+      CORE_URL: ${CORE_URL:?CORE_URL fehlt}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
+      RUNNER_ID: ${RUNNER_ID:?RUNNER_ID fehlt}
+      RUNNER_NAME: ${RUNNER_NAME:-Runner}
+      RUNNER_LABELS: ${RUNNER_LABELS:-}
+      DATA_DIR: /data
+      RUNNER_SHARED_DATA: "false"
+      DOCKER_HOST: tcp://docker-guard:2375
+      DOCKER_GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
+      EGRESS_CONFIG_DIR: /egress
+      BOX_IMAGE: ${BOX_IMAGE:-bibuwork-box:latest}
+      BOX_MOUNT_MODE: volume
+      BIBU_DATA_VOLUME: ${BIBU_DATA_VOLUME:-bibu-runner-data}
+      BOX_SUBNET_POOL: ${BOX_SUBNET_POOL:-10.213.0.0/16}
+      BOX_IDLE_MINUTES: ${BOX_IDLE_MINUTES:-15}
+      BOX_MEMORY_MB: ${BOX_MEMORY_MB:-2048}
+      BOX_CPUS: ${BOX_CPUS:-2}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - runner-data:/data
+      - egress-config:/egress
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 256
+    networks: [dockerapi, uplink]
+    depends_on:
+      docker-guard:
+        condition: service_healthy
+    logging: *logging
+
+  egress-list:
+    build:
+      context: .
+      target: egress
+    image: bibuwork-egress:latest
+    profiles: ["egress"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    labels:
+      bibu.egress: list
+      bibu.runner: ${RUNNER_ID:?RUNNER_ID fehlt}
+    environment:
+      EGRESS_MODE: list
+      EGRESS_CORE_API: ${EGRESS_CORE_API:-}
+    volumes:
+      - egress-config:/etc/bibu-egress-config:ro
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [egress-out]
+    logging: *logging
+
+  egress-open:
+    image: bibuwork-egress:latest
+    pull_policy: never
+    profiles: ["egress"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    labels:
+      bibu.egress: open
+      bibu.runner: ${RUNNER_ID:?RUNNER_ID fehlt}
+    environment:
+      EGRESS_MODE: open
+      EGRESS_CORE_API: ${EGRESS_CORE_API:-}
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [egress-out]
+    depends_on:
+      egress-list:
+        condition: service_started
+    logging: *logging
+
+  box-image:
+    build:
+      context: box
+    image: ${BOX_IMAGE:-bibuwork-box:latest}
+    restart: "no"
+    entrypoint: ["true"]
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+networks:
+  dockerapi:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.216}.1.0/24
+  uplink:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.216}.2.0/24
+  egress-out:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.216}.3.0/24
+
+volumes:
+  runner-data:
+    name: ${BIBU_DATA_VOLUME:-bibu-runner-data}
+  egress-config:

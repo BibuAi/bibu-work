@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 
 const Env = z.object({
-  CORE_URL: z.string().default("ws://core:4000/runner/ws"),
+  CORE_URL: z.string().default("ws://core:4001/runner/ws"),
   RUNNER_TOKEN: z.string().min(8),
   RUNNER_ID: z.string().default(os.hostname()),
   RUNNER_NAME: z.string().default("Lokaler Runner"),
@@ -17,6 +17,8 @@ const Env = z.object({
   BOX_MEMORY_MB: z.coerce.number().default(2048),
   BOX_CPUS: z.coerce.number().default(2),
   BOX_USER: z.string().default("1000:1000"),
+  BOX_API_URL: z.string().optional(),
+  RUNNER_SHARED_DATA: z.enum(["true", "false"]).default("false"),
   BOX_PIDS: z.coerce.number().int().default(512),
   BOX_SUBNET_POOL: z.string().default("10.213.0.0/16"),
   EGRESS_CONFIG_DIR: z.string().default("/egress"),
@@ -33,4 +35,5 @@ export const env = {
   DATA_DIR: path.resolve(parsed.DATA_DIR),
   HOST_DATA_DIR: parsed.HOST_DATA_DIR ? path.resolve(parsed.HOST_DATA_DIR) : path.resolve(parsed.DATA_DIR),
   labels: parsed.RUNNER_LABELS.split(",").map((s) => s.trim()).filter(Boolean),
+  boxApiUrl: parsed.BOX_API_URL ?? `${new URL(parsed.CORE_URL.replace(/^ws/, "http")).origin}/box-api`,
 };

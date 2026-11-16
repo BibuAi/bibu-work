@@ -101,6 +101,16 @@ pnpm typecheck                  # alle Pakete
 pnpm --filter @bibu/db generate # Migration aus dem Schema erzeugen
 ```
 
+## Weitere Runner
+
+Ein Runner auf einem anderen Rechner (NAS, Server in der Cloud, alter Laptop) verbindet sich selbst zum Core. Der Core braucht dafür nur den Port 4001 auf einer Adresse in deinem privaten Netz:
+
+1. Auf dem Core in `.env` `CORE_RUNNER_BIND` auf die Adresse im privaten Netz setzen (zum Beispiel die WireGuard oder Tailscale Adresse), Stack neu starten.
+2. Im Admin Bereich unter Runner einen Runner mit Namen und Labels anlegen. Das Token erscheint einmal zusammen mit einem fertigen Startbefehl.
+3. Auf dem anderen Rechner das Repo klonen und den Befehl ausführen. Er nutzt `docker-compose.runner.yml` mit eigenem Docker Wächter und, außer bei privat Runnern, eigenen Egress Proxies.
+
+Das Label `privat` bedeutet: kein Internet, keine Web und Browser Werkzeuge, und nur private Projekte laufen dort. Dateien bleiben auf dem Runner, der Core holt sie über die Runner Verbindung.
+
 ## Modelle
 
 - **ChatGPT Konto:** Einstellungen, Modell, ChatGPT Konto, Code anfordern. Den Code auf der angezeigten Seite von OpenAI eingeben. Die Tokens liegen verschlüsselt in der Datenbank und werden automatisch erneuert. Der Endpunkt ist nicht offiziell dokumentiert und folgt dem Codex CLI. Ändert er sich, lassen sich `CHATGPT_BASE_URL` und `CHATGPT_CLIENT_VERSION` anpassen oder der Transport im Core austauschen (`apps/core/src/models/chatgpt/transport.ts`).

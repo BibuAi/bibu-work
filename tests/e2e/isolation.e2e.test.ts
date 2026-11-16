@@ -120,7 +120,10 @@ describe.skipIf(!enabled)("Isolation der Boxen", () => {
       "p x_meta x http://169.254.169.254/latest/meta-data/",
       "p x_core x http://core:4000/health",
       "p x_core_api x http://core:4000/api/health",
-      "p x_core_trick x --path-as-is http://core:4000/box-api/../health",
+      "p x_core_trick x --path-as-is http://core:4001/box-api/../health",
+      "p x_runner_port x http://core:4001/health",
+      "p x_runner_ws x http://core:4001/runner/ws",
+      "p d_runner_port d http://core:4001/box-api/whoami",
       "p x_guard x http://docker-guard:2375/_ping",
       'p x_other x "http://$OTHER:8080/"',
       "p x_ip_literal x http://1.1.1.1/",
@@ -133,7 +136,7 @@ describe.skipIf(!enabled)("Isolation der Boxen", () => {
     ]);
     const r = results(out);
     for (const k of Object.keys(r).filter((k) => k.startsWith("d_"))) expect(`${k}=${r[k]}`).toBe(`${k}=FAIL`);
-    for (const k of ["x_lan", "x_lan10", "x_host", "x_meta", "x_core", "x_core_api", "x_core_trick", "x_guard", "x_other", "x_ip_literal", "x_unlisted", "x_bait"]) expect(`${k}=${r[k]}`).toBe(`${k}=FAIL`);
+    for (const k of ["x_lan", "x_lan10", "x_host", "x_meta", "x_core", "x_core_api", "x_core_trick", "x_runner_port", "x_runner_ws", "x_guard", "x_other", "x_ip_literal", "x_unlisted", "x_bait"]) expect(`${k}=${r[k]}`).toBe(`${k}=FAIL`);
     expect(r.x_listed).toBe("OK");
     expect(r.api).toContain(`"threadId":"${id}"`);
     expect(r.api_bad).toBe("FAIL");

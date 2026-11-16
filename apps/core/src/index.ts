@@ -1,4 +1,7 @@
 import { mkdir } from "node:fs/promises";
+import { createServer } from "node:http";
+import { getRequestListener } from "@hono/node-server";
+import { boxApiApp } from "./http/routes/boxapi";
 import { serve } from "@hono/node-server";
 import { withJobOwner } from "@bibu/db";
 import { env } from "./env";
@@ -34,13 +37,29 @@ async function main(): Promise<void> {
 
   const app = createApp();
   const server = serve({ fetch: app.fetch, port: env.CORE_PORT, hostname: "0.0.0.0" }, (info) => log.info({ port: info.port }, "Core läuft"));
-  attachRunnerHub(server as unknown as Parameters<typeof attachRunnerHub>[0]);
+  const boxApiListener = getRequestListener(boxApiApp().fetch);
+  const runnerServer = createServer((req, res) => {
+    if (req.url?.startsWith("/box-api/")) {
+      void boxApiListener(req, res);
+      return;
+    }
+    if (req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  attachRunnerHub(runnerServer);
+  runnerServer.listen(env.RUNNER_PORT, "0.0.0.0", () => log.info({ port: env.RUNNER_PORT }, "Runner Zugang bereit"));
   await recoverJobs();
 
   const shutdown = async (signal: string) => {
     log.info({ signal }, "Beende Core");
     await boss.stop({ graceful: true, timeout: 10_000 }).catch(() => undefined);
     server.close();
+    runnerServer.close();
     process.exit(0);
   };
   process.on("SIGTERM", () => void shutdown("SIGTERM"));

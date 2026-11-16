@@ -12,6 +12,8 @@ export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   pinned: t.pinned,
   runnerId: t.runnerId,
   networkMode: t.networkMode ?? null,
+  runnerLabels: t.runnerLabels,
+  parentThreadId: t.parentThreadId ?? null,
   createdAt: t.createdAt.toISOString(),
   updatedAt: t.updatedAt.toISOString(),
   lastActivityAt: t.lastActivityAt.toISOString(),
@@ -60,6 +62,8 @@ export const projectDTO = (p: typeof projects.$inferSelect): ProjectDTO => ({
   id: p.id,
   name: p.name,
   instructions: p.instructions,
+  private: p.private,
+  runnerId: p.runnerId ?? null,
   createdAt: p.createdAt.toISOString(),
 });
 

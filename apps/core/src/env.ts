@@ -14,6 +14,7 @@ const Env = z.object({
   APP_URL: z.string().url().default("http://localhost:3000"),
   TRUSTED_ORIGINS: z.string().default(""),
   CORE_PORT: z.coerce.number().int().default(4000),
+  RUNNER_PORT: z.coerce.number().int().default(4001),
   DATA_DIR: z.string().default("./data"),
   RUNNER_TOKEN: z.string().min(8),
   ENCRYPTION_KEY: optional,
@@ -38,7 +39,6 @@ const Env = z.object({
   SMTP_URL: optional,
   SMTP_FROM: z.string().default("BibuWork <bibu@localhost>"),
   LOG_LEVEL: z.string().default("info"),
-  BOX_API_URL: z.string().default("http://core:4000/box-api"),
   MAX_UPLOAD_MB: z.coerce.number().default(50),
 });
 

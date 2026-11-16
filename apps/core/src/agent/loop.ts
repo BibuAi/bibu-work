@@ -8,7 +8,7 @@ import { ModelConfigError, resolveModel } from "../models/registry";
 import { toolsForThread } from "../tools/registry";
 import { executeTool } from "../tools/execute";
 import type { ToolContext } from "../tools/types";
-import { ensureThreadBox, runnerForThread } from "../services/workspace";
+import { ensureThreadBox, isPrivateThread, runnerForThread } from "../services/workspace";
 import { budgetState } from "../services/budget";
 import { getModelSettings } from "../services/settings";
 import { notify } from "../services/notify";
@@ -22,6 +22,7 @@ import { runModelStep } from "./step";
 import { recordUsage } from "./usage";
 import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, updateMessageParts } from "./threads";
 import { workflowStepText } from "./workflow-text";
+import { isDelegated, runDelegatedStep, type DelegatedResult } from "./delegate";
 
 type Control = "pause" | "cancel";
 const controls = new Map<string, Control>();
@@ -94,7 +95,8 @@ export async function runJob(jobId: string): Promise<void> {
     const provider = resolved.provider as ProviderId;
     let mode = thread.permissionMode;
     let liveThread = thread;
-    let tools = await toolsForThread(userId, mode);
+    const privat = await isPrivateThread(threadId, userId);
+    let tools = await toolsForThread(userId, mode, { privat });
     const workspace = workspaceFor(userId, thread);
 
     const makeCtx = (toolCallId: string): ToolContext => ({
@@ -173,11 +175,45 @@ export async function runJob(jobId: string): Promise<void> {
     if (current.workflowRunId) {
       run = (await db.select().from(workflowRuns).where(eq(workflowRuns.id, current.workflowRunId)))[0] ?? null;
       if (run) wf = (await db.select().from(workflows).where(eq(workflows.id, run.workflowId)))[0] ?? null;
-      if (run && wf && run.status === "queued") {
-        await db.update(workflowRuns).set({ status: "running" }).where(eq(workflowRuns.id, run.id));
-        await addMessage({ userId, threadId, jobId, role: "user", kind: "workflow-step", parts: [{ type: "text", text: workflowStepText(wf, run, 0) }] });
-        run = { ...run, status: "running" };
+    }
+
+    const enterStep = async (index: number): Promise<"inline" | "finished"> => {
+      if (!run || !wf) return "finished";
+      for (let i = index; i < wf.steps.length; i++) {
+        if (i !== run.currentStep) {
+          await db.update(workflowRuns).set({ currentStep: i }).where(eq(workflowRuns.id, run.id));
+          run = { ...run, currentStep: i };
+        }
+        const st = wf.steps[i];
+        if (!st) break;
+        if (!isDelegated(st)) {
+          await addMessage({ userId, threadId, jobId, role: "user", kind: "workflow-step", parts: [{ type: "text", text: workflowStepText(wf, run, i) }] });
+          return "inline";
+        }
+        await addNotice(userId, threadId, jobId, "checkpoint", `Schritt ${i + 1} „${st.title}“ läuft in einem eigenen Thread${st.runnerLabels.length ? ` auf einem Runner mit ${st.runnerLabels.join(", ")}` : ""}.`);
+        let result: DelegatedResult;
+        try {
+          result = await runDelegatedStep({ userId, parentThreadId: threadId, parentJobId: jobId, wf, run, index: i, signal: abort.signal });
+        } catch (err) {
+          if (abort.signal.aborted) throw new StopLoop("cancelled", "Vom Nutzer abgebrochen");
+          throw new StopLoop("failed", `Schritt ${i + 1} „${st.title}“: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        await addMessage({
+          userId,
+          threadId,
+          jobId,
+          role: "user",
+          kind: "workflow-step",
+          parts: [{ type: "text", text: `Ergebnis von Schritt ${i + 1} „${st.title}“ (Runner ${result.runnerName}, Thread ${result.childThreadId}):\n${result.text}` }],
+        });
       }
+      return "finished";
+    };
+
+    if (run && wf && run.status === "queued") {
+      await db.update(workflowRuns).set({ status: "running" }).where(eq(workflowRuns.id, run.id));
+      run = { ...run, status: "running" };
+      if ((await enterStep(0)) === "finished") throw new StopLoop("done", null);
     }
 
     while (true) {
@@ -196,7 +232,7 @@ export async function runJob(jobId: string): Promise<void> {
         liveThread = fresh;
         if (fresh.permissionMode !== mode) {
           mode = fresh.permissionMode;
-          tools = await toolsForThread(userId, mode);
+          tools = await toolsForThread(userId, mode, { privat });
         }
       }
 
@@ -285,11 +321,8 @@ export async function runJob(jobId: string): Promise<void> {
         const newMail = await db.select({ id: inbox.id }).from(inbox).where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)));
         if (newMail.length) continue;
         if (run && wf && run.currentStep < wf.steps.length - 1) {
-          const next = run.currentStep + 1;
-          await db.update(workflowRuns).set({ currentStep: next }).where(eq(workflowRuns.id, run.id));
-          run = { ...run, currentStep: next };
-          await addMessage({ userId, threadId, jobId, role: "user", kind: "workflow-step", parts: [{ type: "text", text: workflowStepText(wf, run, next) }] });
-          continue;
+          if ((await enterStep(run.currentStep + 1)) === "inline") continue;
+          throw new StopLoop("done", null);
         }
         if (step.finish === "length") throw new StopLoop("paused", "Die Antwort wurde wegen der Längenbegrenzung abgeschnitten.");
         throw new StopLoop("done", null);

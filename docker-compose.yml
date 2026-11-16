@@ -98,7 +98,6 @@ services:
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
       DATA_DIR: /data
-      BOX_API_URL: http://core:4000/box-api
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -123,6 +122,8 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     volumes:
       - bibu-data:/data
+    ports:
+      - "${CORE_RUNNER_BIND:-127.0.0.1}:${CORE_RUNNER_PORT:-4001}:4001"
     cpus: ${CORE_CPUS:-2}
     mem_limit: ${CORE_MEMORY:-2g}
     pids_limit: 512
@@ -174,12 +175,13 @@ services:
     <<: *hardened
     restart: unless-stopped
     environment:
-      CORE_URL: ws://core:4000/runner/ws
+      CORE_URL: ws://core:4001/runner/ws
       RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
       RUNNER_ID: ${RUNNER_ID:-local}
       RUNNER_NAME: ${RUNNER_NAME:-Lokaler Runner}
       RUNNER_LABELS: ${RUNNER_LABELS:-local,home}
       DATA_DIR: /data
+      RUNNER_SHARED_DATA: "true"
       DOCKER_HOST: tcp://docker-guard:2375
       DOCKER_GUARD_TOKEN: ${DOCKER_GUARD_TOKEN:?DOCKER_GUARD_TOKEN fehlt}
       EGRESS_CONFIG_DIR: /egress
@@ -225,7 +227,7 @@ services:
       bibu.runner: ${RUNNER_ID:-local}
     environment:
       EGRESS_MODE: list
-      EGRESS_CORE_API: http://core:4000/box-api/
+      EGRESS_CORE_API: http://core:4001/box-api/
     volumes:
       - egress-config:/etc/bibu-egress-config:ro
     cpus: 0.5
@@ -248,7 +250,7 @@ services:
       bibu.runner: ${RUNNER_ID:-local}
     environment:
       EGRESS_MODE: open
-      EGRESS_CORE_API: http://core:4000/box-api/
+      EGRESS_CORE_API: http://core:4001/box-api/
     cpus: 0.5
     mem_limit: 256m
     pids_limit: 128

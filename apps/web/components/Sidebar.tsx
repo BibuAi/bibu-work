@@ -259,9 +259,19 @@ export function Sidebar() {
       fields: [
         { key: "name", label: "Name", placeholder: "Zum Beispiel Steuer 2026", required: true },
         { key: "instructions", label: "Anweisungen (optional)", type: "textarea", placeholder: "Was soll der Agent in diesem Projekt immer beachten?" },
+        {
+          key: "private",
+          label: "Privat",
+          type: "select",
+          options: [
+            ["no", "Normal"],
+            ["yes", "Privat: Dateien und Arbeit nur auf privat Runnern ohne Internet"],
+          ],
+          hint: "Lässt sich später nicht ändern.",
+        },
       ],
       submit: async (v) => {
-        const p = await post<ProjectDTO>("/projects", { name: v.name, instructions: v.instructions ?? "" });
+        const p = await post<ProjectDTO>("/projects", { name: v.name, instructions: v.instructions ?? "", private: v.private === "yes" });
         await reloadProjects();
         router.push(`/p/${p.id}`);
       },

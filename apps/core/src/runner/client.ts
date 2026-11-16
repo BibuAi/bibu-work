@@ -30,6 +30,7 @@ export interface RunnerClient {
   readFile(root: string, path: string, encoding: "utf8" | "base64", maxBytes: number): Promise<FsReadResult>;
   writeFile(root: string, path: string, content: string, encoding: "utf8" | "base64"): Promise<{ size: number; path: string }>;
   listFiles(root: string, path: string, recursive?: boolean): Promise<FsListResult["entries"]>;
+  removePath(root: string, path: string): Promise<void>;
 }
 
-export type RunnerRequirements = { labels?: string[]; capabilities?: string[] };
+export type RunnerRequirements = { labels?: string[]; capabilities?: string[]; privat?: boolean };

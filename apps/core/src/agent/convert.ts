@@ -3,7 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { files, type messages } from "@bibu/db";
 import type { MessagePart, ProviderId } from "@bibu/shared";
 import { db } from "../db";
-import { isTextType, readFileBytes } from "../services/files";
+import { isTextType } from "../services/files";
+import { storeForRoot } from "../services/store";
 
 type Row = typeof messages.$inferSelect;
 
@@ -34,12 +35,12 @@ export async function toModelPrompt(system: string, rows: Row[], userId: string,
           try {
             if (f.mediaType.startsWith("image/") && f.mediaType !== "image/svg+xml" && f.size <= IMAGE_MAX) {
               content.push({ type: "text", text: note });
-              content.push({ type: "file", mediaType: f.mediaType, filename: f.name, data: { type: "data", data: await readFileBytes(f.root, f.path) } });
+              content.push({ type: "file", mediaType: f.mediaType, filename: f.name, data: { type: "data", data: await (await storeForRoot(userId, f.root)).read(f.path) } });
             } else if (f.mediaType === "application/pdf" && provider !== "openai" && f.size <= PDF_MAX) {
               content.push({ type: "text", text: note });
-              content.push({ type: "file", mediaType: f.mediaType, filename: f.name, data: { type: "data", data: await readFileBytes(f.root, f.path) } });
+              content.push({ type: "file", mediaType: f.mediaType, filename: f.name, data: { type: "data", data: await (await storeForRoot(userId, f.root)).read(f.path) } });
             } else if (isTextType(f.mediaType) && f.size <= INLINE_TEXT_MAX) {
-              const text = (await readFileBytes(f.root, f.path)).toString("utf8");
+              const text = (await (await storeForRoot(userId, f.root)).read(f.path)).toString("utf8");
               content.push({ type: "text", text: `${note}\n\`\`\`\n${text}\n\`\`\`` });
             } else {
               content.push({ type: "text", text: note });

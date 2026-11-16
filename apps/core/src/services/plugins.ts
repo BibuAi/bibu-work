@@ -127,6 +127,7 @@ export async function pluginToolsFor(userId: string): Promise<ToolDef[]> {
           classify: () => classifyExternal("plugin", t.name, t.readOnly === true),
           async execute(input, ctx) {
             const runner = await ctx.box();
+            if (!runner.info.capabilities.includes("shared-data")) throw new Error("Plugins laufen nur auf einem Runner, der die Daten mit dem Core teilt.");
             const payload = JSON.stringify(input);
             const r = await runner.exec(ctx.threadId, t.command, {
               cwd: undefined,

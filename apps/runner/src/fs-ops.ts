@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, stat, writeFile, open } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile, open } from "node:fs/promises";
 import path from "node:path";
 import { normalizeRelPath, stripWorkspacePrefix } from "@bibu/shared";
 import { env } from "./env";
@@ -70,4 +70,12 @@ export async function fsList(root: string, rel: string, recursive: boolean) {
   }
   await walk(start, 0);
   return { entries };
+}
+
+export async function fsRemove(root: string, rel: string): Promise<boolean> {
+  const target = rel ? resolveInside(root, rel) : path.resolve(env.DATA_DIR, normalizeRelPath(root));
+  const base = path.resolve(env.DATA_DIR);
+  if (target === base || !target.startsWith(base + path.sep)) throw new Error("Dieser Pfad darf nicht gelöscht werden");
+  await rm(target, { recursive: true, force: true });
+  return true;
 }

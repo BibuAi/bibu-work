@@ -46,8 +46,9 @@ export const JobControlInput = z.object({ action: z.enum(["pause", "resume", "ca
 export const ProjectInput = z.object({
   name: z.string().trim().min(1).max(120),
   instructions: z.string().max(20_000).default(""),
+  private: z.boolean().default(false),
 });
-export const UpdateProjectInput = ProjectInput.partial();
+export const UpdateProjectInput = ProjectInput.omit({ private: true }).partial();
 
 export const MemoryInput = z.object({
   text: z.string().trim().min(1).max(2000),
@@ -62,10 +63,26 @@ export const WorkflowParam = z.object({
 });
 export type WorkflowParam = z.infer<typeof WorkflowParam>;
 
+export const RunnerLabel = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, "Labels nur aus Kleinbuchstaben, Ziffern, - und _");
+
+export const CreateRunnerInput = z.object({
+  name: z.string().trim().min(1).max(80),
+  labels: z.array(RunnerLabel).max(12).default([]),
+});
+
+export const UpdateRunnerInput = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  labels: z.array(RunnerLabel).max(12).optional(),
+  blocked: z.boolean().optional(),
+});
+
 export const WorkflowStep = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1).max(200),
   instruction: z.string().max(20_000),
+  runnerLabels: z.array(RunnerLabel).max(8).default([]),
+  script: z.string().max(20_000).default(""),
+  projectId: z.string().nullable().default(null),
 });
 export type WorkflowStep = z.infer<typeof WorkflowStep>;
 

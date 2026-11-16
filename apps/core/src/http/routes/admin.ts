@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, lt, sql as dsql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { auditLog, invitations, runners, session, usage, user, userLimits } from "@bibu/db";
+import { auditLog, invitations, session, usage, user, userLimits } from "@bibu/db";
 import { AdminModelSettingsInput, BudgetInput, CreateInviteInput } from "@bibu/shared";
 import { sysDb as db } from "../../db";
 import { env } from "../../env";
@@ -8,7 +8,6 @@ import { encrypt, randomToken } from "../../crypto";
 import { body, notFound, router, bad } from "../context";
 import { getModelSettings, instanceAnthropicKey, instanceOpenAI, saveModelSettings } from "../../services/settings";
 import { monthStart } from "../../services/budget";
-import { runnerHub } from "../../runner/hub";
 
 export const adminRoutes = router();
 
@@ -169,25 +168,6 @@ adminRoutes.get("/audit", async (c) => {
       input: a.input,
       output: a.output,
       createdAt: a.createdAt.toISOString(),
-    })),
-  );
-});
-
-adminRoutes.get("/runners", async (c) => {
-  const rows = await db.select().from(runners).orderBy(runners.name);
-  const live = await Promise.all(
-    runnerHub.list().map(async (r) => ({ id: r.info.id, boxes: await r.listBoxes().catch(() => []) })),
-  );
-  return c.json(
-    rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      labels: r.labels,
-      capabilities: r.capabilities,
-      version: r.version,
-      connected: Boolean(runnerHub.get(r.id)),
-      lastSeenAt: r.lastSeenAt.toISOString(),
-      boxes: live.find((l) => l.id === r.id)?.boxes ?? [],
     })),
   );
 });

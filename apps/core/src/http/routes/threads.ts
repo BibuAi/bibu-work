@@ -13,11 +13,13 @@ import { getThread } from "../../agent/threads";
 import { getUserSettings } from "../../services/settings";
 import { runnerHub } from "../../runner/hub";
 import { closeBrowserSession } from "../../services/browser";
-import { removeWorkspace, storeUpload, toFileDTO, absPath, mediaTypeFor, fileHeaders, fileExists, registerAgentFile } from "../../services/files";
+import { storeUpload, toFileDTO, mediaTypeFor, fileHeaders, registerAgentFile } from "../../services/files";
+import { storeForThread, type WorkspaceStore } from "../../services/store";
+import { NoRunnerError } from "../../services/workspace";
+import { log } from "../../log";
 import { z } from "zod";
 import { markdownToDocx } from "../../services/docx";
 import { env } from "../../env";
-import { readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizeRelPath } from "@bibu/shared";
 
@@ -106,7 +108,7 @@ threadRoutes.patch("/:id", async (c) => {
   if (projectChanged && t.runnerId) await runnerHub.get(t.runnerId)?.stopBox(t.id).catch(() => undefined);
   const [updated] = await db
     .update(threads)
-    .set({ ...input, updatedAt: new Date() })
+    .set({ ...input, ...(projectChanged ? { runnerId: null } : {}), updatedAt: new Date() })
     .where(and(eq(threads.id, t.id), eq(threads.userId, u.id)))
     .returning();
   if (!updated) notFound("Thread");
@@ -126,7 +128,7 @@ threadRoutes.delete("/:id", async (c) => {
   await db.delete(threads).where(and(eq(threads.id, t.id), eq(threads.userId, u.id)));
   if (!t.projectId) {
     await db.delete(files).where(and(eq(files.userId, u.id), eq(files.threadId, t.id)));
-    await removeWorkspace(workspaceFor(u.id, t));
+    if (t.runnerId) await storeForThread(u.id, t.id, workspaceFor(u.id, t)).then((s) => s.removeAll()).catch((err: unknown) => log.warn({ err, threadId: t.id }, "Arbeitsbereich konnte nicht entfernt werden"));
   }
   bus.user(u.id, { type: "thread.deleted", threadId: t.id });
   return c.json({ ok: true });
@@ -235,11 +237,12 @@ threadRoutes.post("/:id/uploads", async (c) => {
   if (!t) notFound("Thread");
   const form = await c.req.formData();
   const out = [];
+  const store = await storeForThread(u.id, t.id, workspaceFor(u.id, t));
   for (const entry of form.getAll("file")) {
     if (typeof entry === "string") continue;
     if (entry.size > env.MAX_UPLOAD_MB * 1024 * 1024) bad(`${entry.name} ist größer als ${env.MAX_UPLOAD_MB} MB`);
     const data = Buffer.from(await entry.arrayBuffer());
-    out.push(await storeUpload({ userId: u.id, root: workspaceFor(u.id, t), dir: "uploads", name: entry.name, data, threadId: t.id, projectId: t.projectId }));
+    out.push(await storeUpload({ userId: u.id, store, dir: "uploads", name: entry.name, data, threadId: t.id, projectId: t.projectId }));
   }
   bus.thread(t.id, { type: "files.changed" });
   return c.json(out);
@@ -266,52 +269,38 @@ threadRoutes.post("/:id/attach", async (c) => {
   if (!t) notFound("Thread");
   const { path: rel } = await body(c, z.object({ path: z.string().min(1) }));
   const root = workspaceFor(u.id, t);
-  if (!(await fileExists(root, rel))) notFound("Datei");
-  return c.json(await registerAgentFile({ userId: u.id, root, rel, threadId: t.id, projectId: t.projectId }));
+  const size = await (await storeForThread(u.id, t.id, root)).size(rel);
+  if (size === null) notFound("Datei");
+  return c.json(await registerAgentFile({ userId: u.id, root, rel, threadId: t.id, projectId: t.projectId, size }));
 });
 
 threadRoutes.get("/:id/workspace", async (c) => {
   const u = c.get("user");
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
-  return c.json(await listWorkspace(workspaceFor(u.id, t)));
+  return c.json(await listStore(() => storeForThread(u.id, t.id, workspaceFor(u.id, t))));
 });
 
 threadRoutes.get("/:id/workspace/file", async (c) => {
   const u = c.get("user");
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
-  return serveWorkspaceFile(workspaceFor(u.id, t), c.req.query("path") ?? "", c.req.query("download") === "1");
+  return serveWorkspaceFile(await storeForThread(u.id, t.id, workspaceFor(u.id, t)), c.req.query("path") ?? "", c.req.query("download") === "1");
 });
 
-export async function listWorkspace(root: string) {
-  const base = path.resolve(env.DATA_DIR, normalizeRelPath(root));
-  const entries: Array<{ name: string; path: string; type: "file" | "dir"; size: number; mtime: string }> = [];
-  async function walk(dir: string, depth: number) {
-    let names: string[];
-    try {
-      names = await readdir(dir);
-    } catch {
-      return;
-    }
-    for (const n of names.sort((a, b) => a.localeCompare(b, "de"))) {
-      if (n === ".bibu" || n === "node_modules" || n === ".git") continue;
-      const full = path.join(dir, n);
-      const st = await stat(full).catch(() => null);
-      if (!st) continue;
-      entries.push({ name: n, path: path.relative(base, full).split(path.sep).join("/"), type: st.isDirectory() ? "dir" : "file", size: st.size, mtime: st.mtime.toISOString() });
-      if (st.isDirectory() && depth < 5 && entries.length < 2000) await walk(full, depth + 1);
-    }
+export async function listStore(store: () => Promise<WorkspaceStore>) {
+  try {
+    return await (await store()).list();
+  } catch (err) {
+    if (err instanceof NoRunnerError) return [];
+    throw err;
   }
-  await walk(base, 0);
-  return entries;
 }
 
-export async function serveWorkspaceFile(root: string, rel: string, download: boolean): Promise<Response> {
+export async function serveWorkspaceFile(store: WorkspaceStore, rel: string, download: boolean): Promise<Response> {
   if (!rel) bad("path fehlt");
-  const file = absPath(root, rel);
-  const st = await stat(file).catch(() => null);
-  if (!st?.isFile()) notFound("Datei");
-  const name = path.basename(file);
-  return new Response(await readFile(file), { headers: fileHeaders(name, mediaTypeFor(name), st.size, download) });
+  const data = await store.read(rel).catch(() => null);
+  if (!data) notFound("Datei");
+  const name = path.basename(normalizeRelPath(rel));
+  return new Response(new Uint8Array(data), { headers: fileHeaders(name, mediaTypeFor(name), data.length, download) });
 }

@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { eq } from "drizzle-orm";
@@ -34,12 +34,22 @@ function send(ws: WebSocket, msg: CoreToRunner): void {
 
 class WsRunnerClient implements RunnerClient {
   private pending = new Map<string, Pending>();
+  private runningBoxes = new Set<string>();
+  private inflight = 0;
   connected = true;
 
   constructor(
     readonly info: RunnerInfo,
     private ws: WebSocket,
   ) {}
+
+  get load(): number {
+    return this.runningBoxes.size + this.inflight;
+  }
+
+  disconnect(code: number, reason: string): void {
+    this.ws.close(code, reason);
+  }
 
   handle(msg: RunnerToCore): void {
     if (msg.type === "response" || msg.type === "error") {
@@ -52,6 +62,8 @@ class WsRunnerClient implements RunnerClient {
     } else if (msg.type === "output") {
       this.pending.get(msg.id)?.onOutput?.(msg.stream, msg.data);
     } else if (msg.type === "box") {
+      if (msg.status === "running") this.runningBoxes.add(msg.threadId);
+      else if (msg.status === "stopped") this.runningBoxes.delete(msg.threadId);
       bus.thread(msg.threadId, { type: "box.status", status: msg.status, runnerId: this.info.id });
     }
   }
@@ -108,12 +120,21 @@ class WsRunnerClient implements RunnerClient {
     await this.call("egress.allowlist", { domains }, { timeoutMs: 20_000 });
   }
 
-  exec(threadId: string, command: string, opts: ExecOptions) {
-    return this.call(
-      "box.exec",
-      { threadId, command, cwd: opts.cwd, timeoutSec: opts.timeoutSec, env: opts.env, stdin: opts.stdin },
-      { timeoutMs: (opts.timeoutSec + 30) * 1000, onOutput: opts.onOutput, signal: opts.signal },
-    );
+  async exec(threadId: string, command: string, opts: ExecOptions) {
+    this.inflight++;
+    try {
+      return await this.call(
+        "box.exec",
+        { threadId, command, cwd: opts.cwd, timeoutSec: opts.timeoutSec, env: opts.env, stdin: opts.stdin },
+        { timeoutMs: (opts.timeoutSec + 30) * 1000, onOutput: opts.onOutput, signal: opts.signal },
+      );
+    } finally {
+      this.inflight--;
+    }
+  }
+
+  async removePath(root: string, path: string) {
+    await this.call("fs.remove", { root, path }, { timeoutMs: 60_000 });
   }
 
   async stopBox(threadId: string) {
@@ -148,10 +169,47 @@ export function onRunnerConnected(fn: (c: RunnerClient) => Promise<void> | void)
   connectHooks.push(fn);
 }
 
-function tokenOk(token: string): boolean {
-  const a = Buffer.from(token);
-  const b = Buffer.from(env.RUNNER_TOKEN);
-  return a.length === b.length && timingSafeEqual(a, b);
+function equalSecret(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export function hashRunnerToken(token: string): string {
+  return createHash("sha256").update(`bibu-runner:${token}`).digest("hex");
+}
+
+export function newRunnerToken(): string {
+  return `brt_${randomBytes(32).toString("base64url")}`;
+}
+
+export const PRIVATE_LABEL = "privat";
+
+type AuthResult = { ok: true; labels: string[]; managed: boolean } | { ok: false; code: number; reason: string };
+
+export async function authenticateRunner(token: string, runner: RunnerInfo): Promise<AuthResult> {
+  const [row] = await db.select().from(runners).where(eq(runners.id, runner.id));
+  if (row?.managed) {
+    if (!row.tokenHash || !equalSecret(row.tokenHash, hashRunnerToken(token))) return { ok: false, code: 4003, reason: "unauthorized" };
+    if (row.blocked) return { ok: false, code: 4004, reason: "blocked" };
+    return { ok: true, labels: row.labels, managed: true };
+  }
+  if (!equalSecret(token, env.RUNNER_TOKEN)) return { ok: false, code: 4003, reason: "unauthorized" };
+  if (row?.blocked) return { ok: false, code: 4004, reason: "blocked" };
+  return { ok: true, labels: runner.labels, managed: false };
+}
+
+export function selectRunner<T extends { info: RunnerInfo; load: number }>(clients: T[], req: RunnerRequirements): T | null {
+  const wantedCaps = req.capabilities ?? ["docker"];
+  const wantedLabels = req.labels ?? [];
+  const privat = req.privat ?? wantedLabels.includes(PRIVATE_LABEL);
+  const candidates = clients.filter(
+    (c) =>
+      wantedCaps.every((x) => c.info.capabilities.includes(x)) &&
+      wantedLabels.every((x) => c.info.labels.includes(x)) &&
+      c.info.labels.includes(PRIVATE_LABEL) === privat,
+  );
+  return [...candidates].sort((a, b) => a.load - b.load)[0] ?? null;
 }
 
 export const runnerHub = {
@@ -163,13 +221,15 @@ export const runnerHub = {
     const c = clients.get(id);
     return c?.connected ? c : null;
   },
+  load(id: string): number | null {
+    const c = clients.get(id);
+    return c?.connected ? c.load : null;
+  },
   select(req: RunnerRequirements = {}): RunnerClient | null {
-    const wantedCaps = req.capabilities ?? ["docker"];
-    const wantedLabels = req.labels ?? [];
-    const candidates = this.list().filter(
-      (c) => wantedCaps.every((x) => c.info.capabilities.includes(x)) && wantedLabels.every((x) => c.info.labels.includes(x)),
-    );
-    return candidates[0] ?? null;
+    return selectRunner([...clients.values()].filter((c) => c.connected), req);
+  },
+  disconnect(id: string, reason: string): void {
+    clients.get(id)?.disconnect(4004, reason);
   },
 };
 
@@ -180,10 +240,10 @@ export function attachRunnerHub(server: { on(event: "upgrade", fn: (req: Incomin
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws));
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req.socket.remoteAddress ?? null));
   });
 
-  function onConnection(ws: WebSocket): void {
+  function onConnection(ws: WebSocket, address: string | null): void {
     let client: WsRunnerClient | null = null;
     const helloTimer = setTimeout(() => ws.close(4001, "hello timeout"), 10_000);
     const pingTimer = setInterval(() => {
@@ -198,22 +258,36 @@ export function attachRunnerHub(server: { on(event: "upgrade", fn: (req: Incomin
         return;
       }
       if (!client) {
-        if (parsed.type !== "hello" || !tokenOk(parsed.token)) {
+        if (parsed.type !== "hello") {
           ws.close(4003, "unauthorized");
+          return;
+        }
+        const auth = await authenticateRunner(parsed.token, parsed.runner);
+        if (!auth.ok) {
+          log.warn({ runner: parsed.runner.id, reason: auth.reason, address }, "Runner abgewiesen");
+          ws.close(auth.code, auth.reason);
           return;
         }
         clearTimeout(helloTimer);
         clients.get(parsed.runner.id)?.close();
-        client = new WsRunnerClient(parsed.runner, ws);
-        clients.set(parsed.runner.id, client);
-        const r = parsed.runner;
-        await db
-          .insert(runners)
-          .values({ id: r.id, name: r.name, labels: r.labels, capabilities: r.capabilities, version: r.version, connected: true, lastSeenAt: new Date() })
-          .onConflictDoUpdate({
-            target: runners.id,
-            set: { name: r.name, labels: r.labels, capabilities: r.capabilities, version: r.version, connected: true, lastSeenAt: new Date() },
-          });
+        const r = { ...parsed.runner, labels: auth.labels };
+        client = new WsRunnerClient(r, ws);
+        clients.set(r.id, client);
+        const now = new Date();
+        if (auth.managed) {
+          await db
+            .update(runners)
+            .set({ reportedLabels: parsed.runner.labels, capabilities: r.capabilities, version: r.version, connected: true, lastSeenAt: now, address })
+            .where(eq(runners.id, r.id));
+        } else {
+          await db
+            .insert(runners)
+            .values({ id: r.id, name: r.name, labels: r.labels, reportedLabels: r.labels, capabilities: r.capabilities, version: r.version, connected: true, lastSeenAt: now, address })
+            .onConflictDoUpdate({
+              target: runners.id,
+              set: { name: r.name, labels: r.labels, reportedLabels: r.labels, capabilities: r.capabilities, version: r.version, connected: true, lastSeenAt: now, address },
+            });
+        }
         send(ws, { type: "welcome", coreVersion: "0.1.0" });
         log.info({ runner: r.id, labels: r.labels, capabilities: r.capabilities }, "Runner verbunden");
         const connected = client;

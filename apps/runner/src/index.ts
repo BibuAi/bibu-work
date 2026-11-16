@@ -4,7 +4,7 @@ import { CoreToRunner, runnerMethods, type RunnerToCore } from "@bibu/shared";
 import { env } from "./env";
 import { log } from "./log";
 import { boxStatus, cancelExec, dockerAvailable, egressAvailable, ensureBox, ensureImage, execInBox, listBoxes, setBoxEvents, startIdleReaper, stopBox, writeAllowlist } from "./boxes";
-import { fsList, fsRead, fsWrite } from "./fs-ops";
+import { fsList, fsRead, fsRemove, fsWrite } from "./fs-ops";
 
 let socket: WebSocket | null = null;
 let connected = false;
@@ -42,6 +42,10 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
     }
     case "box.list":
       return listBoxes();
+    case "fs.remove": {
+      const p = runnerMethods["fs.remove"].params.parse(params);
+      return { removed: await fsRemove(p.root, p.path) };
+    }
     case "egress.allowlist": {
       const p = runnerMethods["egress.allowlist"].params.parse(params);
       return { written: await writeAllowlist(p.domains) };
@@ -66,6 +70,7 @@ async function handle(id: string, method: string, params: unknown): Promise<unkn
 
 async function connect(): Promise<void> {
   const capabilities = ["fs"];
+  if (env.RUNNER_SHARED_DATA === "true") capabilities.push("shared-data");
   if (await dockerAvailable()) {
     capabilities.push("docker");
     if (await egressAvailable()) capabilities.push("egress");

@@ -15,8 +15,8 @@ import { userRoutes } from "./routes/user";
 import { adminRoutes } from "./routes/admin";
 import { adminSafetyRoutes, safetyRoutes } from "./routes/safety";
 import { KillSwitchError } from "../services/killswitch";
-import { boxApi } from "./routes/boxapi";
 import { egressAdminRoutes } from "./routes/egress";
+import { runnerAdminRoutes } from "./routes/runners";
 
 export function createApp() {
   const app = new Hono<AppEnv>();
@@ -37,7 +37,6 @@ export function createApp() {
     return c.json({ ok: true, runners: runnerHub.list().length });
   });
 
-  app.route("/box-api", boxApi);
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
   app.route("/api", authRoutes);
   app.route("/api/hooks", hookRoutes);
@@ -57,6 +56,7 @@ export function createApp() {
   authed.route("/admin", admin);
   authed.route("/admin", adminSafetyRoutes);
   authed.route("/admin", egressAdminRoutes);
+  authed.route("/admin", runnerAdminRoutes);
   authed.route("/", safetyRoutes);
   authed.route("/", userRoutes);
   app.route("/api", authed);

@@ -1,11 +1,9 @@
-import { mkdir, readFile, stat, writeFile, rm } from "node:fs/promises";
-import { createReadStream } from "node:fs";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { files } from "@bibu/db";
 import { normalizeRelPath, stripWorkspacePrefix, type FileDTO } from "@bibu/shared";
 import { db } from "../db";
-import { env } from "../env";
+import type { WorkspaceStore } from "./store";
 
 const types: Record<string, string> = {
   txt: "text/plain",
@@ -61,13 +59,6 @@ export function fileHeaders(name: string, mediaType: string, size: number, downl
   return h;
 }
 
-export function absPath(root: string, rel: string): string {
-  const base = path.resolve(env.DATA_DIR, normalizeRelPath(root));
-  const target = path.resolve(base, normalizeRelPath(stripWorkspacePrefix(rel)));
-  if (target !== base && !target.startsWith(base + path.sep)) throw new Error("Pfad außerhalb des Arbeitsbereichs");
-  return target;
-}
-
 export function sanitizeName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "datei";
   const clean = base.replace(/[^\p{L}\p{N}._ -]+/gu, "_").replace(/^\.+/, "").trim();
@@ -90,7 +81,7 @@ export function toFileDTO(f: typeof files.$inferSelect): FileDTO {
 
 export async function storeUpload(opts: {
   userId: string;
-  root: string;
+  store: WorkspaceStore;
   dir: string;
   name: string;
   data: Buffer;
@@ -99,17 +90,14 @@ export async function storeUpload(opts: {
 }): Promise<FileDTO> {
   const name = sanitizeName(opts.name);
   let rel = normalizeRelPath(`${opts.dir}/${name}`);
-  let target = absPath(opts.root, rel);
   let i = 1;
-  while (await stat(target).then(() => true, () => false)) {
+  while ((await opts.store.size(rel)) !== null) {
     const dot = name.lastIndexOf(".");
     const alt = dot > 0 ? `${name.slice(0, dot)} (${i})${name.slice(dot)}` : `${name} (${i})`;
     rel = normalizeRelPath(`${opts.dir}/${alt}`);
-    target = absPath(opts.root, rel);
     i++;
   }
-  await mkdir(path.dirname(target), { recursive: true });
-  await writeFile(target, opts.data);
+  await opts.store.write(rel, opts.data);
   const [row] = await db
     .insert(files)
     .values({
@@ -117,7 +105,7 @@ export async function storeUpload(opts: {
       threadId: opts.threadId,
       projectId: opts.projectId,
       name: path.basename(rel),
-      root: opts.root,
+      root: opts.store.root,
       path: rel,
       mediaType: mediaTypeFor(rel),
       size: opts.data.length,
@@ -134,11 +122,10 @@ export async function registerAgentFile(opts: {
   rel: string;
   threadId: string | null;
   projectId: string | null;
-  size?: number;
+  size: number;
 }): Promise<FileDTO> {
   const rel = normalizeRelPath(stripWorkspacePrefix(opts.rel));
-  let size = opts.size;
-  if (size === undefined) size = (await stat(absPath(opts.root, rel)).catch(() => null))?.size ?? 0;
+  const size = opts.size;
   const [existing] = await db
     .select()
     .from(files)
@@ -170,18 +157,4 @@ export async function getFile(userId: string, fileId: string) {
   return f ?? null;
 }
 
-export async function readFileBytes(root: string, rel: string): Promise<Buffer> {
-  return readFile(absPath(root, rel));
-}
 
-export function fileStream(root: string, rel: string) {
-  return createReadStream(absPath(root, rel));
-}
-
-export async function fileExists(root: string, rel: string): Promise<boolean> {
-  return stat(absPath(root, rel)).then((s) => s.isFile(), () => false);
-}
-
-export async function removeWorkspace(root: string): Promise<void> {
-  await rm(path.resolve(env.DATA_DIR, normalizeRelPath(root)), { recursive: true, force: true });
-}

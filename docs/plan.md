@@ -31,7 +31,7 @@ Härtung, mehrere Runner, Bildschirm Stufe und privates Repo. Jeder Meilenstein 
 | 1 | Row Level Security mit getrennten Rollen | erledigt |
 | 2 | Freigaben pro Aufruf, Kill Switch, Abbruch der Prozessgruppe | erledigt |
 | 3 | Docker Wächter, nicht root, getrennte Netze, Egress Proxy, Box ohne Schlüssel | erledigt |
-| 4 | Mehrere Runner mit Labels, privat Runner, Abnahmetest Nebenkosten | offen |
+| 4 | Mehrere Runner mit Labels, privat Runner, Abnahmetest Nebenkosten | erledigt |
 | 5 | Bildschirm Stufe mit Desktop Box | offen |
 | 6 | VM Schnittstelle hinter RunnerClient | offen |
 | 7 | Sortierbare Threads, Workflow Canvas, eigener ChatGPT Login | offen |

@@ -95,6 +95,7 @@ export const runnerMethods = {
   "fs.read": { params: FsReadParams, result: FsReadResult },
   "fs.write": { params: FsWriteParams, result: FsWriteResult },
   "fs.list": { params: FsListParams, result: FsListResult },
+  "fs.remove": { params: z.object({ root: z.string(), path: z.string() }), result: z.object({ removed: z.boolean() }) },
   "egress.allowlist": { params: z.object({ domains: z.array(z.string()) }), result: z.object({ written: z.number() }) },
 } as const;
 

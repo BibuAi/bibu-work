@@ -2,7 +2,7 @@
 set -euo pipefail
 
 mode="${EGRESS_MODE:-list}"
-core_api="${EGRESS_CORE_API:-http://core:4000/box-api/}"
+core_api="${EGRESS_CORE_API:-http://core:4001/box-api/}"
 conf=/tmp/squid.conf
 
 case "$mode" in

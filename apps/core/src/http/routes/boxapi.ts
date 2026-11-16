@@ -11,13 +11,20 @@ const usage = new Map<string, { count: number; resetAt: number }>();
 const LIMIT_PER_MINUTE = 30;
 
 export function boxRunEnv(threadId: string, userId: string, timeoutSec: number): Record<string, string> {
-  const token = signBoxToken(key, { threadId, userId, exp: Date.now() + (timeoutSec + 60) * 1000 });
-  return { BIBU_API: env.BOX_API_URL, BIBU_RUN_TOKEN: token };
+  return { BIBU_RUN_TOKEN: signBoxToken(key, { threadId, userId, exp: Date.now() + (timeoutSec + 60) * 1000 }) };
 }
 
 type BoxEnv = { Variables: { claims: BoxClaims } };
 
 export const boxApi = new Hono<BoxEnv>();
+
+export function boxApiApp(): Hono {
+  const app = new Hono();
+  app.route("/box-api", boxApi);
+  app.notFound((c) => c.json({ error: "Nicht gefunden" }, 404));
+  app.onError((err, c) => c.json({ error: err.message }, (err as { name?: string }).name === "KillSwitchError" ? 423 : 500));
+  return app;
+}
 
 boxApi.use("*", async (c, next) => {
   const header = c.req.header("authorization") ?? "";

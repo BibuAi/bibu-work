@@ -471,23 +471,150 @@ function AuditTab() {
   );
 }
 
+type RunnerRow = Runner & { reportedLabels: string[]; managed: boolean; blocked: boolean; hasToken: boolean; address: string | null; load: number | null; threads: number; createdAt: string };
+
+function boxApiFrom(coreUrl: string): string {
+  try {
+    return `${new URL(coreUrl.replace(/^ws/, "http")).origin}/box-api/`;
+  } catch {
+    return "";
+  }
+}
+
+function runnerSnippet(id: string, token: string, coreUrl: string, labels: string[]): string {
+  const privat = labels.includes("privat");
+  return [
+    "git clone <dein privates Repo> bibu-work && cd bibu-work",
+    "cat > .env.runner <<'ENV'",
+    `RUNNER_ID=${id}`,
+    `RUNNER_TOKEN=${token}`,
+    `CORE_URL=${coreUrl}`,
+    `RUNNER_LABELS=${labels.join(",")}`,
+    `EGRESS_CORE_API=${boxApiFrom(coreUrl)}`,
+    "DOCKER_GUARD_TOKEN=<openssl rand -hex 24>",
+    "BIBU_DATA_VOLUME=bibu-runner-data",
+    "BOX_SUBNET_POOL=10.213.0.0/16",
+    "BIBU_NET_PREFIX=10.216",
+    `COMPOSE_PROFILES=${privat ? "" : "egress"}`,
+    "ENV",
+    "docker compose -f docker-compose.runner.yml --env-file .env.runner up -d --build",
+  ].join(String.fromCharCode(10));
+}
+
 function RunnersTab() {
-  const [list, setList] = useState<Runner[] | null>(null);
+  const { toast } = useApp();
+  const { confirm, node } = useConfirm();
+  const [list, setList] = useState<RunnerRow[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [created, setCreated] = useState<{ id: string; token: string; labels: string[] } | null>(null);
+  const [coreUrl, setCoreUrl] = useState("ws://10.0.0.1:4001/runner/ws");
+  const [labelsFor, setLabelsFor] = useState<RunnerRow | null>(null);
+  const load = () => get<RunnerRow[]>("/admin/runners").then(setList);
   useEffect(() => {
-    void get<Runner[]>("/admin/runners").then(setList);
+    void load();
+    const t = setInterval(() => void load(), 10_000);
+    return () => clearInterval(t);
   }, []);
-  return list === null ? null : list.length === 0 ? (
-    <Empty>Kein Runner hat sich bisher verbunden.</Empty>
-  ) : (
-    <div className="pg-list">
-      {list.map((r) => (
-        <Row
-          key={r.id}
-          main={<><span className={`status-dot ${r.connected ? "running" : "failed"}`} />{r.name}{r.labels.map((l) => <span key={l} className="tag soft">{l}</span>)}</>}
-          sub={`${r.id} · Fähigkeiten ${r.capabilities.join(", ")} · Version ${r.version} · ${r.connected ? "verbunden" : `zuletzt ${relTime(r.lastSeenAt)}`} · ${r.boxes.filter((b) => b.running).length} Boxen laufen`}
-        />
-      ))}
-    </div>
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    try {
+      await fn();
+      toast(ok);
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <>
+      {node}
+      <div className="row-gap" style={{ marginBottom: 12 }}>
+        <button className="btn solid sm" onClick={() => setAdding(true)}><Icon name="plus" />Runner hinzufügen</button>
+        <span className="muted small">Runner verbinden sich selbst zum Core über dein privates Netz. Der Core öffnet keine Verbindung zu ihnen.</span>
+      </div>
+      {list && list.length === 0 && <Empty>Noch kein Runner.</Empty>}
+      {list && list.length > 0 && (
+        <div className="pg-list">
+          {list.map((r) => (
+            <Row
+              key={r.id}
+              main={
+                <>
+                  <span className={`status-dot ${r.blocked ? "failed" : r.connected ? "running" : "paused"}`} />
+                  {r.name}
+                  {r.labels.map((l) => <span key={l} className={`tag${l === "privat" ? " warn" : " soft"}`}>{l}</span>)}
+                  {r.blocked && <span className="tag warn">Gesperrt</span>}
+                  {!r.managed && <span className="tag soft">Bootstrap</span>}
+                </>
+              }
+              sub={`${r.id} · ${r.connected ? `verbunden${r.address ? ` von ${r.address}` : ""}, Last ${r.load ?? 0}` : `zuletzt ${relTime(r.lastSeenAt)}`} · ${r.capabilities.join(", ") || "keine Fähigkeiten"} · ${r.threads} Threads · ${r.boxes.filter((b) => b.running).length} Boxen laufen${r.version ? ` · Version ${r.version}` : ""}`}
+              right={
+                <Menu
+                  align="right"
+                  items={[
+                    { label: "Labels ändern", icon: "edit", onClick: () => setLabelsFor(r) },
+                    { label: "Neues Token", icon: "keys", onClick: () => confirm("Neues Token", "Das alte Token wird sofort ungültig und der Runner getrennt.", "Neues Token", () => void post<{ id: string; token: string }>(`/admin/runners/${r.id}/token`).then((x) => setCreated({ ...x, labels: r.labels }), (err: unknown) => toast(String(err)))) },
+                    r.blocked
+                      ? { label: "Entsperren", icon: "check", onClick: () => void act(() => patch(`/admin/runners/${r.id}`, { blocked: false }), "Entsperrt") }
+                      : { label: "Sperren", icon: "x", onClick: () => confirm("Runner sperren", "Der Runner wird sofort getrennt und kann sich nicht mehr verbinden. Seine Threads bleiben an ihn gebunden.", "Sperren", () => void act(() => patch(`/admin/runners/${r.id}`, { blocked: true }), "Gesperrt")) },
+                    { sep: true },
+                    { label: "Entfernen", icon: "trash", danger: true, onClick: () => confirm("Runner entfernen", "Threads, die an diesen Runner gebunden sind, laufen danach nicht mehr.", "Entfernen", () => void act(() => del(`/admin/runners/${r.id}`), "Entfernt")) },
+                  ]}
+                  trigger={({ onClick }) => <button className="icon-btn sm" onClick={onClick} aria-label="Mehr"><Icon name="more" /></button>}
+                />
+              }
+            />
+          ))}
+        </div>
+      )}
+      <p className="pg-foot">Das Label privat bedeutet: kein Internet, keine Firecrawl und Browserless Werkzeuge, und nur private Projekte laufen dort. Alle anderen Runner bekommen keine privaten Projekte.</p>
+      <FormDialog
+        open={adding}
+        title="Runner hinzufügen"
+        okLabel="Token erzeugen"
+        fields={[
+          { key: "name", label: "Name", placeholder: "Zum Beispiel NAS im Keller", required: true },
+          { key: "labels", label: "Labels, durch Komma getrennt", placeholder: "home, privat" },
+        ]}
+        onClose={() => setAdding(false)}
+        onSubmit={async (v) => {
+          const labels = (v.labels ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+          const r = await post<{ id: string; token: string }>("/admin/runners", { name: v.name, labels });
+          setCreated({ ...r, labels });
+          await load();
+        }}
+      />
+      <FormDialog
+        open={Boolean(labelsFor)}
+        title={`Labels für ${labelsFor?.name ?? ""}`}
+        okLabel="Speichern"
+        fields={[{ key: "labels", label: "Labels, durch Komma getrennt", value: labelsFor?.labels.join(", ") ?? "" }]}
+        onClose={() => setLabelsFor(null)}
+        onSubmit={async (v) => {
+          if (!labelsFor) return;
+          await patch(`/admin/runners/${labelsFor.id}`, { labels: (v.labels ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) });
+          await load();
+        }}
+      />
+      {created && (
+        <div className="dlg open" onMouseDown={(e) => e.target === e.currentTarget && setCreated(null)}>
+          <div className="dlg-card" role="dialog" aria-modal="true" style={{ ["--w" as string]: "640px" }}>
+            <div className="dlg-head"><div className="dlg-title">Runner {created.id}</div></div>
+            <div className="dlg-body">
+              <p className="dlg-sub">Das Token wird nur jetzt angezeigt. Trage die Adresse ein, unter der der Runner den Core im privaten Netz erreicht (WireGuard, Tailscale oder LAN).</p>
+              <label className="fld-l">
+                <span>Core Adresse für Runner</span>
+                <input className="fld mono" value={coreUrl} onChange={(e) => setCoreUrl(e.target.value)} />
+              </label>
+              <pre className="approval-input">{runnerSnippet(created.id, created.token, coreUrl, created.labels)}</pre>
+            </div>
+            <div className="dlg-foot">
+              <button className="btn ghost" onClick={() => void navigator.clipboard?.writeText(runnerSnippet(created.id, created.token, coreUrl, created.labels)).then(() => toast("Kopiert"))}><Icon name="copy" />Kopieren</button>
+              <button className="btn solid" onClick={() => setCreated(null)}>Fertig</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
