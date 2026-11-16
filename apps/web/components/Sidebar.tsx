@@ -394,7 +394,7 @@ export function Sidebar() {
           {pinned.length > 0 && (
             <>
               <div className="nav-head"><span>Angepinnt</span></div>
-              <div className={`flat-list drop-zone${drop?.group === "pinned" && drop.id === null ? " over" : ""}`} {...zone("pinned")}>{pinned.map((t) => row(t, false, "pinned"))}</div>
+              <div className={`flat-list sb-drop${drop?.group === "pinned" && drop.id === null ? " over" : ""}`} {...zone("pinned")}>{pinned.map((t) => row(t, false, "pinned"))}</div>
             </>
           )}
           <div className="nav-head">
@@ -418,13 +418,13 @@ export function Sidebar() {
                   </div>
                 </div>
                 <div className="proj-wrap">
-                  <div className={`proj-clip drop-zone${drop?.group === `p:${p.id}` && drop.id === null ? " over" : ""}`} {...zone(`p:${p.id}`)}>{list.map((t) => row(t, true, `p:${p.id}`))}</div>
+                  <div className={`proj-clip sb-drop${drop?.group === `p:${p.id}` && drop.id === null ? " over" : ""}`} {...zone(`p:${p.id}`)}>{list.map((t) => row(t, true, `p:${p.id}`))}</div>
                 </div>
               </div>
             );
           })}
           <div className="nav-head"><span>Threads</span></div>
-          <div className={`flat-list drop-zone${drop?.group === "free" && drop.id === null ? " over" : ""}`} {...zone("free")}>
+          <div className={`flat-list sb-drop${drop?.group === "free" && drop.id === null ? " over" : ""}`} {...zone("free")}>
             {free.map((t) => row(t, false, "free"))}
             {free.length === 0 && <div className="nav-head" style={{ marginTop: 0, fontWeight: 400 }}><span>Noch keine Threads</span></div>}
           </div>

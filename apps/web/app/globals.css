@@ -170,8 +170,9 @@ body:has(.auth-page) { overflow: auto; }
 .chat-row.drop-before::before, .chat-row.drop-after::after { content: ""; position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 2px; background: var(--ink); z-index: 3; pointer-events: none; }
 .chat-row.drop-before::before { top: -1px; }
 .chat-row.drop-after::after { bottom: -1px; }
-.drop-zone { min-height: 6px; border-radius: 8px; transition: background .15s var(--ease); }
-.drop-zone.over { background: var(--sunken); }
+.sb-drop { min-height: 6px; border-radius: 8px; transition: background .15s var(--ease); }
+.sb-drop.over { background: var(--sunken); }
+.proj-clip.sb-drop { min-height: 0; }
 .cv-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
 .cv-node:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .cv-insp { margin-top: 12px; }
