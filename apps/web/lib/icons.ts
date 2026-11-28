@@ -21,6 +21,9 @@ import {
   Globe,
   House,
   Image,
+  Maximize2,
+  Minimize2,
+  WrapText,
   KeyRound,
   Link,
   LogOut,
@@ -115,6 +118,9 @@ export const icons = {
   external: ExternalLink,
   star: Star,
   write: PenLine,
+  maximize: Maximize2,
+  minimize: Minimize2,
+  wrap: WrapText,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

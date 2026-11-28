@@ -64,26 +64,34 @@ async function followProgress(stream: NodeJS.ReadableStream): Promise<void> {
   });
 }
 
+export const MISSING_IMAGE_HINT =
+  "Das Box Image fehlt auf diesem Rechner. Meist hat eine automatische Docker Bereinigung (zum Beispiel die tägliche Bereinigung in Dokploy) es gelöscht. Deploye den Stack neu oder baue es mit docker compose build box-image.";
+
+export function isMissingImage(err: unknown): boolean {
+  const e = err as { statusCode?: number; json?: { message?: string }; message?: string } | null;
+  const text = `${e?.json?.message ?? ""} ${e?.message ?? ""}`;
+  return /no such image/i.test(text) || (e?.statusCode === 404 && /image/i.test(text));
+}
+
 async function prepareImage(image: string): Promise<void> {
   if (await imageExists(image)) return;
   log.info({ image }, "Lade Box Image");
   try {
     await followProgress(await docker.pull(image));
   } catch (err) {
-    throw new Error(`Box Image ${image} fehlt. Baue es mit docker compose build. (${err instanceof Error ? err.message : String(err)})`, { cause: err });
+    log.error({ image, err: err instanceof Error ? err.message : String(err) }, "Box Image fehlt");
+    throw new Error(`${MISSING_IMAGE_HINT} (${image})`, { cause: err });
   }
 }
 
-const imagesReady = new Map<string, Promise<void>>();
+const imagesPending = new Map<string, Promise<void>>();
 
+/** Prüft bei jedem Start, ob das Image noch da ist. Ein einmal gefundenes Image kann später weggeräumt werden. */
 export function ensureImage(image = env.BOX_IMAGE): Promise<void> {
-  let p = imagesReady.get(image);
+  let p = imagesPending.get(image);
   if (!p) {
-    p = prepareImage(image).catch((err) => {
-      imagesReady.delete(image);
-      throw err;
-    });
-    imagesReady.set(image, p);
+    p = prepareImage(image).finally(() => imagesPending.delete(image));
+    imagesPending.set(image, p);
   }
   return p;
 }
@@ -202,13 +210,18 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
     return { containerId: existing.Id, created: false };
   }
   events.onStatus(threadId, "starting");
-  await ensureImage(image);
-  await ensureDir(mount.workspace);
-  for (const p of mount.plugins) await ensureDir(p.path);
-  for (const net of await threadNetworks(threadId)) await removeNetwork(net);
-  const netName = network === "none" ? "none" : await createBoxNetwork(threadId, network);
+  try {
+    await ensureImage(image);
+    await ensureDir(mount.workspace);
+    for (const p of mount.plugins) await ensureDir(p.path);
+    for (const net of await threadNetworks(threadId)) await removeNetwork(net);
+  } catch (err) {
+    events.onStatus(threadId, "stopped");
+    throw err;
+  }
   const mounts = [mountFor(mount.workspace, "/workspace", false), ...mount.plugins.map((p) => mountFor(p.path, `/plugins/${p.name}`, true))];
   try {
+    const netName = network === "none" ? "none" : await createBoxNetwork(threadId, network);
     const container = await docker.createContainer({
       Image: image,
       name: `bibu-box-${threadId.slice(0, 8).toLowerCase()}-${Date.now().toString(36)}`,
@@ -237,6 +250,7 @@ export async function ensureBox(threadId: string, userId: string, mount: Workspa
   } catch (err) {
     for (const net of await threadNetworks(threadId).catch(() => [])) await removeNetwork(net);
     events.onStatus(threadId, "stopped");
+    if (isMissingImage(err)) throw new Error(`${MISSING_IMAGE_HINT} (${image})`, { cause: err });
     throw err;
   }
 }

@@ -138,8 +138,14 @@ services:
       context: box
       target: box
     image: ${BOX_IMAGE:-bibuwork-box:latest}
-    restart: "no"
-    entrypoint: ["true"]
+    # Hält das Image in Benutzung, damit docker image prune --all (zum Beispiel die
+    # tägliche Docker Bereinigung in Dokploy) es nicht löscht. Braucht fast nichts.
+    restart: unless-stopped
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    mem_limit: 16m
+    cpus: 0.05
+    pids_limit: 8
     network_mode: none
     read_only: true
     cap_drop: ["ALL"]
@@ -152,8 +158,14 @@ services:
       target: desktop
     image: ${BOX_DESKTOP_IMAGE:-bibuwork-box-desktop:latest}
     profiles: ["screen"]
-    restart: "no"
-    entrypoint: ["true"]
+    # Hält das Image in Benutzung, damit docker image prune --all (zum Beispiel die
+    # tägliche Docker Bereinigung in Dokploy) es nicht löscht. Braucht fast nichts.
+    restart: unless-stopped
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    mem_limit: 16m
+    cpus: 0.05
+    pids_limit: 8
     network_mode: none
     read_only: true
     cap_drop: ["ALL"]

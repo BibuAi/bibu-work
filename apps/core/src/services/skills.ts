@@ -221,8 +221,59 @@ async function searchOnce(q: string, limit: number): Promise<SkillSearchHit[]> {
   return parsed.data.skills.map((s) => {
     const [owner, repo, ...rest] = s.source.split("/");
     const installable = Boolean(owner && repo && rest.length === 0 && SEGMENT.test(owner) && SEGMENT.test(repo) && SEGMENT.test(s.skillId));
-    return { id: s.id, source: s.source, skillId: s.skillId, name: s.name, installs: s.installs, installable };
+    return { id: s.id, source: s.source, skillId: s.skillId, name: s.name, installs: s.installs, installable, description: cachedDescription(s.id), logo: owner && SEGMENT.test(owner) ? ownerLogo(owner) : null };
   });
+}
+
+export function ownerLogo(owner: string): string {
+  return `/api/market/logo/gh/${encodeURIComponent(owner)}`;
+}
+
+const descriptions = new Map<string, { text: string | null; at: number }>();
+const DESCRIPTION_MS = 24 * 60 * 60 * 1000;
+
+function cachedDescription(id: string): string | null {
+  const hit = descriptions.get(id);
+  if (hit && Date.now() - hit.at < DESCRIPTION_MS) return hit.text;
+  for (const c of cache.values()) if (c.source && id.startsWith(`${c.source}/`) && id.endsWith(`/${c.bundle.name}`)) return c.bundle.description;
+  return null;
+}
+
+/** Liest nur den Kopf der SKILL.md über raw.githubusercontent.com, ohne GitHub API Kontingent. */
+async function fetchDescription(id: string): Promise<string | null> {
+  const known = cachedDescription(id);
+  if (known !== null) return known;
+  let ref: GithubRef;
+  try {
+    ref = refFromSkillsShId(id);
+  } catch {
+    return null;
+  }
+  const dirs = [`skills/${ref.skillId}`, ref.skillId ?? "", `.claude/skills/${ref.skillId}`, ""];
+  for (const dir of dirs) {
+    try {
+      const buf = await fetchBytes(`https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/HEAD/${dir ? `${dir}/` : ""}SKILL.md`, {}, 256 * 1024);
+      const { meta } = parseFrontmatter(buf.toString("utf8"));
+      if (!dir && meta.name && meta.name !== ref.skillId) continue;
+      const text = meta.description?.trim() || null;
+      descriptions.set(id, { text, at: Date.now() });
+      return text;
+    } catch {
+      // nächsten Ort probieren
+    }
+  }
+  descriptions.set(id, { text: null, at: Date.now() });
+  return null;
+}
+
+export async function skillDescriptions(ids: string[]): Promise<Record<string, string | null>> {
+  const out: Record<string, string | null> = {};
+  const queue = [...new Set(ids)].slice(0, 48);
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) out[id] = await fetchDescription(id).catch(() => null);
+  };
+  await Promise.race([Promise.all(Array.from({ length: 8 }, worker)), new Promise((r) => setTimeout(r, 12_000))]);
+  return out;
 }
 
 export const FEATURED_QUERIES = ["anthropics", "vercel-labs", "openai"];
@@ -246,11 +297,14 @@ export function refFromSkillsShId(id: string): GithubRef {
 
 export async function skillDetail(id: string): Promise<SkillDetail> {
   const c = await fetchGithubSkill(refFromSkillsShId(id));
-  return { id, name: c.bundle.name, description: c.bundle.description, source: c.source, url: c.url, files: c.bundle.files.map((f) => f.path), preview: c.bundle.instructions.slice(0, 6000) };
+  const owner = c.source.split("/")[0] ?? "";
+  descriptions.set(id, { text: c.bundle.description || null, at: Date.now() });
+  return { id, name: c.bundle.name, description: c.bundle.description, source: c.source, url: c.url, files: c.bundle.files.map((f) => f.path), preview: c.bundle.instructions.slice(0, 12000), logo: SEGMENT.test(owner) ? ownerLogo(owner) : null };
 }
 
 export function skillDTO(r: Row): SkillDTO {
-  return { id: r.id, name: r.name, description: r.description, source: r.source, sourceRef: r.sourceRef, enabled: r.enabled, files: r.files.map((f) => f.path), updatedAt: r.updatedAt.toISOString() };
+  const owner = r.source === "custom" || !r.sourceRef ? null : r.source === "skills.sh" ? r.sourceRef.split("/")[0] : (parseGithubRef(r.sourceRef)?.owner ?? null);
+  return { id: r.id, name: r.name, description: r.description, source: r.source, sourceRef: r.sourceRef, enabled: r.enabled, files: r.files.map((f) => f.path), updatedAt: r.updatedAt.toISOString(), logo: owner && SEGMENT.test(owner) ? ownerLogo(owner) : null };
 }
 
 export async function saveSkill(userId: string, input: SkillBundle, source: SkillSource, sourceRef: string | null): Promise<Row> {

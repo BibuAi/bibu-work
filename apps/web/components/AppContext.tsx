@@ -33,6 +33,7 @@ type Ctx = {
   reloadProjects: () => Promise<void>;
   reloadNotifications: () => Promise<void>;
   toast: (text: string, action?: Toast["action"]) => void;
+  dismissToast: (id: number) => void;
   toasts: Toast[];
   settingsOpen: string | null;
   openSettings: (tab?: string) => void;
@@ -45,6 +46,9 @@ type Ctx = {
   setPanel: (n: ReactNode) => void;
   panelOpen: boolean;
   setPanelOpen: (v: boolean) => void;
+  /** Seitenleiste rechts über die ganze Breite, zum Beispiel für Vorschauen. */
+  panelMax: boolean;
+  setPanelMax: (v: boolean) => void;
   onUserEvent: (fn: (e: UserEvent) => void) => () => void;
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
@@ -73,7 +77,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(true);
   const [panel, setPanel] = useState<ReactNode>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpenState] = useState(false);
+  const [panelMax, setPanelMax] = useState(false);
+  const setPanelOpen = useCallback((v: boolean) => {
+    setPanelOpenState(v);
+    if (!v) setPanelMax(false);
+  }, []);
   const listeners = useRef(new Set<(e: UserEvent) => void>());
   const [prefs, setPrefsState] = useState<Prefs>(defaultPrefs);
   const [wakeups, setWakeups] = useState<Wakeup[]>([]);
@@ -120,6 +129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const reloadProjects = useCallback(async () => setProjects(await get<ProjectDTO[]>("/projects")), []);
   const reloadNotifications = useCallback(async () => setNotifications(await get<NotificationDTO[]>("/notifications")), []);
 
+  const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const toast = useCallback((text: string, action?: Toast["action"]) => {
     const id = ++toastSeq.current;
     setToasts((t) => [...t, { id, text, action }]);
@@ -188,6 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       reloadProjects,
       reloadNotifications,
       toast,
+      dismissToast,
       toasts,
       settingsOpen,
       openSettings: (tab?: string) => setSettingsOpen(tab ?? "model"),
@@ -200,6 +211,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPanel,
       panelOpen,
       setPanelOpen,
+      panelMax,
+      setPanelMax,
       onUserEvent,
       prefs,
       setPrefs,
@@ -208,7 +221,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       seen,
       markSeen,
     }),
-    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, toasts, settingsOpen, searchOpen, sideOpen, panel, panelOpen, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
+    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, dismissToast, toasts, settingsOpen, searchOpen, sideOpen, panel, panelOpen, setPanelOpen, panelMax, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

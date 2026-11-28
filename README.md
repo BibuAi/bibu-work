@@ -29,7 +29,7 @@ Architektur in [docs/architecture.md](docs/architecture.md), alle Entscheidungen
 | `runner` | Verbindet sich selbst zum Core, startet Boxen über den Docker Wächter, liefert Dateien. Ohne root und ohne Docker Socket. |
 | `docker-guard` | Einziger Dienst mit Docker Socket. Lässt nur gehärtete Boxen dieses Runners zu. |
 | `egress-list`, `egress-open` | Squid Proxies für die Box Netze „Nur Liste“ und „Offen“. |
-| `box-image`, `box-desktop-image` | Bauen nur die Box Images (Desktop im Profil `screen`). |
+| `box-image`, `box-desktop-image` | Bauen die Box Images (Desktop im Profil `screen`) und halten sie mit einem schlafenden Mini Container in Benutzung, damit Docker Bereinigungen sie nicht löschen. |
 | `postgres` | Einzige Datenbank, auch für die Warteschlange. |
 | `browserless` | Browser Dienst für das Browser Werkzeug. |
 | `firecrawl-*` | Firecrawl mit Abhängigkeiten (Profil `firecrawl`). |
@@ -80,6 +80,7 @@ Prüfe vorher, dass sich `BIBU_NET_PREFIX` (Standard `10.212`) und `BOX_SUBNET_P
 Hinweise:
 
 - Nur `docker-guard` bekommt `/var/run/docker.sock`. Dokploy erlaubt das für Compose Dienste.
+- Dokploys tägliche Docker Bereinigung löscht ungenutzte Images. Damit das Box Image bleibt, laufen `box-image` und `box-desktop-image` dauerhaft als schlafende Mini Container. Fehlt es trotzdem, meldet der Thread „Das Box Image fehlt“, dann einmal neu deployen.
 - Das Daten Volume heißt fest `bibuwork-data` (änderbar über `BIBU_DATA_VOLUME`), weil der Runner es per Name in die Boxen einhängt. Bei mehreren Instanzen auf einem Server jeweils eigene Namen und eigene `BIBU_NET_PREFIX` setzen.
 - Webhooks erreichen BibuWork über `https://<domain>/api/hooks/<token>`.
 - Web Push braucht HTTPS. VAPID Schlüssel erzeugt der Core beim ersten Start selbst.

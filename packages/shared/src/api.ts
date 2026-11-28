@@ -195,12 +195,12 @@ export const McpInstallInput = z.object({
   name: z.string().trim().min(1).max(60).regex(/^[a-zA-Z0-9_-]+$/).optional(),
 });
 
-export type SkillSearchHit = { id: string; source: string; skillId: string; name: string; installs: number; installable: boolean };
-export type SkillDetail = { id: string; name: string; description: string; source: string; url: string; files: string[]; preview: string };
-export type SkillDTO = { id: string; name: string; description: string; source: "skills.sh" | "github" | "custom"; sourceRef: string | null; enabled: boolean; files: string[]; updatedAt: string };
+export type SkillSearchHit = { id: string; source: string; skillId: string; name: string; installs: number; installable: boolean; description: string | null; logo: string | null };
+export type SkillDetail = { id: string; name: string; description: string; source: string; url: string; files: string[]; preview: string; logo: string | null };
+export type SkillDTO = { id: string; name: string; description: string; source: "skills.sh" | "github" | "custom"; sourceRef: string | null; enabled: boolean; files: string[]; updatedAt: string; logo: string | null };
 export type McpRegistryInput = { key: string; label: string; description: string; required: boolean; secret: boolean; placeholder: string };
 export type McpRegistryRemote = { transport: "http" | "sse"; url: string; inputs: McpRegistryInput[] };
-export type McpRegistryEntry = { name: string; title: string; description: string; version: string; repository: string | null; website: string | null; remotes: McpRegistryRemote[]; localOnly: boolean };
+export type McpRegistryEntry = { name: string; title: string; description: string; version: string; repository: string | null; website: string | null; icon: string | null; logo: string; remotes: McpRegistryRemote[]; localOnly: boolean };
 
 export const NotificationPrefs = z.object({
   channels: z.object({ push: z.boolean(), ntfy: z.boolean(), email: z.boolean() }),

@@ -10,6 +10,7 @@ import { useApp, type Wakeup } from "./AppContext";
 import { Icon } from "./Icon";
 import { Menu, useConfirm, type MenuItem } from "./ui";
 import { FormDialog, type FormField } from "./FormDialog";
+import { Resizer } from "./Resizer";
 
 type Form = { title: string; fields: FormField[]; ok: string; submit: (v: Record<string, string>) => Promise<void> };
 
@@ -374,6 +375,7 @@ export function Sidebar() {
 
   return (
     <aside className="side" aria-label="Navigation">
+      <Resizer cssVar="--side-w" storageKey="bibu.w.side" defaultWidth={248} min={200} keepFree={720} edge="right" label="Breite der Navigation ändern" />
       <div className="side-in">
         <div className="brand">
           <div className="wordmark"><b>Bibu</b><i>Work</i></div>

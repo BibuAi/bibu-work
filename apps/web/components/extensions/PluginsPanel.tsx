@@ -5,6 +5,7 @@ import { ApiError, del, get, patch, post, upload } from "@/lib/api";
 import { Icon } from "../Icon";
 import { Empty, Menu, Row, Switch, useConfirm } from "../ui";
 import { useApp } from "../AppContext";
+import { Logo } from "./Market";
 
 type Plugin = { id: string; name: string; version: string; description: string; enabled: boolean; tools: Array<{ name: string; description: string }>; hasInstructions: boolean; path: string };
 
@@ -77,7 +78,7 @@ export function PluginsPanel() {
           {plugins.map((p) => (
             <Row
               key={p.id}
-              main={<><Icon name="box" className="mk-row-ic" />{p.name}<span className="tag soft">{p.version}</span>{p.hasInstructions && <span className="tag soft">Anweisungen</span>}</>}
+              main={<><Logo src={null} name={p.name} size={22} />{p.name}<span className="tag soft">{p.version}</span>{p.hasInstructions && <span className="tag soft">Anweisungen</span>}</>}
               sub={<>{p.description}{p.tools.length > 0 && <><br />Werkzeuge: {p.tools.map((t) => t.name).join(", ")}</>}</>}
               right={
                 <>

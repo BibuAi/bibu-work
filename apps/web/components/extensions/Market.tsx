@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 
 export function useDebounced<T>(value: T, ms: number): T {
@@ -46,36 +45,64 @@ export function SearchBox({ value, onChange, placeholder, busy }: { value: strin
 
 export type InstallState = "idle" | "busy" | "done" | "blocked";
 
-export function InstallButton({ state, label, doneLabel, blockedLabel, onClick }: { state: InstallState; label: string; doneLabel: string; blockedLabel: string; onClick: () => void }) {
+export function InstallButton({ state, label, doneLabel, blockedLabel, onClick, primary }: { state: InstallState; label: string; doneLabel: string; blockedLabel: string; onClick: () => void; primary?: boolean }) {
   if (state === "done") return <span className="mk-done"><Icon name="check" />{doneLabel}</span>;
   if (state === "blocked") return <span className="mk-blocked">{blockedLabel}</span>;
   return (
     <button
       type="button"
-      className={`btn solid sm mk-install${state === "busy" ? " busy" : ""}`}
+      className={`btn ${primary ? "solid" : "ghost"} sm mk-install${state === "busy" ? " busy" : ""}`}
       disabled={state === "busy"}
       onClick={(e) => {
         e.stopPropagation();
         onClick();
       }}
     >
-      {state === "busy" ? <span className="spin" /> : <Icon name="download" />}
+      {state === "busy" && <span className="spin" />}
       {state === "busy" ? "Installiert …" : label}
     </button>
   );
 }
 
-export function MarketCard({ icon, title, sub, body, meta, action, onOpen, tone }: { icon: IconName; title: string; sub: string; body?: string; meta?: ReactNode; action: ReactNode; onOpen?: () => void; tone?: "accent" | "plug" }) {
+function initials(name: string): string {
+  const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s/_.-]+/).filter(Boolean);
+  const a = words[0]?.[0] ?? "?";
+  const b = words.length > 1 ? (words[1]?.[0] ?? "") : (words[0]?.[1] ?? "");
+  return (a + b).toUpperCase();
+}
+
+function hue(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+  return h;
+}
+
+/** Echtes Logo des Anbieters, sonst ein ruhiges Monogramm aus dem Namen. */
+export function Logo({ src, name, size = 40 }: { src: string | null | undefined; name: string; size?: number }) {
+  const [state, setState] = useState<"loading" | "ok" | "failed">(src ? "loading" : "failed");
+  useEffect(() => setState(src ? "loading" : "failed"), [src]);
+  const style = { ["--s" as string]: `${size}px`, ["--h" as string]: hue(name) };
+  if (!src || state === "failed") {
+    return <span className="mk-logo gram" style={style} aria-hidden="true">{initials(name)}</span>;
+  }
   return (
-    <div className="mk-card" role={onOpen ? "button" : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen} onKeyDown={(e) => onOpen && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
+    <span className={`mk-logo${state === "ok" ? " ok" : ""}`} style={style} aria-hidden="true">
+      <img src={src} alt="" loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={() => setState("failed")} />
+    </span>
+  );
+}
+
+export function MarketCard({ logo, title, sub, body, bodyLoading, meta, action, onOpen }: { logo: ReactNode; title: string; sub: string; body?: string | null; bodyLoading?: boolean; meta?: ReactNode; action: ReactNode; onOpen?: () => void }) {
+  return (
+    <div className="mk-card" role={onOpen ? "button" : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen} onKeyDown={(e) => onOpen && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
       <div className="mk-top">
-        <span className="mk-ic" data-tone={tone}><Icon name={icon} /></span>
+        {logo}
         <span className="mk-titles">
           <span className="mk-title">{title}</span>
           <span className="mk-sub">{sub}</span>
         </span>
       </div>
-      {body && <p className="mk-body">{body}</p>}
+      {body ? <p className="mk-body">{body}</p> : bodyLoading ? <p className="mk-body sk-lines" aria-hidden="true"><i /><i /></p> : null}
       <div className="mk-foot">
         <span className="mk-meta">{meta}</span>
         {action}
@@ -112,8 +139,9 @@ export function SubTabs<T extends string>({ value, options, onChange }: { value:
 
 const one = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 
-export function installs(n: number): string {
-  if (n >= 1_000_000) return `${one.format(n / 1_000_000)} Mio. Installationen`;
-  if (n >= 10_000) return `${Math.round(n / 1000)} Tsd. Installationen`;
-  return `${one.format(n)} Installationen`;
+export function installs(n: number, short = false): string {
+  const unit = short ? "" : " Installationen";
+  if (n >= 1_000_000) return `${one.format(n / 1_000_000)} Mio.${unit}`;
+  if (n >= 1_000) return `${one.format(n / 1000)} Tsd.${unit}`;
+  return `${one.format(n)}${unit}`;
 }

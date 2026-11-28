@@ -6,18 +6,29 @@ import { useApp } from "./AppContext";
 import { Sidebar } from "./Sidebar";
 import { SettingsDialog } from "./SettingsDialog";
 import { SearchDialog } from "./SearchDialog";
+import { middleClick, Resizer } from "./Resizer";
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { sideOpen, setSideOpen, panel, panelOpen, setPanelOpen, toasts, setSearchOpen } = useApp();
+  const { sideOpen, setSideOpen, panel, panelOpen, setPanelOpen, panelMax, setPanelMax, toasts, dismissToast, setSearchOpen } = useApp();
   const hasPanel = Boolean(panel);
   const router = useRouter();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "Escape" && panelMax && !e.defaultPrevented && !document.querySelector(".dlg.open")) {
+        setPanelMax(false);
+        return;
+      }
       if (!mod) return;
       const k = e.key.toLowerCase();
-      if (k === "k") {
+      if (k === "." && hasPanel) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setPanelOpen(true);
+          setPanelMax(!panelMax);
+        } else setPanelOpen(!panelOpen);
+      } else if (k === "k") {
         e.preventDefault();
         setSearchOpen(true);
       } else if (k === "b") {
@@ -30,14 +41,14 @@ export function Shell({ children }: { children: ReactNode }) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [router, setSearchOpen, setSideOpen, sideOpen]);
+  }, [router, setSearchOpen, setSideOpen, sideOpen, hasPanel, panelOpen, setPanelOpen, panelMax, setPanelMax]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 
   return (
-    <div className={`app${sideOpen ? "" : " side-closed"}${hasPanel && panelOpen ? " panel-open" : ""}`}>
+    <div className={`app${sideOpen ? "" : " side-closed"}${hasPanel && panelOpen ? " panel-open" : ""}${hasPanel && panelOpen && panelMax ? " panel-max" : ""}`}>
       <div
         className="scrim"
         onClick={() => {
@@ -48,11 +59,12 @@ export function Shell({ children }: { children: ReactNode }) {
       <Sidebar />
       {children}
       <aside className="panel" aria-label="Seitenleiste">
+        {!panelMax && <Resizer cssVar="--panel-w" storageKey="bibu.w.panel" defaultWidth={460} min={340} keepFree={460} edge="left" label="Breite der Seitenleiste ändern" />}
         <div className="panel-in" id="panel-root" />
       </aside>
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
-          <div className="toast" key={t.id}>
+          <div className="toast" key={t.id} {...middleClick(() => dismissToast(t.id))}>
             <span>{t.text}</span>
             {t.action && <button onClick={t.action.fn}>{t.action.label}</button>}
           </div>

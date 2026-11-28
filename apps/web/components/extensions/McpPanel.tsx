@@ -7,9 +7,9 @@ import { Icon } from "../Icon";
 import { Empty, Menu, Row, Switch, useConfirm } from "../ui";
 import { FormDialog, type FormField } from "../FormDialog";
 import { useApp } from "../AppContext";
-import { InstallButton, MarketCard, MarketGrid, SearchBox, SubTabs, useSearch, type InstallState } from "./Market";
+import { InstallButton, Logo, MarketCard, MarketGrid, SearchBox, SubTabs, useSearch, type InstallState } from "./Market";
 
-type Mcp = { id: string; name: string; transport: "http" | "sse"; url: string; enabled: boolean; hasHeaders: boolean; registryName: string | null; auth: "needed" | "connected" | null; lastError: string | null; toolCount: number };
+type Mcp = { id: string; name: string; logo?: string | null; transport: "http" | "sse"; url: string; enabled: boolean; hasHeaders: boolean; registryName: string | null; auth: "needed" | "connected" | null; lastError: string | null; toolCount: number };
 type Test = { ok: boolean; tools: string[]; error: string | null; authUrl: string | null };
 type Page = { entries: McpRegistryEntry[]; next: string | null };
 
@@ -123,12 +123,11 @@ export function McpPanel({ initialView }: { initialView: "discover" | "installed
             {entries.map((e) => (
               <MarketCard
                 key={e.name}
-                icon="plug"
-                tone="plug"
+                logo={<Logo src={e.logo} name={e.title} />}
                 title={e.title}
                 sub={e.name}
                 body={e.description}
-                meta={e.localOnly ? "Nur lokal" : e.remotes[0]?.inputs.length ? <><Icon name="keys" />Schlüssel nötig</> : e.remotes.length ? <><Icon name="globe" />{e.remotes[0]?.transport === "sse" ? "SSE" : "Streamable HTTP"}</> : "Kein Zugang"}
+                meta={e.localOnly ? "Nur lokal" : e.remotes[0]?.inputs.length ? <><Icon name="keys" />Schlüssel nötig</> : e.remotes.length ? <><Icon name="globe" />Online</> : "Kein Zugang"}
                 action={<InstallButton state={stateOf(e)} label="Verbinden" doneLabel="Verbunden" blockedLabel="Nur lokal" onClick={() => start(e)} />}
               />
             ))}
@@ -144,7 +143,7 @@ export function McpPanel({ initialView }: { initialView: "discover" | "installed
               key={s.id}
               main={
                 <>
-                  <Icon name="plug" className="mk-row-ic" />
+                  <Logo src={s.registryName ? `/api/market/logo/mcp?name=${encodeURIComponent(s.registryName)}` : null} name={s.name} size={22} />
                   {s.name}
                   {s.auth === "needed" ? <span className="tag warn">Anmeldung nötig</span> : s.lastError ? <span className="tag warn">Fehler</span> : s.enabled ? <span className="tag">{s.toolCount} Werkzeuge</span> : null}
                   {s.auth === "connected" && <span className="tag soft">Angemeldet</span>}

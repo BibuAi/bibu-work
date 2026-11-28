@@ -29,6 +29,7 @@ const Server = z.object({
   repository: z.object({ url: z.string().optional() }).partial().optional(),
   remotes: z.array(Remote).optional(),
   packages: z.array(z.unknown()).optional(),
+  icons: z.array(z.object({ src: z.string(), theme: z.string().optional() }).passthrough()).optional(),
 });
 
 const ListResponse = z.object({ servers: z.array(z.object({ server: Server })), metadata: z.object({ nextCursor: z.string().optional() }).partial().optional() });
@@ -101,6 +102,11 @@ export function baseName(registryName: string): string {
   return domain[0] ?? last;
 }
 
+function pickIcon(s: ServerT): string | null {
+  const icons = (s.icons ?? []).filter((i) => /^https:\/\//.test(i.src));
+  return (icons.find((i) => i.theme !== "dark") ?? icons[0])?.src ?? null;
+}
+
 function toEntry(s: ServerT): McpRegistryEntry {
   const remotes = (s.remotes ?? []).map(toRemote).filter((r): r is McpRegistryRemote => r !== null);
   return {
@@ -110,6 +116,8 @@ function toEntry(s: ServerT): McpRegistryEntry {
     version: s.version,
     repository: s.repository?.url || null,
     website: s.websiteUrl ?? null,
+    icon: pickIcon(s),
+    logo: `/api/market/logo/mcp?name=${encodeURIComponent(s.name)}`,
     remotes,
     localOnly: remotes.length === 0 && (s.packages?.length ?? 0) > 0,
   };

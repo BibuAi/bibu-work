@@ -3,7 +3,7 @@ import { skills } from "@bibu/db";
 import { SkillCustomInput, SkillGithubInput, SkillInstallInput, SkillUpdateInput } from "@bibu/shared";
 import { db } from "../../db";
 import { assertInstallAllowed } from "../../services/install-policy";
-import { fetchGithubSkill, listSkills, parseGithubRef, refFromSkillsShId, saveSkill, searchSkills, skillDetail, skillDTO, SkillError } from "../../services/skills";
+import { fetchGithubSkill, listSkills, parseGithubRef, refFromSkillsShId, saveSkill, searchSkills, skillDescriptions, skillDetail, skillDTO, SkillError } from "../../services/skills";
 import { bad, body, notFound, router } from "../context";
 
 export const skillRoutes = router();
@@ -20,6 +20,12 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
 skillRoutes.get("/", async (c) => c.json((await listSkills(c.get("user").id)).map(skillDTO)));
 
 skillRoutes.get("/browse", async (c) => c.json(await guard(() => searchSkills(c.req.query("q") ?? ""))));
+
+skillRoutes.post("/browse/descriptions", async (c) => {
+  const raw = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
+  const ids = Array.isArray(raw?.ids) ? raw.ids.filter((x): x is string => typeof x === "string" && x.length < 300) : [];
+  return c.json(await skillDescriptions(ids));
+});
 
 skillRoutes.get("/browse/detail", async (c) => {
   const id = c.req.query("id") ?? "";

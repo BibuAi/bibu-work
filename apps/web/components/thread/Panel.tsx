@@ -8,6 +8,8 @@ import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 import { SandboxFrame } from "./HtmlCard";
 import type { OpenTarget } from "./Messages";
+import { useApp } from "../AppContext";
+import { middleClick, wheelSideways } from "../Resizer";
 
 export type TermLine = { toolCallId: string; stream: "stdout" | "stderr" | "cmd"; data: string };
 export type BrowserState = { url: string; title: string; screenshotFileId: string | null } | null;
@@ -31,9 +33,45 @@ function previewKind(name: string, mediaType?: string): "image" | "pdf" | "html"
   return "none";
 }
 
+function ImageView({ url, name }: { url: string; name: string }) {
+  const [zoom, setZoom] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => setZoom(null), [url]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const img = el.querySelector("img");
+      setZoom((z) => {
+        const base = z ?? (img ? img.clientWidth / Math.max(1, img.naturalWidth) : 1);
+        return Math.min(8, Math.max(0.1, base * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  return (
+    <div className={`pv-img${zoom === null ? " fit" : ""}`} ref={box}>
+      <img
+        src={url}
+        alt={name}
+        style={zoom === null ? undefined : { width: `calc(var(--nw) * ${zoom})` }}
+        onLoad={(e) => e.currentTarget.style.setProperty("--nw", `${e.currentTarget.naturalWidth}px`)}
+        onClick={() => setZoom((z) => (z === null ? 1 : null))}
+        title={zoom === null ? "Klicken für Originalgröße, Strg und Mausrad zum Zoomen" : "Klicken zum Einpassen"}
+      />
+      {zoom !== null && <span className="pv-zoom">{Math.round(zoom * 100)} %</span>}
+    </div>
+  );
+}
+
 function Preview({ target, threadId }: { target: OpenTarget; threadId: string }) {
+  const { panelMax, setPanelMax } = useApp();
   const [text, setText] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [wrap, setWrap] = useState(true);
   const name = target.kind === "file" ? target.file.name : target.kind === "path" ? target.path.split("/").pop() ?? target.path : target.title;
   const url = target.kind === "file" ? `/api/files/${target.file.id}` : target.kind === "path" ? `/api/threads/${threadId}/workspace/file?path=${encodeURIComponent(target.path)}` : "";
   const kind = target.kind === "html" ? "html" : previewKind(name, target.kind === "file" ? target.file.mediaType : undefined);
@@ -51,18 +89,28 @@ function Preview({ target, threadId }: { target: OpenTarget; threadId: string })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   }, [url, kind, target]);
   return (
-    <>
-      <div className="view-head">
-        <span className="sheet-sub mono">{target.kind === "path" ? target.path : name}</span>
-        {url && <span className="view-btns"><a className="btn ghost sm" href={`${url}${url.includes("?") ? "&" : "?"}download=1`}>Herunterladen</a></span>}
+    <div className={`pv pv-${kind}`}>
+      <div className="pv-bar">
+        <span className="pv-path mono" title={target.kind === "path" ? target.path : name}>{target.kind === "path" ? target.path : name}</span>
+        <span className="pv-btns">
+          {kind === "text" && (
+            <button className={`icon-btn sm${wrap ? " on" : ""}`} onClick={() => setWrap(!wrap)} aria-pressed={wrap} title="Zeilen umbrechen" aria-label="Zeilen umbrechen"><Icon name="wrap" /></button>
+          )}
+          {url && <a className="icon-btn sm" href={url} target="_blank" rel="noopener noreferrer" title="In neuem Browser Tab öffnen" aria-label="In neuem Browser Tab öffnen"><Icon name="external" /></a>}
+          {url && <a className="icon-btn sm" href={`${url}${url.includes("?") ? "&" : "?"}download=1`} title="Herunterladen" aria-label="Herunterladen"><Icon name="download" /></a>}
+          <button className="icon-btn sm" onClick={() => setPanelMax(!panelMax)} title={panelMax ? "Verkleinern (Esc)" : "Groß anzeigen (Strg Umschalt .)"} aria-label={panelMax ? "Verkleinern" : "Groß anzeigen"}>
+            <Icon name={panelMax ? "minimize" : "maximize"} />
+          </button>
+        </span>
       </div>
       {err && <div className="errline">{err}</div>}
-      {kind === "image" && <img className="preview-img" src={url} alt={name} />}
+      {kind === "image" && <ImageView url={url} name={name} />}
       {kind === "pdf" && <iframe className="preview-frame" src={url} title={name} />}
       {kind === "html" && text !== null && <SandboxFrame html={text} className="preview-frame" />}
-      {kind === "text" && text !== null && <pre className="preview-text">{text}</pre>}
+      {kind === "text" && text !== null && <pre className={`preview-text pv-text${wrap ? "" : " nowrap"}`}>{text}</pre>}
+      {(kind === "text" || kind === "html") && text === null && !err && <div className="skel"><i style={{ width: "70%" }} /><i style={{ width: "50%" }} /><i style={{ width: "60%" }} /></div>}
       {kind === "none" && <div className="idle"><Icon name="file" /><div className="idle-t">Keine Vorschau</div><div className="idle-s">Lade die Datei herunter, um sie zu öffnen.</div></div>}
-    </>
+    </div>
   );
 }
 
@@ -197,43 +245,67 @@ export function ThreadPanel(props: {
   onClose: () => void;
   onOpen: (t: OpenTarget) => void;
 }) {
+  const { panelMax, setPanelMax } = useApp();
   const [tabs, setTabs] = useState<Tab[]>(BASE);
   const [active, setActive] = useState("files");
+  const history = useRef<string[]>([]);
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  const activate = (id: string) => {
+    setActive((prev) => {
+      if (prev !== id) history.current = [...history.current.filter((x) => x !== prev && x !== id), prev].slice(-20);
+      return id;
+    });
+  };
 
   useEffect(() => {
     if (!props.open) return;
     const t = props.open;
     const id = t.kind === "file" ? `f:${t.file.id}` : t.kind === "path" ? `p:${t.path}` : `h:${t.title}`;
     const title = t.kind === "file" ? t.file.name : t.kind === "path" ? (t.path.split("/").pop() ?? t.path) : t.title;
-    setTabs((list) => (list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? { ...x, target: t } : x)) : [...list, { id, title, icon: t.kind === "html" ? "canvas" : "file", target: t, closable: true }]));
-    setActive(id);
+    const icon: IconName = t.kind === "html" ? "canvas" : previewKind(title, t.kind === "file" ? t.file.mediaType : undefined) === "image" ? "image" : "file";
+    setTabs((list) => (list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? { ...x, target: t } : x)) : [...list, { id, title, icon, target: t, closable: true }]));
+    activate(id);
   }, [props.open, props.openSeq]);
 
   useEffect(() => {
-    if (props.focus) setActive(props.focus.split(":")[0] ?? "files");
+    if (props.focus) activate(props.focus.split(":")[0] ?? "files");
   }, [props.focus]);
 
+  useEffect(() => {
+    tabsRef.current?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active, tabs.length]);
+
+  const close = (ids: string[]) => {
+    const gone = new Set(ids);
+    const left = tabs.filter((x) => !gone.has(x.id) || !x.closable);
+    setTabs(left);
+    history.current = history.current.filter((x) => !gone.has(x));
+    if (gone.has(active)) setActive([...history.current].reverse().find((h) => left.some((x) => x.id === h)) ?? "files");
+    if (!left.some((x) => x.closable) && panelMax) setPanelMax(false);
+  };
+
   const current = tabs.find((t) => t.id === active) ?? tabs[0];
+  const previews = tabs.filter((t) => t.closable);
 
   return (
     <>
       <div className="tabbar">
-        <div className="tabs" role="tablist">
+        <div className="tabs" role="tablist" ref={tabsRef} onWheel={wheelSideways}>
           {tabs.map((t) => (
-            <div key={t.id} className={`tab${t.id === active ? " active" : ""}`}>
-              <button className="tab-main" role="tab" aria-selected={t.id === active} onClick={() => setActive(t.id)}>
+            <div
+              key={t.id}
+              className={`tab${t.id === active ? " active" : ""}${t.closable ? " doc" : ""}`}
+              title={t.closable ? `${t.title}\nMittelklick schließt, Doppelklick zeigt groß an` : undefined}
+              {...(t.closable ? middleClick(() => close([t.id])) : {})}
+              onDoubleClick={() => t.closable && setPanelMax(!panelMax)}
+            >
+              <button className="tab-main" role="tab" aria-selected={t.id === active} onClick={() => activate(t.id)}>
                 <Icon name={t.icon} />
                 <span className={`tab-title${t.closable ? " mono" : ""}`}>{t.title}</span>
               </button>
               {t.closable && (
-                <button
-                  className="tab-x"
-                  aria-label="Tab schließen"
-                  onClick={() => {
-                    setTabs((list) => list.filter((x) => x.id !== t.id));
-                    if (active === t.id) setActive("files");
-                  }}
-                >
+                <button className="tab-x" aria-label={`${t.title} schließen`} onClick={() => close([t.id])}>
                   <Icon name="x" />
                 </button>
               )}
@@ -241,9 +313,13 @@ export function ThreadPanel(props: {
           ))}
         </div>
         <span className="spacer" />
-        <button className="icon-btn" onClick={props.onClose} aria-label="Seitenleiste ausblenden" title="Seitenleiste ausblenden"><Icon name="panel" /></button>
+        {previews.length > 1 && (
+          <button className="icon-btn sm" onClick={() => close(previews.map((t) => t.id))} aria-label="Alle Vorschauen schließen" title="Alle Vorschauen schließen"><Icon name="x" /></button>
+        )}
+        <button className="icon-btn sm" onClick={() => setPanelMax(!panelMax)} aria-label={panelMax ? "Verkleinern" : "Groß anzeigen"} title={panelMax ? "Verkleinern (Esc)" : "Groß anzeigen (Strg Umschalt .)"}><Icon name={panelMax ? "minimize" : "maximize"} /></button>
+        <button className="icon-btn" onClick={props.onClose} aria-label="Seitenleiste ausblenden" title="Seitenleiste ausblenden (Strg .)"><Icon name="panel" /></button>
       </div>
-      <div className="panel-view" key={current?.id}>
+      <div className={`panel-view${current?.target ? " has-preview" : ""}`} key={current?.id}>
         {current?.id === "files" && <FilesView threadId={props.threadId} version={props.filesVersion} onOpen={props.onOpen} projectName={props.projectName} />}
         {current?.id === "terminal" && <TerminalView lines={props.terminal} threadId={props.threadId} box={props.box} />}
         {current?.id === "browser" && <BrowserView state={props.browser} />}

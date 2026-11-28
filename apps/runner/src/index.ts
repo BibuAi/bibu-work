@@ -81,8 +81,8 @@ async function connect(): Promise<void> {
   if (await backend.available()) {
     capabilities.push("docker");
     if (await egressAvailable()) capabilities.push("egress");
-    if (await screenAvailable()) capabilities.push("screen");
     else log.warn("Kein Egress Proxy gefunden, Boxen laufen nur ohne Netz");
+    if (await screenAvailable()) capabilities.push("screen");
   } else log.error("Docker ist nicht erreichbar, Boxen sind nicht verfügbar");
 
   const ws = new WebSocket(env.CORE_URL, { maxPayload: 64 * 1024 * 1024 });
@@ -144,4 +144,6 @@ createServer((req, res) => {
 
 startIdleReaper();
 void connect();
-void ensureImage().catch((err) => log.error({ err: err instanceof Error ? err.message : err }, "Box Image nicht verfügbar"));
+const checkImage = () => void ensureImage().catch((err) => log.error({ err: err instanceof Error ? err.message : err }, "Box Image nicht verfügbar"));
+checkImage();
+setInterval(checkImage, 30 * 60_000).unref();
