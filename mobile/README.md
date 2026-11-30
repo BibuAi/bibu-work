@@ -16,9 +16,12 @@ QR Code mit der iPhone Kamera scannen. Expo Go und die Expo CLI müssen mit dems
 
 ## Eigenständige App per Sideloading
 
-Der Workflow `.github/workflows/ios-ipa.yml` baut auf einem macOS Runner eine unsignierte `.ipa` (kein Apple Developer Konto nötig). Er läuft bei Pushes auf `mobile/**` und manuell über „Run workflow“. Die `.ipa` liegt danach als Artefakt am Lauf.
+Der Workflow `.github/workflows/ios-ipa.yml` baut auf einem macOS Runner eine unsignierte `.ipa` (kein Apple Developer Konto nötig). Er läuft bei Pushes auf `mobile/**` und manuell über „Run workflow“. Jeder Build bekommt die Version `1.0.<Build Nummer>` und landet im Release `ios-latest`:
 
-Installieren mit SideStore (oder AltStore), die die App mit einer normalen Apple ID signieren. Mit kostenloser Apple ID gilt die Signatur 7 Tage, SideStore erneuert sie direkt auf dem iPhone. Als Anisette Server lässt sich der eigene Dienst `anisette` in Dokploy eintragen.
+- App: `https://github.com/BibuAi/bibu-work/releases/download/ios-latest/BibuWork.ipa`
+- AltStore Quelle: `https://github.com/BibuAi/bibu-work/releases/download/ios-latest/source.json`
+
+Die Quelle einmal in AltStore unter Quellen hinzufügen, dann erscheinen neue Builds als Update. AltStore signiert die App mit einer normalen Apple ID. Mit kostenloser Apple ID gilt die Signatur 7 Tage; AltStore erneuert sie, solange AltServer auf dem PC läuft und iPhone und PC im selben WLAN sind.
 
 ## Prüfen
 

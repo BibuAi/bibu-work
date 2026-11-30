@@ -39,6 +39,20 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # AltStore detects updates by version, so every build gets its own (1.0.<run number>).
+      - name: Set version
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const a = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            a.expo.version = "1.0." + process.env.RUN;
+            a.expo.ios.buildNumber = process.env.RUN;
+            fs.writeFileSync("app.json", JSON.stringify(a, null, 2));
+            console.log("Version", a.expo.version);
+          '
+
       - name: Generate native iOS project
         run: npx expo prebuild --platform ios --clean
         env:
@@ -86,3 +100,48 @@ jobs:
             gh release create ios-latest --prerelease --title "BibuWork iPhone (neuester Build)" --notes "$notes" --target "$GITHUB_SHA"
           fi
           gh release upload ios-latest out/BibuWork.ipa --clobber
+
+      # AltStore source: add this URL once in AltStore (Sources), new builds then show up as updates.
+      # https://github.com/<owner>/<repo>/releases/download/ios-latest/source.json
+      - name: Publish AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/ios-latest"
+          icon="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/mobile/assets/images/icon.png"
+          size=$(stat -f%z out/BibuWork.ipa)
+          msg=$(git log -1 --pretty=%s)
+          BASE="$base" ICON="$icon" SIZE="$size" MSG="$msg" node -e '
+            const e = process.env;
+            const source = {
+              name: "BibuWork",
+              identifier: "eu.theferbers.bibuwork.source",
+              subtitle: "Dein selbst gehosteter Arbeitsagent",
+              iconURL: e.ICON,
+              website: "https://github.com/" + e.GITHUB_REPOSITORY,
+              tintColor: "#7C3AED",
+              apps: [{
+                name: "BibuWork",
+                bundleIdentifier: "eu.theferbers.bibuwork",
+                developerName: "BibuAi",
+                subtitle: "Aufgaben im Chat, erledigt vom Agenten",
+                localizedDescription: "iPhone App für BibuWork: Chats mit Live Antworten, Arbeitsschritte, Freigaben, Projekte und Mitteilungen. Verbindet sich mit deinem eigenen BibuWork Server.",
+                iconURL: e.ICON,
+                tintColor: "#7C3AED",
+                category: "productivity",
+                versions: [{
+                  version: "1.0." + e.RUN,
+                  buildVersion: e.RUN,
+                  date: new Date().toISOString(),
+                  localizedDescription: e.MSG,
+                  downloadURL: e.BASE + "/BibuWork.ipa",
+                  size: Number(e.SIZE),
+                }],
+              }],
+              news: [],
+            };
+            require("fs").writeFileSync("out/source.json", JSON.stringify(source, null, 2));
+          '
+          gh release upload ios-latest out/source.json --clobber
+          echo "AltStore Quelle: $base/source.json"
