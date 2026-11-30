@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/**", "**/dist/**", "**/.next/**", "docs/**", "box/**", "**/next-env.d.ts", "packages/db/migrations/**"] },
+  { ignores: ["**/node_modules/**", "**/dist/**", "**/.next/**", "docs/**", "box/**", "**/next-env.d.ts", "packages/db/migrations/**", "mobile/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

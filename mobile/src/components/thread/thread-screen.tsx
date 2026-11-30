@@ -1,0 +1,431 @@
+import { Button, Divider } from '@expo/ui/swift-ui';
+import { GlassView } from 'expo-glass-effect';
+import { SymbolView } from 'expo-symbols';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { EdgeFade, ROUND, RoundButton, RoundMenu } from '@/components/shell/chrome';
+import { ApprovalCard } from '@/components/thread/approval-card';
+import { Composer, type Attachment } from '@/components/thread/composer';
+import { JobGroup, NoticeRow, PendingWork, UserBubble } from '@/components/thread/timeline';
+import { api, subscribe } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { useData } from '@/lib/data';
+import { relTime } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
+import { useNav } from '@/lib/nav';
+import { C } from '@/lib/theme';
+import { groupMessages, type Group } from '@/lib/timeline';
+import type {
+  ApprovalDTO,
+  FileDTO,
+  JobDTO,
+  MessageDTO,
+  PermissionMode,
+  ProviderId,
+  ThreadDetail,
+  ThreadDTO,
+  ThreadEvent,
+} from '@/lib/types';
+
+function appendDelta(m: MessageDTO, kind: 'text' | 'reasoning', delta: string): MessageDTO {
+  const parts = [...m.parts];
+  const last = parts[parts.length - 1];
+  if (last && last.type === kind) parts[parts.length - 1] = { ...last, text: last.text + delta };
+  else parts.push(kind === 'text' ? { type: 'text', text: delta } : { type: 'reasoning', text: delta });
+  return { ...m, parts };
+}
+
+function reduce(d: ThreadDetail | null, e: ThreadEvent): ThreadDetail | null {
+  if (!d) return d;
+  switch (e.type) {
+    case 'message.created': {
+      const m = (e as { message: MessageDTO }).message;
+      return d.messages.some((x) => x.id === m.id) ? d : { ...d, messages: [...d.messages, m] };
+    }
+    case 'message.updated': {
+      const m = (e as { message: MessageDTO }).message;
+      const exists = d.messages.some((x) => x.id === m.id);
+      return { ...d, messages: exists ? d.messages.map((x) => (x.id === m.id ? m : x)) : [...d.messages, m] };
+    }
+    case 'message.delta':
+    case 'message.reasoning': {
+      const { messageId, delta } = e as { messageId: string; delta: string };
+      const kind = e.type === 'message.delta' ? 'text' : 'reasoning';
+      return { ...d, messages: d.messages.map((x) => (x.id === messageId ? appendDelta(x, kind, delta) : x)) };
+    }
+    case 'job.updated':
+      return { ...d, job: (e as { job: JobDTO }).job };
+    case 'thread.updated':
+      return { ...d, thread: (e as { thread: ThreadDTO }).thread };
+    case 'approval': {
+      const a = (e as { approval: ApprovalDTO }).approval;
+      const rest = d.approvals.filter((x) => x.id !== a.id);
+      return { ...d, approvals: a.status === 'pending' ? [...rest, a] : rest };
+    }
+  }
+  return d;
+}
+
+export function ThreadScreen({ initialId, projectId: initialProject }: { initialId: string | null; projectId?: string }) {
+  const { me } = useAuth();
+  const { threads, projects, models, upsertThread, removeThread } = useData();
+  const { openDrawer, adopt, newChat, openThread } = useNav();
+  const insets = useSafeAreaInsets();
+  const keyboard = useAnimatedKeyboard();
+  const [threadId, setThreadId] = useState<string | null>(initialId);
+  const [detail, setDetail] = useState<ThreadDetail | null>(null);
+  const [draft, setDraft] = useState<{ mode: PermissionMode; provider: ProviderId | null; model: string | null }>({
+    mode: me?.settings.defaultPermissionMode ?? 'text',
+    provider: null,
+    model: null,
+  });
+
+  const thread = detail?.thread ?? threads.find((t) => t.id === threadId) ?? null;
+  const projectId = thread?.projectId ?? initialProject ?? null;
+  const project = projects.find((p) => p.id === projectId);
+
+  const load = useCallback(async () => {
+    if (!threadId) return;
+    const d = await api<ThreadDetail>(`/threads/${threadId}`);
+    setDetail(d);
+    upsertThread(d.thread);
+  }, [threadId, upsertThread]);
+
+  useEffect(() => {
+    if (!threadId) return;
+    return subscribe<ThreadEvent>(
+      `/threads/${threadId}/events`,
+      (e) => {
+        setDetail((d) => reduce(d, e));
+        if (e.type === 'files.changed') load().catch(() => {});
+        if (e.type === 'thread.updated') upsertThread((e as { thread: ThreadDTO }).thread);
+        if (e.type === 'job.updated') {
+          const st = (e as { job: JobDTO }).job.status;
+          if (st === 'done' || st === 'failed' || st === 'cancelled') load().catch(() => {});
+        }
+      },
+      () => {
+        load().catch(() => {});
+      },
+    );
+  }, [threadId, load, upsertThread]);
+
+  const mode = thread?.permissionMode ?? draft.mode;
+  const provider = thread ? thread.provider : draft.provider;
+  const model = thread ? thread.model : draft.model;
+  const providerInfo = models?.providers.find((p) => p.id === (provider ?? models.defaultProvider));
+  const modelName =
+    providerInfo?.models.find((m) => m.id === (model ?? providerInfo.defaultModel))?.name ??
+    model ??
+    providerInfo?.defaultModel ??
+    'Modell';
+
+  const patch = async (body: Record<string, unknown>) => {
+    if (!threadId) return;
+    haptic.tap();
+    try {
+      const t = await api<ThreadDTO>(`/threads/${threadId}`, { method: 'PATCH', body });
+      upsertThread(t);
+      setDetail((d) => (d ? { ...d, thread: t } : d));
+    } catch (e) {
+      Alert.alert('Fehler', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const setMode = (m: PermissionMode) => {
+    haptic.select();
+    if (threadId) patch({ permissionMode: m });
+    else setDraft((d) => ({ ...d, mode: m }));
+  };
+  const setModel = (p: ProviderId | null, m: string | null) => {
+    haptic.select();
+    if (threadId) patch({ provider: p, model: m });
+    else setDraft((d) => ({ ...d, provider: p, model: m }));
+  };
+
+  const rename = () =>
+    Alert.prompt('Umbenennen', undefined, (t) => t?.trim() && patch({ title: t.trim() }), 'plain-text', thread?.title);
+
+  const remove = () =>
+    Alert.alert('Chat löschen?', 'Der Verlauf wird gelöscht.', [
+      { text: 'Abbrechen', style: 'cancel' },
+      {
+        text: 'Löschen',
+        style: 'destructive',
+        onPress: async () => {
+          if (!threadId) return;
+          await api(`/threads/${threadId}`, { method: 'DELETE' }).catch(() => {});
+          removeThread(threadId);
+          newChat();
+        },
+      },
+    ]);
+
+  const send = async (text: string, attachments: Attachment[]) => {
+    let tid = threadId;
+    if (!tid) {
+      const t = await api<ThreadDTO>('/threads', {
+        body: { projectId, permissionMode: draft.mode, provider: draft.provider, model: draft.model },
+      });
+      upsertThread(t);
+      tid = t.id;
+      setDetail({ thread: t, messages: [], job: null, files: [], approvals: [] });
+      setThreadId(t.id);
+      adopt(t.id);
+    }
+    const fileIds: string[] = [];
+    if (attachments.length) {
+      const form = new FormData();
+      for (const a of attachments) form.append('file', { uri: a.uri, name: a.name, type: a.mimeType } as unknown as Blob);
+      const up = await api<FileDTO[]>(`/threads/${tid}/uploads`, { form });
+      fileIds.push(...up.map((f) => f.id));
+      setDetail((d) => (d ? { ...d, files: [...d.files, ...up] } : d));
+    }
+    const r = await api<{ message: MessageDTO }>(`/threads/${tid}/messages`, { body: { text, fileIds } });
+    atBottom.current = true;
+    setDetail((d) =>
+      d && !d.messages.some((m) => m.id === r.message.id) ? { ...d, messages: [...d.messages, r.message] } : d,
+    );
+  };
+
+  const jobAction = async (action: 'pause' | 'resume' | 'cancel') => {
+    if (!threadId) return;
+    if (action === 'cancel') haptic.firm();
+    else haptic.tap();
+    try {
+      const job = await api<JobDTO>(`/threads/${threadId}/job`, { body: { action } });
+      setDetail((d) => (d ? { ...d, job } : d));
+    } catch (e) {
+      Alert.alert('Fehler', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const groups = detail ? groupMessages(detail.messages) : [];
+  const files = new Map((detail?.files ?? []).map((f) => [f.id, f]));
+  const job = detail?.job ?? null;
+  const active = !!job && ['queued', 'running', 'paused', 'waiting'].includes(job.status);
+  const working = !!job && (job.status === 'running' || job.status === 'queued');
+  const lastGroup = groups[groups.length - 1];
+  const thinking = working && lastGroup?.type !== 'job';
+  const approvals = (detail?.approvals ?? []).filter((a) => a.status === 'pending');
+
+  const spacer = useAnimatedStyle(() => ({ height: Math.max(keyboard.height.value, insets.bottom) }));
+  // The chat bar floats over the list; the list reserves its height (plus keyboard) at the end,
+  // so messages scroll underneath the glass instead of stopping at an opaque box.
+  const [barH, setBarH] = useState(110);
+  const listEnd = useAnimatedStyle(() => ({ height: barH + Math.max(keyboard.height.value, insets.bottom) + 12 }));
+  const centerShift = useAnimatedStyle(() => ({
+    paddingBottom: barH + Math.max(keyboard.height.value, insets.bottom),
+  }));
+
+  // Normal (not inverted) list that sticks to the bottom while new output streams in.
+  const listRef = useRef<FlatList<Group>>(null);
+  const atBottom = useRef(true);
+  const firstLayout = useRef(true);
+  useEffect(() => {
+    if (atBottom.current) listRef.current?.scrollToEnd({ animated: true });
+  }, [approvals.length, thinking]);
+
+  const renderGroup = ({ item }: { item: Group }) => {
+    if (item.type === 'user') return <UserBubble m={item.m} files={files} />;
+    if (item.type === 'notice') {
+      const p = item.m.parts[0];
+      return p?.type === 'notice' ? <NoticeRow part={p} /> : null;
+    }
+    return <JobGroup jobId={item.jobId} ms={item.ms} job={job} files={files} />;
+  };
+
+  const empty = !detail || detail.messages.length === 0;
+  const title = thread?.title ?? (project ? project.name : '');
+  const firstName = (me?.user.name ?? '').trim().split(/s+/)[0] ?? '';
+  const recent = !threadId && !project ? threads.find((t) => !t.parentThreadId) : undefined;
+  const topPad = insets.top + ROUND + 18;
+
+  return (
+    <View style={s.root}>
+      {threadId && !detail ? (
+        <View style={s.center}>
+          <ActivityIndicator />
+        </View>
+      ) : empty && !thinking ? (
+        <Animated.View style={[s.center, centerShift]}>
+          <View style={s.logo}>
+            <Text style={s.logoText}>BW</Text>
+          </View>
+          <Text style={s.emptyTitle}>{greeting(firstName)}</Text>
+          {project && <Text style={s.emptyText}>Neuer Chat in „{project.name}“</Text>}
+        </Animated.View>
+      ) : (
+        <FlatList
+          ref={listRef}
+          data={groups}
+          keyExtractor={(g) => g.key}
+          renderItem={renderGroup}
+          contentContainerStyle={[s.list, { paddingTop: topPad }]}
+          contentInsetAdjustmentBehavior="never"
+          scrollIndicatorInsets={{ top: topPad - insets.top, bottom: barH }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={groups.length}
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            atBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 160;
+          }}
+          scrollEventThrottle={100}
+          onLayout={() => atBottom.current && listRef.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => {
+            if (atBottom.current) listRef.current?.scrollToEnd({ animated: !firstLayout.current });
+            firstLayout.current = false;
+          }}
+          ItemSeparatorComponent={() => <View style={{ height: 20 }} />}
+          ListFooterComponent={
+            <View style={{ gap: 12, paddingTop: 18 }}>
+              {thinking && <PendingWork />}
+              {approvals.map((a) => (
+                <ApprovalCard
+                  key={a.id}
+                  approval={a}
+                  onDecided={(x) =>
+                    setDetail((d) => (d ? { ...d, approvals: d.approvals.filter((y) => y.id !== x.id) } : d))
+                  }
+                />
+              ))}
+              <Animated.View style={listEnd} />
+            </View>
+          }
+        />
+      )}
+
+      <EdgeFade height={insets.top + ROUND + 34} />
+      <View style={[s.top, { paddingTop: insets.top + 4 }]} pointerEvents="box-none">
+        <RoundButton icon="line.3.horizontal" label="Seitenleiste" onPress={openDrawer} />
+        <Text style={s.topTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        {thread ? (
+          <RoundMenu icon="ellipsis" label="Mehr">
+            {active && (
+              <Button
+                label={job?.status === 'paused' ? 'Fortsetzen' : 'Pausieren'}
+                systemImage={job?.status === 'paused' ? 'play' : 'pause'}
+                onPress={() => jobAction(job?.status === 'paused' ? 'resume' : 'pause')}
+              />
+            )}
+            {active && (
+              <Button label="Job abbrechen" systemImage="stop" role="destructive" onPress={() => jobAction('cancel')} />
+            )}
+            {active && <Divider />}
+            <Button
+              label={thread.pinned ? 'Loslösen' : 'Anheften'}
+              systemImage={thread.pinned ? 'pin.slash' : 'pin'}
+              onPress={() => patch({ pinned: !thread.pinned })}
+            />
+            <Button label="Umbenennen" systemImage="pencil" onPress={rename} />
+            <Button
+              label="Neuer Chat"
+              systemImage="square.and.pencil"
+              onPress={() => newChat(thread.projectId ?? undefined)}
+            />
+            <Divider />
+            <Button label="Löschen" systemImage="trash" role="destructive" onPress={remove} />
+          </RoundMenu>
+        ) : (
+          <View style={{ width: ROUND }} />
+        )}
+      </View>
+
+      <View style={s.bottom} pointerEvents="box-none">
+        <View onLayout={(e) => setBarH(Math.round(e.nativeEvent.layout.height))} pointerEvents="box-none">
+        {empty && recent && (
+          <Pressable onPress={() => openThread(recent.id)} style={s.recentWrap}>
+            <GlassView isInteractive style={s.recent}>
+              <SymbolView name={recent.projectId ? 'folder' : 'bubble.left'} size={17} tintColor={C.label} />
+              <Text style={s.recentTitle} numberOfLines={1}>
+                {recent.title}
+              </Text>
+              <Text style={s.recentTime}>{relTime(recent.lastActivityAt)}</Text>
+            </GlassView>
+          </Pressable>
+        )}
+        {me?.killSwitch.active && (
+          <View style={s.kill}>
+            <SymbolView name="exclamationmark.octagon.fill" size={14} tintColor={C.red} />
+            <Text style={s.killText}>Not-Aus aktiv{me.killSwitch.reason ? `: ${me.killSwitch.reason}` : ''}</Text>
+          </View>
+        )}
+        <Composer
+          onSend={send}
+          onStop={() => jobAction('cancel')}
+          working={working}
+          placeholder={working ? 'Nachreichen, während er arbeitet …' : 'Nachricht an BibuWork'}
+          mode={mode}
+          screenAllowed={!!me?.settings.screenAllowed}
+          onMode={setMode}
+          models={models}
+          provider={provider}
+          model={model}
+          modelName={modelName}
+          onModel={setModel}
+        />
+        </View>
+        <Animated.View style={spacer} />
+      </View>
+    </View>
+  );
+}
+
+function greeting(name: string) {
+  const h = new Date().getHours();
+  const who = name ? `, ${name}` : '';
+  if (h >= 5 && h < 11) return `Guten Morgen${who}`;
+  if (h >= 11 && h < 17) return `Hallo${who}`;
+  if (h >= 17 && h < 23) return `Guten Abend${who}`;
+  return `Noch fleißig${who}?`;
+}
+
+const s = StyleSheet.create({
+  top: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+  },
+  topTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: C.label },
+  recentWrap: { alignSelf: 'flex-start', marginHorizontal: 12, maxWidth: '88%', marginBottom: 4 },
+  recent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 18,
+    height: 50,
+    borderRadius: 25,
+  },
+  recentTitle: { flexShrink: 1, fontSize: 16, fontWeight: '600', color: C.label },
+  recentTime: { fontSize: 15, color: C.secondary },
+  root: { flex: 1, backgroundColor: C.background },
+  list: { paddingHorizontal: 18, paddingBottom: 12 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 },
+  logo: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    backgroundColor: C.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  logoText: { color: '#fff', fontSize: 24, fontWeight: '700' },
+  emptyTitle: { fontSize: 30, fontWeight: '600', color: C.label, textAlign: 'center', letterSpacing: -0.4 },
+  emptyText: { fontSize: 15, color: C.secondary, textAlign: 'center' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 6 },
+  kill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20 },
+  killText: { fontSize: 13, color: C.red },
+});

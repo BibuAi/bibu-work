@@ -1,0 +1,71 @@
+name: iOS IPA
+
+# Builds the iPhone app (mobile/) as an unsigned .ipa for sideloading with SideStore or AltStore.
+# No Apple Developer account needed: the sideloading tool signs the app with a normal Apple ID.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - mobile/**
+      - .github/workflows/ios-ipa.yml
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --clean
+        env:
+          CI: 1
+          EXPO_NO_TELEMETRY: 1
+
+      - name: Build app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/BibuWork.xcworkspace \
+            -scheme BibuWork \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tail -n 150
+
+      - name: Package .ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/BibuWork.app out/Payload/
+          cd out && zip -qry BibuWork.ipa Payload
+          ls -lh BibuWork.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BibuWork-ipa
+          path: mobile/out/BibuWork.ipa
+          retention-days: 30

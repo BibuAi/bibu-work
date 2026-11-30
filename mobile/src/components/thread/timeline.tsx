@@ -1,0 +1,543 @@
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  Keyframe,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { Markdown } from '@/components/markdown';
+import { authHeaders, fileUrl } from '@/lib/api';
+import { openFile, setPreviewHtml } from '@/lib/files';
+import { bytes, fmtDuration, toolLabel, toolMeta } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
+import { C, MONO } from '@/lib/theme';
+import { buildPieces, plain, type Seg, type Thought, type WorkItem } from '@/lib/timeline';
+import type { FileDTO, HtmlPart, JobDTO, MessageDTO, NoticePart, ToolCallPart } from '@/lib/types';
+
+import { Glyph, ShimmerText, ToolGlyph } from './glyph';
+
+// Mirrors the job block of apps/web/components/thread/Messages.tsx: one collapsible
+// "Gearbeitet für …" head per segment, a list with a guide line, expandable steps and thoughts.
+
+const EASE = 220;
+const layout = LinearTransition.duration(EASE);
+
+// `swap .18s`: the live label slides in from slightly below.
+const swapIn = new Keyframe({
+  0: { opacity: 0, transform: [{ translateY: 5 }] },
+  100: { opacity: 1, transform: [{ translateY: 0 }] },
+}).duration(180);
+
+// `grow .18s`: new steps fade in.
+const grow = FadeIn.duration(180);
+
+function Chevron({ open, size = 11, color = C.tertiary }: { open: boolean; size?: number; color?: ColorValue }) {
+  const r = useSharedValue(open ? 0 : -90);
+  useEffect(() => {
+    r.value = withTiming(open ? 0 : -90, { duration: EASE });
+  }, [open, r]);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${r.value}deg` }] }));
+  return (
+    <Animated.View style={style}>
+      <SymbolView name="chevron.down" size={size} tintColor={color} weight="semibold" />
+    </Animated.View>
+  );
+}
+
+function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
+  return open ? (
+    <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
+      {children}
+    </Animated.View>
+  ) : null;
+}
+
+function inputValue(v: unknown): string {
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return s.length > 400 ? `${s.slice(0, 400)} …` : s;
+}
+
+function outputText(c: ToolCallPart): string {
+  if (c.output === undefined || c.output === null || c.output === '') return '';
+  const raw = typeof c.output === 'string' ? c.output : JSON.stringify(c.output, null, 2);
+  return raw.length > 6000 ? `${raw.slice(0, 6000)}\n…` : raw;
+}
+
+function StepRow({ c }: { c: ToolCallPart }) {
+  const [open, setOpen] = useState(false);
+  const failed = c.status === 'error' || c.isError === true;
+  const input =
+    c.input && typeof c.input === 'object' && !Array.isArray(c.input)
+      ? Object.entries(c.input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== '')
+      : [];
+  const out = open ? outputText(c) : '';
+  const rows: [string, string, boolean][] = [
+    ['Werkzeug', c.toolName, true],
+    ...input.slice(0, 8).map(([k, v]) => [k, inputValue(v), true] as [string, string, boolean]),
+    ...(c.summary ? [['Ergebnis', c.summary, false] as [string, string, boolean]] : []),
+    ...(c.durationMs !== undefined ? [['Dauer', fmtDuration(c.durationMs), false] as [string, string, boolean]] : []),
+  ];
+  return (
+    <Animated.View entering={grow} layout={layout}>
+      <Pressable style={s.stepHead} onPress={() => {
+          haptic.select();
+          setOpen((v) => !v);
+        }}>
+        <ToolGlyph toolName={c.toolName} active={c.status === 'running'} color={failed ? C.red : C.tertiary} />
+        <Text style={[s.stepLabel, failed && { color: C.red }]} numberOfLines={1}>
+          {toolLabel(c)}
+        </Text>
+        <Text style={s.stepMeta} numberOfLines={1}>
+          {toolMeta(c)}
+        </Text>
+        {c.status === 'waiting' ? (
+          <SymbolView name="lock.shield" size={13} tintColor={C.orange} />
+        ) : c.status === 'pending' ? (
+          <SymbolView name="clock" size={13} tintColor={C.orange} />
+        ) : failed ? (
+          <SymbolView name="xmark" size={12} tintColor={C.red} weight="bold" />
+        ) : null}
+        <Chevron open={open} />
+      </Pressable>
+      <Collapse open={open}>
+        <View style={s.detail}>
+          {rows.map(([k, v, mono], i) => (
+            <View key={`${k}-${i}`} style={s.detailRow}>
+              <Text style={s.detailKey}>{k}</Text>
+              <Text style={[s.detailVal, mono && s.mono]} selectable>
+                {v}
+              </Text>
+            </View>
+          ))}
+        </View>
+        {c.preview?.fileId && (
+          <Image source={{ uri: fileUrl(c.preview.fileId), headers: authHeaders() }} style={s.shot} contentFit="cover" />
+        )}
+        {!!out && (
+          <Text selectable style={s.out}>
+            {out}
+          </Text>
+        )}
+      </Collapse>
+    </Animated.View>
+  );
+}
+
+function ThoughtRow({ t, live }: { t: Thought; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const expandable = t.body.length > 0;
+  return (
+    <Animated.View entering={grow} layout={layout}>
+      <Pressable style={s.stepHead} disabled={!expandable} onPress={() => {
+          haptic.select();
+          setOpen((v) => !v);
+        }}>
+        <Glyph kind="idea" active={live} color={C.tertiary} />
+        <Text style={[s.stepLabel, { flexShrink: 1, maxWidth: '60%' }]} numberOfLines={1}>
+          {t.title}
+        </Text>
+        <Text style={[s.stepMeta, s.prose]} numberOfLines={1}>
+          {open ? '' : plain(t.body)}
+        </Text>
+        {expandable && <Chevron open={open} />}
+      </Pressable>
+      <Collapse open={open}>
+        <View style={s.thoughtBody}>
+          <Markdown text={t.body} muted />
+        </View>
+      </Collapse>
+    </Animated.View>
+  );
+}
+
+const NOTE_ICON: Record<NoticePart['kind'], SFSymbol> = {
+  checkpoint: 'flag',
+  paused: 'pause',
+  resumed: 'play',
+  cancelled: 'stop',
+  budget: 'exclamationmark.triangle',
+  error: 'exclamationmark.triangle',
+  steering: 'bubble.left',
+  done: 'checkmark',
+  wake: 'clock',
+  trigger: 'clock',
+};
+
+type Live = { state: 'running' | 'paused' | 'waiting' } | null;
+
+function liveHead(work: WorkItem[], live: NonNullable<Live>): { text: string; glyph: ReactNode } {
+  if (live.state === 'waiting')
+    return { text: 'Wartet auf deine Freigabe', glyph: <SymbolView name="lock.shield" size={14} tintColor={C.orange} /> };
+  if (live.state === 'paused') return { text: 'Pausiert', glyph: <SymbolView name="pause.fill" size={12} tintColor={C.tertiary} /> };
+  const running = [...work]
+    .reverse()
+    .find((w): w is Extract<WorkItem, { kind: 'step' }> => w.kind === 'step' && w.c.status === 'running');
+  if (running) {
+    const meta = toolMeta(running.c);
+    return {
+      text: `${toolLabel(running.c)}${meta ? ` · ${meta}` : ''}`,
+      glyph: <ToolGlyph key={running.c.toolName} toolName={running.c.toolName} active color={C.tertiary} />,
+    };
+  }
+  const last = work[work.length - 1];
+  if (last?.kind === 'thought') return { text: last.t.title, glyph: <Glyph key="idea" kind="idea" active color={C.tertiary} /> };
+  return { text: 'Denkt nach', glyph: <Glyph key="think" kind="think" active color={C.tertiary} /> };
+}
+
+function WorkBlock({ seg, live, doneLabel }: { seg: Seg; live: Live; doneLabel: string }) {
+  const [open, setOpen] = useState(false);
+  const head = live ? liveHead(seg.work, live) : null;
+  const label = head?.text ?? doneLabel;
+  const lastItem = seg.work[seg.work.length - 1];
+  if (!live && !seg.work.some((w) => w.kind !== 'note')) return null;
+  return (
+    <Animated.View layout={layout}>
+      <Pressable style={s.workHead} disabled={seg.work.length === 0} onPress={() => {
+          haptic.select();
+          setOpen((v) => !v);
+        }}>
+        {head && <View style={s.workSpin}>{head.glyph}</View>}
+        <Animated.View key={label} entering={swapIn} style={{ flexShrink: 1 }}>
+          {live?.state === 'running' ? (
+            <ShimmerText text={label} style={s.workLabel} />
+          ) : (
+            <Text style={[s.workLabel, live?.state === 'waiting' && { color: C.orange }]} numberOfLines={1}>
+              {label}
+            </Text>
+          )}
+        </Animated.View>
+        {seg.work.length > 0 && <Chevron open={open} size={12} />}
+      </Pressable>
+      <Collapse open={open}>
+        <View style={s.workList}>
+          {seg.work.map((w) =>
+            w.kind === 'thought' ? (
+              <ThoughtRow key={w.key} t={w.t} live={live?.state === 'running' && w === lastItem} />
+            ) : w.kind === 'step' ? (
+              <StepRow key={w.key} c={w.c} />
+            ) : (
+              <View key={w.key} style={s.note}>
+                <SymbolView name={NOTE_ICON[w.part.kind] ?? 'checkmark'} size={12} tintColor={C.tertiary} />
+                <Text style={s.noteText}>{w.part.text}</Text>
+              </View>
+            ),
+          )}
+        </View>
+      </Collapse>
+    </Animated.View>
+  );
+}
+
+export function FileChip({ file }: { file: Pick<FileDTO, 'id' | 'name' | 'size' | 'mediaType'> }) {
+  const isImage = file.mediaType.startsWith('image/');
+  return (
+    <Pressable
+      style={s.file}
+      onPress={() => {
+        haptic.tap();
+        openFile(file.id, file.name);
+      }}>
+      {isImage ? (
+        <Image source={{ uri: fileUrl(file.id), headers: authHeaders() }} style={s.thumb} contentFit="cover" />
+      ) : (
+        <View style={[s.thumb, s.thumbIcon]}>
+          <SymbolView name="doc.fill" size={18} tintColor={C.accent} />
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <Text style={s.fileName} numberOfLines={1}>
+          {file.name}
+        </Text>
+        <Text style={s.fileSub}>{bytes(file.size)}</Text>
+      </View>
+      <SymbolView name="eye" size={15} tintColor={C.tertiary} />
+    </Pressable>
+  );
+}
+
+function HtmlCard({ part }: { part: HtmlPart }) {
+  return (
+    <Pressable
+      style={s.file}
+      onPress={() => {
+        setPreviewHtml({ title: part.title, html: part.html });
+        router.push('/preview');
+      }}>
+      <View style={[s.thumb, s.thumbIcon]}>
+        <SymbolView name="rectangle.on.rectangle" size={18} tintColor={C.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.fileName} numberOfLines={1}>
+          {part.title || 'Ansicht'}
+        </Text>
+        <Text style={s.fileSub}>Ansicht öffnen</Text>
+      </View>
+      <SymbolView name="chevron.right" size={13} tintColor={C.tertiary} />
+    </Pressable>
+  );
+}
+
+function SegView({
+  seg,
+  live,
+  doneLabel,
+  files,
+}: {
+  seg: Seg;
+  live: Live;
+  doneLabel: string;
+  files: Map<string, FileDTO>;
+}) {
+  return (
+    <Animated.View layout={layout} style={{ gap: 10 }}>
+      <WorkBlock seg={seg} live={live} doneLabel={doneLabel} />
+      {seg.body.map((b) =>
+        b.kind === 'text' ? <Markdown key={b.key} text={b.text} /> : <HtmlCard key={b.key} part={b.part} />,
+      )}
+      {seg.fileIds.map((id) => {
+        const f = files.get(id);
+        return f ? <FileChip key={id} file={f} /> : null;
+      })}
+    </Animated.View>
+  );
+}
+
+const NOTICE_ICON: Record<NoticePart['kind'], { icon: SFSymbol; color?: ColorValue }> = {
+  checkpoint: { icon: 'flag' },
+  paused: { icon: 'pause.circle', color: C.orange },
+  resumed: { icon: 'play.circle', color: C.green },
+  cancelled: { icon: 'stop.circle' },
+  budget: { icon: 'exclamationmark.triangle', color: C.orange },
+  error: { icon: 'exclamationmark.triangle.fill', color: C.red },
+  steering: { icon: 'bubble.left' },
+  done: { icon: 'checkmark.circle' },
+  wake: { icon: 'clock' },
+  trigger: { icon: 'clock' },
+};
+
+export function NoticeRow({ part }: { part: NoticePart }) {
+  const n = NOTICE_ICON[part.kind];
+  return (
+    <View style={s.notice}>
+      <SymbolView name={n.icon} size={13} tintColor={n.color ?? C.secondary} />
+      <Text style={[s.noticeText, n.color ? { color: n.color } : null]}>{part.text}</Text>
+    </View>
+  );
+}
+
+export function UserBubble({
+  m,
+  files,
+  reply,
+  pending,
+}: {
+  m: MessageDTO;
+  files: Map<string, FileDTO>;
+  reply?: MessageDTO | null;
+  pending?: boolean;
+}) {
+  const text = m.parts
+    .filter((p) => p.type === 'text')
+    .map((p) => p.text)
+    .join('\n');
+  const attached = m.parts.filter((p) => p.type === 'file');
+  const replyText = reply?.parts
+    .filter((p) => p.type === 'text')
+    .map((p) => p.text)
+    .join('');
+  return (
+    <View style={s.userWrap}>
+      {attached.map((p) => (
+        <View key={p.fileId} style={{ width: '80%' }}>
+          <FileChip file={files.get(p.fileId) ?? { id: p.fileId, name: p.name, size: p.size, mediaType: p.mediaType }} />
+        </View>
+      ))}
+      {!!text && (
+        <View style={s.bubble}>
+          <Text selectable style={s.bubbleText}>
+            {text}
+          </Text>
+        </View>
+      )}
+      {m.kind === 'steering' && (
+        <View style={s.steerState}>
+          {pending ? (
+            <View style={s.steerDot} />
+          ) : (
+            <SymbolView name="checkmark" size={10} tintColor={C.tertiary} weight="bold" />
+          )}
+          <Text style={s.steerText}>
+            {pending ? 'Liest BibuWork am nächsten Prüfpunkt' : 'Während der Arbeit übernommen'}
+          </Text>
+        </View>
+      )}
+      {!!replyText?.trim() && (
+        <View style={s.reply}>
+          <SymbolView name="bubble.left" size={13} tintColor={C.tertiary} />
+          <View style={{ flex: 1 }}>
+            <Markdown text={replyText} muted />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** One job: all its segments, steering messages and notices, like JobBlock in the web app. */
+export function JobGroup({
+  jobId,
+  ms,
+  job,
+  files,
+}: {
+  jobId: string | null;
+  ms: MessageDTO[];
+  job: JobDTO | null;
+  files: Map<string, FileDTO>;
+}) {
+  const own = job && jobId && job.id === jobId ? job : null;
+  const active = !!own && ['running', 'queued', 'paused', 'waiting'].includes(own.status);
+  const live: Live =
+    active && own
+      ? { state: own.status === 'paused' ? 'paused' : own.status === 'waiting' ? 'waiting' : 'running' }
+      : null;
+  const pieces = buildPieces(ms);
+  const segs = pieces.filter((p): p is Seg => p.kind === 'seg');
+  const lastSeg = segs[segs.length - 1] ?? null;
+  const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
+  const doneLabel = (sg: Seg): string => {
+    const isLast = sg === lastSeg;
+    const end = sg.end ?? (isLast ? (own?.finishedAt ?? lastMessageAt) : null) ?? sg.start;
+    const dur = fmtDuration(new Date(end).getTime() - new Date(sg.start).getTime());
+    const steps = sg.work.filter((w) => w.kind === 'step').length;
+    if (isLast && own?.status === 'cancelled') return `Abgebrochen nach ${dur}`;
+    if (isLast && own?.status === 'failed') return `Fehlgeschlagen nach ${dur}`;
+    return `Gearbeitet für ${dur}${steps ? ` · ${steps} ${steps === 1 ? 'Schritt' : 'Schritte'}` : ''}`;
+  };
+  const placeholder: Seg | null =
+    active && lastSeg === null
+      ? { kind: 'seg', key: 'pending', work: [], body: [], fileIds: [], start: own?.startedAt ?? new Date().toISOString(), end: null }
+      : null;
+  return (
+    <View style={{ gap: 14 }}>
+      {pieces.map((p) => {
+        switch (p.kind) {
+          case 'seg':
+            return <SegView key={p.key} seg={p} live={p === lastSeg ? live : null} doneLabel={doneLabel(p)} files={files} />;
+          case 'steer':
+            return <UserBubble key={p.key} m={p.m} files={files} reply={p.reply} pending={active && !p.read} />;
+          case 'notice':
+            return <NoticeRow key={p.key} part={p.part} />;
+          case 'reply':
+            return (
+              <View key={p.key} style={s.reply}>
+                <SymbolView name="bubble.left" size={13} tintColor={C.tertiary} />
+                <View style={{ flex: 1 }}>
+                  <Markdown text={p.m.parts.map((x) => (x.type === 'text' ? x.text : '')).join('')} muted />
+                </View>
+              </View>
+            );
+        }
+      })}
+      {placeholder && <SegView seg={placeholder} live={live} doneLabel="" files={files} />}
+    </View>
+  );
+}
+
+/** Shown while a freshly started job has not produced a message yet. */
+export function PendingWork() {
+  return (
+    <View style={s.workHead}>
+      <View style={s.workSpin}>
+        <Glyph kind="think" active color={C.tertiary} />
+      </View>
+      <ShimmerText text="Denkt nach" style={s.workLabel} />
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  workHead: { flexDirection: 'row', alignItems: 'center', gap: 9, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 30 },
+  workSpin: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
+  workLabel: { fontSize: 14.5, color: C.secondary },
+  workList: {
+    marginLeft: 7,
+    paddingLeft: 16,
+    borderLeftWidth: 1,
+    borderLeftColor: C.separator,
+    marginTop: 2,
+  },
+  stepHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  stepLabel: { fontSize: 14, color: C.secondary, flexShrink: 0, maxWidth: '62%' },
+  stepMeta: { flex: 1, fontFamily: MONO, fontSize: 11.5, color: C.tertiary },
+  prose: { fontFamily: undefined, fontSize: 13 },
+  detail: {
+    marginLeft: 25,
+    marginTop: 2,
+    marginBottom: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    backgroundColor: C.fill,
+    gap: 4,
+  },
+  detailRow: { flexDirection: 'row', gap: 14 },
+  detailKey: { fontSize: 12.5, color: C.tertiary, minWidth: 64 },
+  detailVal: { flex: 1, fontSize: 12.5, color: C.secondary },
+  mono: { fontFamily: MONO, fontSize: 11.5 },
+  out: {
+    marginLeft: 25,
+    marginBottom: 8,
+    padding: 10,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: C.fill,
+    fontFamily: MONO,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: C.secondary,
+    maxHeight: 260,
+  },
+  shot: { marginLeft: 25, marginBottom: 8, aspectRatio: 16 / 10, borderRadius: 10, backgroundColor: C.fill },
+  thoughtBody: { marginLeft: 25, marginBottom: 8 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
+  noteText: { fontSize: 13, color: C.tertiary, flex: 1 },
+  file: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    backgroundColor: C.cell,
+  },
+  thumb: { width: 40, height: 40, borderRadius: 10, backgroundColor: C.fill },
+  thumbIcon: { alignItems: 'center', justifyContent: 'center' },
+  fileName: { fontSize: 15, fontWeight: '500', color: C.label },
+  fileSub: { fontSize: 13, color: C.secondary },
+  notice: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 20 },
+  noticeText: { fontSize: 13, color: C.secondary, textAlign: 'center', flexShrink: 1 },
+  userWrap: { alignItems: 'flex-end', gap: 6 },
+  bubble: {
+    maxWidth: '85%',
+    backgroundColor: C.accent,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  bubbleText: { color: '#fff', fontSize: 16, lineHeight: 22 },
+  steerState: { flexDirection: 'row', alignItems: 'center', gap: 6, marginRight: 6 },
+  steerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent },
+  steerText: { fontSize: 12, color: C.tertiary },
+  reply: { alignSelf: 'stretch', flexDirection: 'row', gap: 8, paddingRight: 40 },
+});
