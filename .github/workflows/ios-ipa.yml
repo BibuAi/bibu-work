@@ -19,13 +19,26 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # macos-26 runners were often unavailable ("not acquired ... due to capacity constraints"),
+    # so build on macos-15 with the newest Xcode 26 from that image.
+    runs-on: macos-15
     timeout-minutes: 60
     defaults:
       run:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select newest Xcode 26
+        working-directory: .
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$xcode" ]; then
+            echo "::error::Kein Xcode 26 auf diesem Runner. Vorhanden:"; ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
 
       - uses: actions/setup-node@v4
         with:
