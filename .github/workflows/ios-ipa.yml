@@ -19,9 +19,9 @@ concurrency:
 
 jobs:
   build:
-    # macos-26 runners were often unavailable ("not acquired ... due to capacity constraints"),
-    # so build on macos-15 with the newest Xcode 26 from that image.
-    runs-on: macos-15
+    # Expo SDK 58 targets the iOS 27 SDK, so this needs the newest Xcode (27.x) from the macos-26 image.
+    # If a run gets cancelled with "not acquired by Runner ... capacity constraints", just re-run it.
+    runs-on: macos-26
     timeout-minutes: 60
     defaults:
       run:
@@ -29,16 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select newest Xcode 26
+      - name: Select newest Xcode
         working-directory: .
         run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$xcode" ]; then
-            echo "::error::Kein Xcode 26 auf diesem Runner. Vorhanden:"; ls -d /Applications/Xcode*.app
-            exit 1
-          fi
+          echo "Vorhandene Xcode Versionen:"; ls -d /Applications/Xcode_*.app
+          xcode=$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -n 1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
 
       - uses: actions/setup-node@v4
         with:
@@ -85,7 +83,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tail -n 150
+            build > build.log 2>&1 || {
+              echo "::group::Fehlerzeilen"
+              grep -n -B3 -A8 -E "(error|fatal error):" build.log | head -n 300
+              echo "::endgroup::"
+              tail -n 40 build.log
+              exit 1
+            }
+          tail -n 20 build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: mobile/build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Package .ipa
         run: |
