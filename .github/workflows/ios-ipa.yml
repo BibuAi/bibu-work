@@ -10,6 +10,9 @@ on:
       - mobile/**
       - .github/workflows/ios-ipa.yml
 
+permissions:
+  contents: write
+
 concurrency:
   group: ios-ipa-${{ github.ref }}
   cancel-in-progress: true
@@ -69,3 +72,17 @@ jobs:
           name: BibuWork-ipa
           path: mobile/out/BibuWork.ipa
           retention-days: 30
+
+      # Fixed download URL for the iPhone:
+      # https://github.com/<owner>/<repo>/releases/download/ios-latest/BibuWork.ipa
+      - name: Publish as release "ios-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Unsignierte iPhone App zum Sideloaden mit SideStore oder AltStore. Stand: ${GITHUB_SHA::7} (${GITHUB_REF_NAME})"
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release edit ios-latest --notes "$notes" --target "$GITHUB_SHA"
+          else
+            gh release create ios-latest --prerelease --title "BibuWork iPhone (neuester Build)" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release upload ios-latest out/BibuWork.ipa --clobber
