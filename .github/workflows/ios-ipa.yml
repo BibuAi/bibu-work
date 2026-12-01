@@ -123,6 +123,12 @@ jobs:
           codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || true
           for ex in "$APP"/PlugIns/*.appex; do [ -d "$ex" ] && { codesign -d --entitlements - --xml "$ex" 2>/dev/null | plutil -p - || true; }; done
           echo "::endgroup::"
+          # What AltStore needs declared in the source: every entitlement key of the app and its
+          # extensions, and every privacy usage text from the Info.plist (see the source step).
+          codesign -d --entitlements - --xml "$APP" 2>/dev/null > out/ent-app.plist || true
+          i=0; for ex in "$APP"/PlugIns/*.appex; do [ -d "$ex" ] && { codesign -d --entitlements - --xml "$ex" 2>/dev/null > "out/ent-ext$i.plist" || true; i=$((i+1)); }; done
+          for f in out/ent-*.plist; do [ -s "$f" ] && plutil -convert json -o "${f%.plist}.json" "$f" || true; done
+          plutil -convert json -o out/info.json "$APP/Info.plist"
           cd out && zip -qry BibuWork.ipa Payload
           ls -lh BibuWork.ipa
 
@@ -159,6 +165,18 @@ jobs:
           msg=$(git log -1 --pretty=%s)
           BASE="$base" ICON="$icon" SIZE="$size" MSG="$msg" node -e '
             const e = process.env;
+            const fs = require("fs");
+            // Read from the built app, so new modules never break installs in AltStore again.
+            function permissions() {
+              const entitlements = new Set();
+              for (const f of fs.readdirSync("out").filter((n) => /^ent-.*\.json$/.test(n)))
+                for (const k of Object.keys(JSON.parse(fs.readFileSync("out/" + f, "utf8")))) entitlements.add(k);
+              const info = JSON.parse(fs.readFileSync("out/info.json", "utf8"));
+              const privacy = {};
+              for (const [k, v] of Object.entries(info)) if (/^NS\w+UsageDescription$/.test(k)) privacy[k] = String(v);
+              console.log("Berechtigungen:", [...entitlements].join(", "), "|", Object.keys(privacy).join(", "));
+              return { entitlements: [...entitlements].sort(), privacy };
+            }
             const source = {
               name: "BibuWork",
               identifier: "eu.theferbers.bibuwork.source",
@@ -175,6 +193,7 @@ jobs:
                 iconURL: e.ICON,
                 tintColor: "#7C3AED",
                 category: "productivity",
+                appPermissions: permissions(),
                 versions: [{
                   version: "1.0." + e.RUN,
                   buildVersion: e.RUN,
