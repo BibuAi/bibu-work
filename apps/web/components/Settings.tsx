@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { del, get, patch, post, put } from "@/lib/api";
-import type { Decision, NotificationPrefs, PermissionMode, ProviderId } from "@/lib/types";
+import type { Decision, NotificationPrefs, ProviderId } from "@/lib/types";
 import { useApp } from "./AppContext";
 import { Seg, Switch } from "./ui";
 import { MainHead } from "./Shell";
@@ -289,10 +289,6 @@ function GeneralPane() {
   if (!me) return null;
   return (
     <div>
-      <div className="pref">
-        <div><div className="pref-t">Standard Mode für neue Threads</div><div className="pref-s">Text liest das Web, Browser bedient Webseiten, Voll darf zusätzlich die Shell nutzen</div></div>
-        <Seg<PermissionMode> value={me.settings.defaultPermissionMode} options={[["text", "Text"], ["browser", "Browser"], ["full", "Voll"]]} onChange={async (v) => { await patch("/settings", { defaultPermissionMode: v }); await reloadMe(); }} />
-      </div>
       <div className="pref">
         <div><div className="pref-t">Memory nutzen</div><div className="pref-s">Gespeicherte Einträge fließen in jeden neuen Schritt ein</div></div>
         <Switch on={me.settings.memoryEnabled} label="Memory" onChange={async (v) => { await patch("/settings", { memoryEnabled: v }); await reloadMe(); }} />

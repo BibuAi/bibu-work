@@ -3,7 +3,6 @@ import { projects, threads } from "@bibu/db";
 import { db } from "../db";
 import { bus } from "../bus";
 import { projectDTO, threadDTO } from "./dto";
-import { getUserSettings } from "./settings";
 
 // Bots are stored as projects: a name, a job (instructions), a face and a folder. Every user has a
 // main Bot ("Bibu"). Each Bot has one private chat (kind "dm"); chats from the Chats tab can hold
@@ -72,7 +71,6 @@ export async function createChat(opts: {
   provider?: ThreadRow["provider"];
   model?: string | null;
 }): Promise<ThreadRow> {
-  const settings = await getUserSettings(opts.userId);
   const extra = opts.extraBotIds?.length ? (await getBots(opts.userId, opts.extraBotIds)).map((b) => b.id).filter((id) => id !== opts.bot.id) : [];
   const [t] = await db
     .insert(threads)
@@ -84,7 +82,7 @@ export async function createChat(opts: {
       title: opts.title || (opts.kind === "dm" ? opts.bot.name : "Neuer Thread"),
       topic: opts.topic ?? "",
       createdByBot: opts.createdByBot ?? null,
-      permissionMode: opts.permissionMode ?? opts.bot.permissionMode ?? settings.defaultPermissionMode,
+      permissionMode: opts.permissionMode === "screen" ? "screen" : "full",
       provider: opts.provider ?? opts.bot.provider ?? null,
       model: opts.model ?? opts.bot.model ?? null,
     })

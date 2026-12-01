@@ -189,6 +189,16 @@ function LiveBrowser({ c, live, onShow }: { c: ToolCallPart; live: boolean; onSh
 
 type Live = { state: "running" | "paused" | "waiting"; since: string | null } | null;
 
+/** What the working Bot does right now, for the status above the chat bar. */
+export function workStatus(ms: MessageDTO[], job: JobDTO): { text: string; glyph: ReactNode } {
+  const segs = buildPieces(ms).filter((p): p is Seg => p.kind === "seg");
+  const work = segs[segs.length - 1]?.work ?? [];
+  const last = segs[segs.length - 1];
+  if (job.status === "running" && last && last.body.length && !work.some((w) => w.kind === "step" && w.c.status === "running") && ms[ms.length - 1]?.parts.some((p) => p.type === "text"))
+    return { text: "schreibt", glyph: <Glyph key="think" kind="think" active /> };
+  return liveLabel(work, { state: job.status === "paused" ? "paused" : job.status === "waiting" ? "waiting" : "running", since: job.startedAt });
+}
+
 function liveLabel(work: WorkItem[], live: NonNullable<Live>): { text: string; glyph: ReactNode } {
   if (live.state === "waiting") return { text: "Wartet auf deine Freigabe", glyph: <Icon name="shield" className="wait" /> };
   if (live.state === "paused") return { text: "Pausiert", glyph: <Icon name="pause" /> };
@@ -215,25 +225,24 @@ type SegProps = {
 
 function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, onShowBrowser }: SegProps) {
   const [open, setOpen] = useState(autoOpen);
-  const showHead = live !== null || seg.work.some((w) => w.kind !== "note");
-  const head = live ? liveLabel(seg.work, live) : null;
+  // While the Bot works, its status sits above the chat bar; afterwards the work is one line.
+  const showHead = live === null && seg.work.some((w) => w.kind !== "note");
   const browserCalls = seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
   const lastBrowser = browserCalls[browserCalls.length - 1];
-  const lastItem = seg.work[seg.work.length - 1];
   return (
     <>
       {showHead && (
-        <div className={`work${open ? "" : " closed"}${live ? "" : " done"}${live && live.state !== "running" ? " paused" : ""}`}>
+        <div className={`work done${open ? "" : " closed"}`}>
           <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)} disabled={seg.work.length === 0}>
-            <span className="work-spin">{head?.glyph}</span>
-            <span className="work-label" key={head?.text ?? doneLabel}>{head?.text ?? doneLabel}</span>
+            <span className="work-spin" />
+            <span className="work-label">{doneLabel}</span>
             {seg.work.length > 0 && <Icon name="chev" className="chev" />}
           </button>
           <div className="work-wrap">
             <div className="work-list">
               {seg.work.map((w) =>
                 w.kind === "thought" ? (
-                  <ThoughtRow key={w.key} t={w.t} live={live?.state === "running" && w === lastItem} />
+                  <ThoughtRow key={w.key} t={w.t} live={false} />
                 ) : w.kind === "step" ? (
                   <Step key={w.key} c={w.c} />
                 ) : (
@@ -246,7 +255,11 @@ function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, o
       )}
       {lastBrowser && <LiveBrowser c={lastBrowser.c} live={live?.state === "running"} onShow={onShowBrowser} />}
       {seg.body.map((b) =>
-        b.kind === "text" ? <StreamText key={b.key} text={b.text} streaming={b.messageId === streamingId} /> : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
+        b.kind === "text" ? (
+          <div className="bot-bubble" key={b.key}>
+            <StreamText text={b.text} streaming={b.messageId === streamingId} />
+          </div>
+        ) : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
       )}
       {seg.fileIds.length > 0 && (
         <div className="files-row">
@@ -373,7 +386,7 @@ const TOOL_MOOD: Record<string, BotMood> = {
 };
 
 /** What Bibu should be doing next to a running answer, from the newest part of it. */
-function botMood(ms: MessageDTO[], job: JobDTO | null, streamingId: string | null): BotMood {
+export function botMood(ms: MessageDTO[], job: JobDTO | null, streamingId: string | null): BotMood {
   if (job?.status === "waiting") return "wait";
   const last = ms[ms.length - 1];
   for (const part of [...(last?.parts ?? [])].reverse()) {
@@ -418,7 +431,8 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   const pieces = useMemo(() => buildPieces(ms), [ms]);
   const segs = pieces.filter((p): p is Seg => p.kind === "seg");
   const lastSeg = segs[segs.length - 1] ?? null;
-  const placeholder: Seg | null = active && lastSeg === null ? { kind: "seg", key: "pending", work: [], body: [], fileIds: [], start: own?.startedAt ?? new Date().toISOString(), end: null } : null;
+  // Nothing to show yet while the Bot starts: the status above the chat bar says it works.
+  const visible = pieces.some((p) => p.kind !== "seg" || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind !== "note")) || p.work.some((w) => w.kind === "step" && w.c.toolName === "browser"));
   const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
   const doneLabel = (s: Seg): string => {
     const isLast = s === lastSeg;
@@ -442,6 +456,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
     download(name || "Antwort.docx", await res.blob());
   };
   const segProps = { files, onOpen, streamingId, autoOpen, onShowBrowser };
+  if (!visible) return null;
   return (
     <div className={`msg bot${active ? " active" : ""}`} style={botVars(bot)}>
       {/* The Bot next to each answer; while the job runs it thinks along. */}
@@ -459,7 +474,6 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
             <NoticeRow key={p.key} part={p.part} />
           ),
         )}
-        {placeholder && <SegView key="pending" seg={placeholder} live={live} doneLabel="" {...segProps} />}
       </div>
       {textAll && !active && (
         <div className="actions">

@@ -15,7 +15,9 @@ import { MainHead } from "../Shell";
 import { Menu } from "../ui";
 import { useThreadMenu } from "../useThreadMenu";
 import { Composer, type PendingAttachment } from "./Composer";
-import { MessageList, type OpenTarget } from "./Messages";
+import { botMood, MessageList, workStatus, type OpenTarget } from "./Messages";
+import { Bot } from "../auth/Bot";
+import { botVars } from "@/lib/bibu";
 import { EmptyHero } from "./EmptyHero";
 import { Glyph } from "./ToolGlyph";
 import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
@@ -236,6 +238,9 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
           { label: "Anbieter verwalten", icon: "gear", onClick: () => openSettings("model") },
         ];
   const job = data?.job ?? null;
+  const working = job !== null && ["queued", "running", "paused", "waiting"].includes(job.status);
+  const workingBot = working && job ? (bots.find((b) => b.id === (job.botId ?? thread?.projectId)) ?? project) : null;
+  const status = working && job && data ? workStatus(data.messages.filter((m) => m.jobId === job.id), job) : null;
 
   const openTarget = useCallback(
     (t: OpenTarget) => {
@@ -497,6 +502,13 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               </button>
             </div>
           )}
+          {working && workingBot && data && job && (
+            <div className="bot-status" style={botVars(workingBot)} role="status" aria-live="polite">
+              <Bot size={24} eyes={workingBot.eyes} mood={botMood(data.messages.filter((m) => m.jobId === job.id), job, streamingId)} />
+              <b>{workingBot.name}</b>
+              <span className="bot-status-t" key={status?.text}>{status?.text ?? "denkt nach"}</span>
+            </div>
+          )}
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
             disabledReason={killReason ? "Kill Switch aktiv" : blockReason ? "Budget erreicht" : null}
@@ -504,7 +516,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             onAddFiles={(f) => void addFiles(f)}
             onRemoveAttachment={(k) => setAttachments((a) => a.filter((x) => x.key !== k))}
             modelLabel={modelLabel}
-            permission={<PermissionPicker mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} threadId={threadId ?? null} />}
+            permission={mode === "screen" ? <PermissionPicker mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} threadId={threadId ?? null} /> : null}
             modelItems={modelItems}
             project={project}
             projects={threadId ? null : bots}

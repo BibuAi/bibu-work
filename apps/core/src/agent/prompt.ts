@@ -1,6 +1,6 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import { memories, type projects, type threads } from "@bibu/db";
-import { permissionModeLabels, type PermissionMode } from "@bibu/shared";
+import type { PermissionMode } from "@bibu/shared";
 import { db } from "../db";
 import { getUserSettings } from "../services/settings";
 import { enabledPlugins } from "../services/plugins";
@@ -55,7 +55,9 @@ export async function buildSystemPrompt(opts: {
     "- Nutze Diagramme, wenn Zahlen über Zeit, Vergleiche oder Anteile so klarer werden als in Text oder Tabelle.",
     "- Interaktives (Rechner, Formulare, Filter, Vergleiche zum Durchklicken) baust du mit render_html. Dort ist das BibuWork Design schon eingebaut: nutze es, statt eigene Farben, Schriften oder Hintergründe zu setzen. Die Klassen stehen in der Beschreibung von render_html.",
     "",
-    `Permission Mode dieses Threads: ${permissionModeLabels[mode].label} (${permissionModeLabels[mode].description}). Andere Werkzeuge gibt es hier nicht. Wenn du für die Aufgabe ein nicht verfügbares Werkzeug bräuchtest, sag dem Nutzer, welchen Mode er einschalten soll.`,
+    mode === "screen"
+      ? "Die Bildschirmsteuerung ist in diesem Chat eingeschaltet."
+      : "Du hast alle Werkzeuge. Die Steuerung eines Bildschirms mit Maus und Tastatur ist aus; wenn du sie brauchst, frag sie mit request_mode (screen) an.",
     `Verfügbare Werkzeuge: ${[...opts.tools.keys()].join(", ")}.`,
     "Dein Ordner ist /workspace. Dateipfade für Werkzeuge sind relativ dazu. Er bleibt über alle deine Chats erhalten.",
   ];

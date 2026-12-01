@@ -179,6 +179,15 @@ const NOTE_ICON: Record<NoticePart['kind'], SFSymbol> = {
 
 type Live = { state: 'running' | 'paused' | 'waiting' } | null;
 
+/** What the working Bot does right now, for the status above the chat bar. */
+export function workStatus(ms: MessageDTO[], job: JobDTO): string {
+  const segs = buildPieces(ms).filter((p): p is Seg => p.kind === 'seg');
+  const last = segs[segs.length - 1];
+  const work = last?.work ?? [];
+  if (job.status === 'running' && last?.body.length && !work.some((w) => w.kind === 'step' && w.c.status === 'running')) return 'schreibt';
+  return liveHead(work, { state: job.status === 'paused' ? 'paused' : job.status === 'waiting' ? 'waiting' : 'running' }).text;
+}
+
 function liveHead(work: WorkItem[], live: NonNullable<Live>): { text: string; glyph: ReactNode } {
   if (live.state === 'waiting')
     return { text: 'Wartet auf deine Freigabe', glyph: <SymbolView name="lock.shield" size={14} tintColor={C.orange} /> };
@@ -200,33 +209,27 @@ function liveHead(work: WorkItem[], live: NonNullable<Live>): { text: string; gl
 
 function WorkBlock({ seg, live, doneLabel }: { seg: Seg; live: Live; doneLabel: string }) {
   const [open, setOpen] = useState(workOpenDefault);
-  const head = live ? liveHead(seg.work, live) : null;
-  const label = head?.text ?? doneLabel;
-  const lastItem = seg.work[seg.work.length - 1];
-  if (!live && !seg.work.some((w) => w.kind !== 'note')) return null;
+  // While the Bot works its status sits above the chat bar; afterwards the work is one line.
+  if (live || !seg.work.some((w) => w.kind !== 'note')) return null;
   return (
     <Animated.View layout={layout}>
-      <Pressable style={s.workHead} disabled={seg.work.length === 0} onPress={() => {
+      <Pressable
+        style={s.workPill}
+        disabled={seg.work.length === 0}
+        onPress={() => {
           haptic.select();
           setOpen((v) => !v);
         }}>
-        {head && <View style={s.workSpin}>{head.glyph}</View>}
-        <Animated.View key={label} entering={swapIn} style={{ flexShrink: 1 }}>
-          {live?.state === 'running' ? (
-            <ShimmerText text={label} style={s.workLabel} />
-          ) : (
-            <Text style={[s.workLabel, live?.state === 'waiting' && { color: C.orange }]} numberOfLines={1}>
-              {label}
-            </Text>
-          )}
-        </Animated.View>
+        <Text style={s.workLabel} numberOfLines={1}>
+          {doneLabel}
+        </Text>
         {seg.work.length > 0 && <Chevron open={open} size={12} />}
       </Pressable>
       <Collapse open={open}>
         <View style={s.workList}>
           {seg.work.map((w) =>
             w.kind === 'thought' ? (
-              <ThoughtRow key={w.key} t={w.t} live={live?.state === 'running' && w === lastItem} />
+              <ThoughtRow key={w.key} t={w.t} live={false} />
             ) : w.kind === 'step' ? (
               <StepRow key={w.key} c={w.c} />
             ) : (
@@ -305,7 +308,13 @@ function SegView({
     <Animated.View layout={layout} style={{ gap: 10 }}>
       <WorkBlock seg={seg} live={live} doneLabel={doneLabel} />
       {seg.body.map((b) =>
-        b.kind === 'text' ? <SelectableMarkdown key={b.key} text={b.text} /> : <HtmlCard key={b.key} part={b.part} />,
+        b.kind === 'text' ? (
+          <View key={b.key} style={s.botBubble}>
+            <SelectableMarkdown text={b.text} />
+          </View>
+        ) : (
+          <HtmlCard key={b.key} part={b.part} />
+        ),
       )}
       {seg.fileIds.map((id) => {
         const f = files.get(id);
@@ -471,10 +480,9 @@ export function JobGroup({
     .map((b) => (b.kind === 'text' ? b.text : ''))
     .filter(Boolean)
     .join('\n\n');
-  const placeholder: Seg | null =
-    active && lastSeg === null
-      ? { kind: 'seg', key: 'pending', work: [], body: [], fileIds: [], start: own?.startedAt ?? new Date().toISOString(), end: null }
-      : null;
+  // Nothing to show yet while the Bot starts: the status above the chat bar says it works.
+  const visible = pieces.some((p) => p.kind !== 'seg' || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind !== 'note')));
+  if (!visible) return null;
   return (
     <View style={{ gap: 14 }}>
       {bot && (
@@ -502,7 +510,6 @@ export function JobGroup({
             );
         }
       })}
-      {placeholder && <SegView seg={placeholder} live={live} doneLabel="" files={files} />}
       {!active && answer && <AnswerActions text={answer} isLast={isLast} />}
     </View>
   );
@@ -559,6 +566,19 @@ export function PendingWork() {
 }
 
 const s = StyleSheet.create({
+  botBubble: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderTopLeftRadius: 6,
+    borderCurve: 'continuous',
+    backgroundColor: C.cell,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.separator,
+  },
+  workPill: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 28, paddingHorizontal: 11, borderRadius: 14, backgroundColor: C.fill },
   threadCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, paddingRight: 14, borderRadius: 16, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderColor: C.separator, backgroundColor: C.cell, alignSelf: 'flex-start', maxWidth: '100%' },
   threadMark: { width: 38, height: 38, borderRadius: 11, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
   threadHash: { fontSize: 20, fontWeight: '800', color: C.accent },

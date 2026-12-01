@@ -412,3 +412,20 @@ button.chat { width: 100%; background: none; border: 0; cursor: pointer; font: i
 .thread-card-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-card-k { font-size: 11.5px; color: var(--ink-3); }
 .thread-card-go { width: 16px; height: 16px; color: var(--ink-3); transform: rotate(-90deg); }
+
+/* Chat bubbles for Bots, the work as one line between them, the working Bot above the chat bar */
+.bot-bubble { width: fit-content; max-width: 100%; padding: 11px 16px; border-radius: 6px 20px 20px 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
+.bot-bubble + .bot-bubble { border-top-left-radius: 20px; }
+.bot-bubble > :first-child > :first-child { margin-top: 0; }
+.bot-bubble > :last-child > :last-child { margin-bottom: 0; }
+.msg.bot .body { gap: 8px; }
+.msg.bot .work.done .work-head { height: 24px; font-size: 12.5px; gap: 6px; padding: 0 8px; margin-left: 0; border-radius: 999px; background: var(--sunken); color: var(--ink-3); }
+.msg.bot .work.done .work-head:hover { color: var(--ink); }
+.msg.bot .work.done .work-head .chev { width: 13px; height: 13px; }
+.msg.bot .work.done .work-wrap { margin-top: 4px; }
+.bot-status { display: flex; align-items: center; gap: 8px; align-self: flex-start; height: 34px; padding: 0 14px 0 6px; margin: 0 0 8px 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1); font-size: 13px; color: var(--ink-2); max-width: calc(100% - 8px); animation: rise .2s var(--soft) both; }
+.bot-status b { color: var(--ink); font-weight: 600; flex: none; }
+.bot-status svg { flex: none; }
+.bot-status-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: transparent; background: linear-gradient(100deg, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%) 100% 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 2.4s linear infinite; }
+.bot-status { width: fit-content; }
+.title-btn.with-av .title-col { flex: none; width: max-content; max-width: min(46vw, 460px); }

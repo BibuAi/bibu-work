@@ -109,7 +109,10 @@ export async function runJob(jobId: string): Promise<void> {
       throw err;
     }
     const provider = resolved.provider as ProviderId;
-    let mode = thread.permissionMode;
+    // No permission modes any more: every Bot has all tools. Only screen control is switched on
+    // per chat (request_mode), because it needs a desktop box.
+    const effectiveMode = (m: typeof thread.permissionMode) => (m === "screen" ? "screen" : "full");
+    let mode: typeof thread.permissionMode = effectiveMode(thread.permissionMode);
     let liveThread = thread;
     const privat = await isPrivateThread(threadId, userId);
     let tools = await toolsForThread(userId, mode, { privat, screen: await screenAllowed(userId) });
@@ -247,8 +250,8 @@ export async function runJob(jobId: string): Promise<void> {
       const fresh = await getThread(userId, threadId);
       if (fresh) {
         liveThread = fresh;
-        if (fresh.permissionMode !== mode) {
-          mode = fresh.permissionMode;
+        if (effectiveMode(fresh.permissionMode) !== mode) {
+          mode = effectiveMode(fresh.permissionMode);
           tools = await toolsForThread(userId, mode, { privat, screen: await screenAllowed(userId) });
         }
       }

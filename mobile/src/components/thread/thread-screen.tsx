@@ -15,7 +15,8 @@ import { setAskHandler } from '@/lib/viewer';
 import { Composer, type Attachment, type ComposerHandle } from '@/components/thread/composer';
 import { SelectionContext } from '@/components/thread/selectable-text';
 import { ScreenCard, type ScreenState } from '@/components/thread/screen-card';
-import { BotNote, JobGroup, NoticeRow, PendingWork, SummaryRow, UserBubble } from '@/components/thread/timeline';
+import { BotNote, JobGroup, NoticeRow, SummaryRow, UserBubble, workStatus } from '@/components/thread/timeline';
+import { ShimmerText } from '@/components/thread/glyph';
 import { BotFace, BotStack } from '@/components/bot-face';
 import { api, subscribe } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -247,6 +248,7 @@ export function ThreadScreen({
   const lastGroup = groups[groups.length - 1];
   const thinking = working && lastGroup?.type !== 'job';
   const approvals = (detail?.approvals ?? []).filter((a) => a.status === 'pending');
+  const workingBot = job ? (bots.find((b) => b.id === (job.botId ?? thread?.projectId)) ?? project ?? null) : null;
 
   const spacer = useAnimatedStyle(() => ({ height: Math.max(keyboard.height.value, insets.bottom) }));
   // The chat bar floats over the list; the list reserves its height (plus keyboard) at the end,
@@ -398,7 +400,6 @@ export function ThreadScreen({
           ItemSeparatorComponent={() => <View style={{ height: 20 }} />}
           ListFooterComponent={
             <View style={{ gap: 12, paddingTop: 18 }}>
-              {thinking && <PendingWork />}
               {approvals.map((a) => (
                 <ApprovalCard
                   key={a.id}
@@ -522,6 +523,15 @@ export function ThreadScreen({
             </Pressable>
           </Animated.View>
         )}
+        {active && job && (
+          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.statusWrap}>
+            <GlassView style={s.status}>
+              <BibuLogo size={22} color={workingBot?.color} eyes={workingBot?.eyes} mood="busy" />
+              <Text style={s.statusName}>{workingBot?.name ?? 'Bibu'}</Text>
+              <ShimmerText text={workStatus((detail?.messages ?? []).filter((m) => m.jobId === job.id), job)} style={s.statusText} />
+            </GlassView>
+          </Animated.View>
+        )}
         {group && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.mentions}>
             {members.map((b) => (
@@ -587,6 +597,10 @@ const s = StyleSheet.create({
   topTitle: { fontSize: 17, fontWeight: '600', color: C.label },
   topSub: { fontSize: 12.5, color: C.secondary },
   mentions: { paddingHorizontal: 12, gap: 8, paddingBottom: 8 },
+  statusWrap: { alignSelf: 'flex-start', marginLeft: 12, marginBottom: 8, maxWidth: '88%' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 38, paddingLeft: 8, paddingRight: 14, borderRadius: 19 },
+  statusName: { fontSize: 14.5, fontWeight: '700', color: C.label },
+  statusText: { fontSize: 14.5, color: C.secondary, flexShrink: 1 },
   mention: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingLeft: 8, paddingRight: 12, borderRadius: 17 },
   mentionText: { fontSize: 14.5, fontWeight: '600', color: C.label },
   recentWrap: { alignSelf: 'flex-start', marginHorizontal: 12, maxWidth: '88%', marginBottom: 4 },

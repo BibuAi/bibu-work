@@ -22,10 +22,10 @@ import { iconsSupported } from '@/lib/app-icon';
 import { currentTheme, saveTheme, saveWorkOpen, workOpenDefault, type ThemePref } from '@/lib/appearance';
 import { useAuth } from '@/lib/auth';
 import { useData } from '@/lib/data';
-import { PERMISSION_MODES, usd } from '@/lib/format';
+import { usd } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { liveActivitiesSupported } from '@/lib/live-activity';
-import type { PermissionMode, ProviderId } from '@/lib/types';
+import type { ProviderId } from '@/lib/types';
 
 const PROVIDER_LABEL: Record<ProviderId, string> = { chatgpt: 'ChatGPT', anthropic: 'Anthropic', openai: 'OpenAI' };
 
@@ -92,20 +92,8 @@ export default function Account() {
           </Section>
         )}
 
-        <Section title="Agent" footer={<Footer>{'Gilt für neue Chats. Pro Chat änderst du es in der Chatleiste.'}</Footer>}>
+        <Section title="Agent" footer={<Footer>{'Gilt für neue Chats. Pro Chat änderst du das Modell in der Chatleiste.'}</Footer>}>
           <NavRow icon="cpu" color="#7C3AED" title="Modell" value={modelValue} href="/settings/model" />
-          <Picker
-            label="Berechtigung"
-            systemImage="lock.shield"
-            selection={me.settings.defaultPermissionMode}
-            onSelectionChange={(v) => patch({ defaultPermissionMode: v as PermissionMode })}
-            modifiers={[pickerStyle('menu')]}>
-            {PERMISSION_MODES.filter((m) => m.id !== 'screen').map((m) => (
-              <Text key={m.id} modifiers={[tag(m.id)]}>
-                {m.label}
-              </Text>
-            ))}
-          </Picker>
           <Toggle
             label="Memory nutzen"
             systemImage="brain"

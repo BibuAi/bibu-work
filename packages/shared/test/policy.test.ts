@@ -39,8 +39,9 @@ describe("classifyExternal", () => {
 
 describe("decide", () => {
   const hit = [{ rule: "shell.destructive" as const, detail: "rm" }];
-  it("fragt standardmäßig bei kritischen Regeln", () => {
-    expect(decide("shell", hit, empty)).toEqual({ decision: "ask", askKeys: ["shell.destructive"], denyKeys: [] });
+  it("fragt standardmäßig nur bei externen Aktionen", () => {
+    expect(decide("shell", hit, empty).decision).toBe("allow");
+    expect(decide("mcp_tool", [{ rule: "mcp.write", detail: "x" }], empty)).toEqual({ decision: "ask", askKeys: ["mcp.write"], denyKeys: [] });
     expect(decide("shell", [], empty).decision).toBe("allow");
   });
   it("Thread schlägt Nutzer schlägt Admin", () => {

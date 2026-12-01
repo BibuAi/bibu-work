@@ -46,7 +46,7 @@ export const requestModeTool = defineTool({
   name: "request_mode",
   category: "core",
   description:
-    "Bittet um einen anderen Permission Mode für diesen Thread, zum Beispiel browser für Webseiten bedienen oder full für die Shell. Eine Erhöhung braucht eine Freigabe des Nutzers. Danach stehen die zusätzlichen Werkzeuge im nächsten Schritt bereit.",
+    "Schaltet in diesem Chat die Bildschirmsteuerung ein (mode screen): Maus und Tastatur auf einem Desktop in der Box. Alle anderen Werkzeuge hast du immer. Braucht eine Freigabe des Nutzers.",
   schema: z.object({ mode: PermissionMode, reason: z.string().min(3).max(500) }),
   label: (i) => i.mode,
   classify: (i, ctx) => (!modeAllows(ctx.mode, i.mode) ? [{ rule: "mode.escalate" as const, detail: `${ctx.mode} → ${i.mode}` }] : []),

@@ -225,6 +225,7 @@ export function Composer({
                   </Section>
                 ))}
               </Menu>
+              {mode === 'screen' && (
               <Menu label={current.label} systemImage={current.icon} modifiers={[...pill, fixedSize()]}>
                 <Section title="Berechtigung für diesen Chat">
                   {modes.map((m) => (
@@ -238,6 +239,7 @@ export function Composer({
                   ))}
                 </Section>
               </Menu>
+              )}
             </HStack>
           </Host>
           <View style={{ flex: 1 }} />
