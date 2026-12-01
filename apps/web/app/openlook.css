@@ -315,3 +315,23 @@ a.workcard-row:hover { background: var(--sunken); }
 .queue-acts button:hover { background: var(--active); color: var(--ink); }
 .queue-edit { display: flex; flex-direction: column; gap: 8px; width: min(520px, 80vw); }
 .queue-edit .fld.area { min-height: 90px; }
+
+/* Taking over a Bot's browser */
+.tk-card { display: flex; align-items: center; gap: 12px; align-self: flex-start; max-width: min(100%, 560px); margin: 4px 0; padding: 10px 10px 10px 12px; border-radius: 18px; background: var(--bubble-bot); border: 1px solid color-mix(in srgb, #F59E0B 45%, transparent); }
+.tk-card-ic { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: color-mix(in srgb, #F59E0B 16%, transparent); color: #F59E0B; }
+.tk-card-t { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; line-height: 1.35; color: var(--ink-2); }
+.tk-card-t b { color: var(--ink); font-size: 14px; }
+.tk-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.tk-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk { gap: 10px; }
+.tk-bar { display: flex; align-items: center; gap: 6px; }
+.tk-url { flex: 1; min-width: 0; }
+.tk-url input { width: 100%; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font: 13px var(--mono); outline: 0; }
+.tk-url input:focus { border-color: var(--accent); }
+.tk-screen { position: relative; border-radius: 12px; overflow: hidden; background: #000; border: 1px solid var(--line); min-height: 300px; display: grid; place-items: center; }
+.tk-screen img { display: block; width: 100%; height: auto; cursor: pointer; }
+.tk-type { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tk-type input { flex: 1; min-width: 180px; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; outline: 0; }
+.tk-type input:focus { border-color: var(--accent); }
+.tk-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+.vault-form { margin-top: 4px; }

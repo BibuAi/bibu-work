@@ -10,6 +10,7 @@ import type { FileDTO, JobDTO, MessageDTO, MessagePart, NoticePart, ToolCallPart
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 import { Bot, type BotMood } from "../auth/Bot";
+import { TakeoverDialog } from "./Takeover";
 import { BrandMark } from "../BrandMark";
 import { BotAvatar } from "../BotAvatar";
 import { botVars } from "@/lib/bibu";
@@ -341,9 +342,26 @@ const noticeIcon: Partial<Record<NoticePart["kind"], IconName>> = {
   done: "check",
   wake: "clock",
   trigger: "clock",
+  takeover: "globe",
 };
 
-function NoticeRow({ part, bots = [] }: { part: NoticePart; bots?: BotDTO[] }) {
+function TakeoverCard({ part, threadId }: { part: NoticePart; threadId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="tk-card">
+      <span className="tk-card-ic"><Icon name="globe" /></span>
+      <span className="tk-card-t">
+        <b>Browser übernehmen</b>
+        <span>{part.text}</span>
+      </span>
+      <button className="btn solid sm" onClick={() => setOpen(true)}>Übernehmen</button>
+      <TakeoverDialog threadId={threadId} open={open} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
+function NoticeRow({ part, bots = [], threadId }: { part: NoticePart; bots?: BotDTO[]; threadId?: string }) {
+  if (part.kind === "takeover" && threadId) return <TakeoverCard part={part} threadId={threadId} />;
   if (part.kind === "botmsg") {
     const from = bots.find((b) => b.id === part.from) ?? null;
     const to = bots.find((b) => b.id === part.to) ?? null;
@@ -510,7 +528,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
           ) : p.kind === "reply" ? (
             <Reply key={p.key} m={p.m} streamingId={streamingId} />
           ) : (
-            <NoticeRow key={p.key} part={p.part} bots={bots} />
+            <NoticeRow key={p.key} part={p.part} bots={bots} threadId={threadId} />
           ),
         )}
       </div>
@@ -735,7 +753,7 @@ export function MessageList({
         }
         if (g.type === "notice") {
           const p = g.m.parts[0];
-          return p && p.type === "notice" ? <NoticeRow key={g.m.id} part={p} bots={bots} /> : null;
+          return p && p.type === "notice" ? <NoticeRow key={g.m.id} part={p} bots={bots} threadId={threadId} /> : null;
         }
         return <JobBlock key={g.ms[0]?.id} jobId={g.jobId} ms={g.ms} onRetry={gi === lastJob && !busy && lastUserText ? () => onRetry(lastUserText) : null} {...shared} />;
   }

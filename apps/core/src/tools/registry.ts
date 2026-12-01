@@ -3,7 +3,7 @@ import type { ToolDef } from "./types";
 import { shellTool } from "./builtin/shell";
 import { listFilesTool, readFileTool, shareFileTool, writeFileTool } from "./builtin/files";
 import { webFetchTool, webSearchTool } from "./builtin/web";
-import { browserTool } from "./builtin/browser";
+import { browserTool, vaultListTool } from "./builtin/browser";
 import { exportDocxTool } from "./builtin/output";
 import { createSkillTool, forgetMemoryTool, rememberTool, scheduleWakeupTool, searchMemoriesTool, updateMemoryTool } from "./builtin/agent";
 import { createBotTool, createChatTool, deleteBotTool, listBotsTool, messageBotTool, reactTool, sendMessageTool, spawnSubagentsTool, updateBotTool } from "./builtin/bots";
@@ -40,6 +40,7 @@ export const builtinTools: ToolDef[] = [
   spawnSubagentsTool,
   sendEmailTool,
   browserTool,
+  vaultListTool,
   shellTool,
   screenTool,
 ];

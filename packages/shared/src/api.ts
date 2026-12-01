@@ -307,3 +307,22 @@ export const PushSubscriptionInput = z.object({
   endpoint: z.url(),
   keys: z.object({ p256dh: z.string(), auth: z.string() }),
 });
+
+/** A login or secret in the vault. The secret is write only. */
+export const VaultInput = z.object({
+  name: z.string().trim().min(1).max(80),
+  url: z.string().trim().max(500).nullable().default(null),
+  username: z.string().trim().max(200).nullable().default(null),
+  secret: z.string().min(1).max(5000),
+});
+export type VaultItemDTO = { id: string; name: string; url: string | null; username: string | null; updatedAt: string };
+
+/** What the user does in the browser of a Bot while taking over. */
+export const BrowserInput = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+  z.object({ type: z.literal("type"), text: z.string().max(2000) }),
+  z.object({ type: z.literal("key"), key: z.enum(["Enter", "Tab", "Backspace", "Escape", "ArrowDown", "ArrowUp"]) }),
+  z.object({ type: z.literal("scroll"), dy: z.number().min(-3000).max(3000) }),
+  z.object({ type: z.literal("goto"), url: z.string().max(2000) }),
+  z.object({ type: z.literal("back") }),
+]);

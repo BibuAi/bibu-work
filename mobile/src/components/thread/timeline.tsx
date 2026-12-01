@@ -181,6 +181,7 @@ const NOTE_ICON: Record<NoticePart['kind'], SFSymbol> = {
   trigger: 'clock',
   thread: 'number',
   botmsg: 'paperplane',
+  takeover: 'globe',
 };
 
 type Live = { state: 'running' | 'paused' | 'waiting' } | null;
@@ -360,6 +361,7 @@ const NOTICE_ICON: Record<NoticePart['kind'], { icon: SFSymbol; color?: ColorVal
   trigger: { icon: 'clock' },
   thread: { icon: 'number' },
   botmsg: { icon: 'paperplane' },
+  takeover: { icon: 'globe', color: C.orange },
 };
 
 export function NoticeRow({ part }: { part: NoticePart }) {

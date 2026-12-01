@@ -373,6 +373,36 @@ export const memories = pgTable(
   (t) => [index("memories_user_idx").on(t.userId)],
 );
 
+/** Logins and secrets the Bots may type into a browser without ever seeing them. */
+export const vaultItems = pgTable(
+  "vault_items",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url"),
+    username: text("username"),
+    /** Encrypted. */
+    secret: text("secret").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("vault_user_name_idx").on(t.userId, t.name)],
+);
+
+/** The cookies of a Bot's browser, so its logins survive (encrypted). */
+export const browserProfiles = pgTable(
+  "browser_profiles",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    botId: text("bot_id").notNull(),
+    cookies: text("cookies").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("browser_profiles_bot_idx").on(t.userId, t.botId)],
+);
+
 export const workflows = pgTable(
   "workflows",
   {
@@ -628,6 +658,8 @@ export const schema = {
   usage,
   auditLog,
   memories,
+  vaultItems,
+  browserProfiles,
   workflows,
   workflowRuns,
   automations,

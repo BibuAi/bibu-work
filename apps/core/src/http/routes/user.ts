@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, or, sql as dsql } from "drizzle-orm";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import { deleteVault, listVault, saveVault, vaultDTO } from "../../services/vault";
 import { auditLog, chatgptTokens, jobCheckpoints, jobs, memories, notifications, projects, pushSubscriptions, threads, usage, userSettings } from "@bibu/db";
-import { MemoryInput, PushSubscriptionInput, UserSettingsInput, type UserEvent } from "@bibu/shared";
+import { MemoryInput, PushSubscriptionInput, UserSettingsInput, type UserEvent, VaultInput } from "@bibu/shared";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { encrypt } from "../../crypto";
@@ -129,6 +130,16 @@ userRoutes.delete("/chatgpt/device", async (c) => {
 });
 userRoutes.delete("/chatgpt", async (c) => {
   await disconnectChatgpt(c.get("user").id);
+  return c.json({ ok: true });
+});
+
+userRoutes.get("/vault", async (c) => c.json((await listVault(c.get("user").id)).map(vaultDTO)));
+userRoutes.post("/vault", async (c) => {
+  const input = await body(c, VaultInput);
+  return c.json(vaultDTO(await saveVault(c.get("user").id, input)), 201);
+});
+userRoutes.delete("/vault/:id", async (c) => {
+  await deleteVault(c.get("user").id, c.req.param("id"));
   return c.json({ ok: true });
 });
 

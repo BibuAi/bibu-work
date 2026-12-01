@@ -14,6 +14,7 @@ export const SETTINGS_NAV: Array<{ name: string; items: Array<{ id: string; titl
     items: [
       { id: "model", title: "Modell", icon: "sparkles" },
       { id: "policy", title: "Freigaben", icon: "shield" },
+      { id: "vault", title: "Tresor", icon: "eyeOff" },
       { id: "notif", title: "Benachrichtigungen", icon: "bell" },
     ],
   },

@@ -22,7 +22,7 @@ export type FilePart = { type: "file"; fileId: string; name: string; mediaType: 
 export type HtmlPart = { type: "html"; id: string; title: string; html: string };
 export type NoticePart = {
   type: "notice";
-  kind: "checkpoint" | "paused" | "resumed" | "cancelled" | "budget" | "error" | "steering" | "done" | "wake" | "trigger" | "thread" | "botmsg";
+  kind: "checkpoint" | "paused" | "resumed" | "cancelled" | "budget" | "error" | "steering" | "done" | "wake" | "trigger" | "thread" | "botmsg" | "takeover";
   text: string;
   /** For kind "thread": the thread a Bot started from here. */
   threadId?: string;

@@ -446,6 +446,7 @@ const SECTIONS: Record<string, { sub: string; render: () => React.ReactNode }> =
   model: { sub: "Wie sich BibuWork mit dem Modell verbindet. Schlüssel bleiben verschlüsselt im Core und gelangen nie in eine Box.", render: () => <ModelPane /> },
   policy: { sub: "Was der Agent einfach tun darf, wofür er fragt und was verboten ist.", render: () => <PolicyPane /> },
   notif: { sub: "Wann und auf welchem Weg sich BibuWork bei dir meldet.", render: () => <NotifPane /> },
+  vault: { sub: "Logins, die deine Bots im Browser eintragen dürfen. Sie sehen nur den Namen, nie das Passwort. Alles liegt verschlüsselt im Core.", render: () => <VaultPane /> },
   look: { sub: "Bibu und Schrift auf diesem Gerät.", render: () => <><BibuPane /><LookPane /></> },
   keys: { sub: "Schneller arbeiten mit der Tastatur.", render: () => <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span className="pref-t">{a}</span><span className="kb">{b}</span></div>)}</div> },
 };
@@ -498,5 +499,64 @@ export function SettingsPage({ tab }: { tab: string }) {
         </section>
       </div>
     </main>
+  );
+}
+
+type VaultItem = { id: string; name: string; url: string | null; username: string | null; updatedAt: string };
+
+function VaultPane() {
+  const { toast } = useApp();
+  const [list, setList] = useState<VaultItem[] | null>(null);
+  const [form, setForm] = useState({ name: "", url: "", username: "", secret: "" });
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => get<VaultItem[]>("/vault").then(setList), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim() || !form.secret) return;
+    setBusy(true);
+    try {
+      await post("/vault", { name: form.name.trim(), url: form.url.trim() || null, username: form.username.trim() || null, secret: form.secret });
+      setForm({ name: "", url: "", username: "", secret: "" });
+      await load();
+      toast("Im Tresor gespeichert");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div>
+        {list === null ? (
+          <div className="pref"><span className="pref-s">Lädt …</span></div>
+        ) : list.length === 0 ? (
+          <div className="pref"><span className="pref-s">Noch leer. Ohne Eintrag fragt ein Bot dich, ob du den Login im Browser selbst übernimmst.</span></div>
+        ) : (
+          list.map((v) => (
+            <div className="pref" key={v.id}>
+              <div>
+                <div className="pref-t">{v.name}</div>
+                <div className="pref-s">{[v.username, v.url].filter(Boolean).join(" · ") || "Nur Geheimnis"}</div>
+              </div>
+              <button className="icon-btn sm" aria-label="Löschen" title="Löschen" onClick={() => void del(`/vault/${v.id}`).then(load)}><Icon name="trash" /></button>
+            </div>
+          ))
+        )}
+      </div>
+      <form className="conn vault-form" onSubmit={(e) => void save(e)}>
+        <div className="pref-t">Neuer Eintrag</div>
+        <div className="form-grid">
+          <label className="field"><span className="field-l">Name, zum Beispiel github</span><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
+          <label className="field"><span className="field-l">Adresse (optional)</span><input className="input" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://" /></label>
+          <label className="field"><span className="field-l">Benutzername (optional)</span><input className="input" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></label>
+          <label className="field"><span className="field-l">Passwort oder Geheimnis</span><input className="input" type="password" value={form.secret} onChange={(e) => setForm({ ...form, secret: e.target.value })} autoComplete="new-password" required /></label>
+        </div>
+        <div><button className="btn solid" disabled={busy || !form.name.trim() || !form.secret}>Speichern</button></div>
+      </form>
+    </>
   );
 }

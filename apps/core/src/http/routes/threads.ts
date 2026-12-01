@@ -3,7 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
-import { CreateThreadInput, JobControlInput, QueueEditInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
+import { BrowserInput, CreateThreadInput, JobControlInput, QueueEditInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
 import { createChat, dmFor, ensureDefaultBot, getBot, getBots } from "../../services/bots";
 import { db } from "../../db";
 import { bus } from "../../bus";
@@ -16,7 +16,7 @@ import { recordUsage } from "../../agent/usage";
 import { resolveModel } from "../../models/registry";
 import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
 import { runnerHub } from "../../runner/hub";
-import { closeBrowserSession } from "../../services/browser";
+import { browserInput, browserShot, closeBrowserSession } from "../../services/browser";
 import { storeUpload, toFileDTO, mediaTypeFor, fileHeaders, registerAgentFile } from "../../services/files";
 import { storeForThread, type WorkspaceStore } from "../../services/store";
 import { NoRunnerError, stopBotBox } from "../../services/workspace";
@@ -179,6 +179,22 @@ threadRoutes.post("/:id/messages", async (c) => {
     if (err instanceof BudgetBlockedError) throw new HTTPException(402, { message: err.message });
     throw err;
   }
+});
+
+/** Taking over the browser of a chat: a picture of the page, and the user's clicks and keys. */
+threadRoutes.get("/:id/browser/shot", async (c) => {
+  const thread = await getThread(c.get("user").id, c.req.param("id"));
+  if (!thread) notFound("Thread");
+  const shot = await browserShot(thread.id);
+  if (!shot) throw new HTTPException(404, { message: "Gerade ist kein Browser offen." });
+  return c.json(shot);
+});
+threadRoutes.post("/:id/browser/input", async (c) => {
+  const thread = await getThread(c.get("user").id, c.req.param("id"));
+  if (!thread) notFound("Thread");
+  const input = await body(c, BrowserInput);
+  if (!(await browserInput(thread.id, input))) throw new HTTPException(404, { message: "Gerade ist kein Browser offen." });
+  return c.json({ ok: true });
 });
 
 /** Summarize the chat now: the model then only sees the summary and the newest messages. */

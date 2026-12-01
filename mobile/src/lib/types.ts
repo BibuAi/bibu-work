@@ -96,7 +96,8 @@ export type NoticePart = {
     | 'wake'
     | 'trigger'
     | 'thread'
-    | 'botmsg';
+    | 'botmsg'
+    | 'takeover';
   text: string;
   /** For kind "thread": the thread a Bot started from here. */
   threadId?: string;
