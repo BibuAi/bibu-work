@@ -14,6 +14,7 @@ import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
 import { Composer, type PendingAttachment } from "./Composer";
 import { MessageList, type OpenTarget } from "./Messages";
+import { EmptyHero } from "./EmptyHero";
 import { Glyph } from "./ToolGlyph";
 import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
 
@@ -26,12 +27,6 @@ function mergeApproval(list: ApprovalDTO[], a: ApprovalDTO): ApprovalDTO[] {
   return a.status === "pending" ? [...rest, a] : rest;
 }
 
-const SUGGESTIONS = [
-  "Recherchiere die aktuellen Strompreise in meiner Region und vergleiche drei Anbieter",
-  "Fasse die Dateien im Projekt zusammen und erstelle ein Word Dokument",
-  "Baue mir eine interaktive Tabelle für unser Haushaltsbudget",
-  "Prüfe jeden Montag die Wettervorhersage und erinnere mich bei Frost",
-];
 
 function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" | "reasoning"): MessageDTO[] {
   return list.map((m) => {
@@ -372,17 +367,10 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
         <div className={`col${empty ? " empty" : ""}`}>
           {loadError && <div className="banner err"><Icon name="alert" />{loadError}</div>}
           {empty ? (
-            <div>
-              <h1 className="empty-title">{project ? project.name : `Hallo ${me?.user.name.split(" ")[0] ?? ""}`}</h1>
-              <p className="empty-sub">{project ? "Neuer Thread in diesem Projekt. Dateien und Anweisungen des Projekts stehen dem Agenten zur Verfügung." : "Gib BibuWork eine Aufgabe. Er arbeitet sie Schritt für Schritt ab und meldet sich, wenn er fertig ist."}</p>
-              {!threadId && (
-                <div className="sugg">
-                  {SUGGESTIONS.map((s) => (
-                    <button key={s} onClick={() => void send(s)}>{s}</button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <EmptyHero
+              title={project ? project.name : `Hallo ${me?.user.name.split(" ")[0] ?? ""}`}
+              sub={project ? "Neuer Thread in diesem Projekt. Dateien und Anweisungen des Projekts stehen dem Agenten zur Verfügung." : "Gib BibuWork eine Aufgabe. Er arbeitet sie Schritt für Schritt ab und meldet sich, wenn er fertig ist."}
+            />
           ) : (
             data && threadId && (
               <MessageList

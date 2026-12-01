@@ -1,0 +1,123 @@
+/* BibuWork design refresh: the app in the style of the new login. Loaded after prototype.css,
+   so it only refines tokens and components there. Calm white and grey surfaces, the ink of the
+   Bibu mark for primary actions, violet as the one accent (focus, active, working), Bricolage
+   for headings, softer radii and shadows. */
+
+:root {
+  --bg: #F7F7F9;
+  --surface: #FFFFFF;
+  --sunken: #F0F0F4;
+  --active: #EAE8F4;
+  --line: #E9E9EE;
+  --line-strong: #DADAE2;
+  --ink: #16141D;
+  --ink-2: #4A4857;
+  --ink-3: #7D7B8A;
+  --accent: #7C3AED;
+  --accent-2: #A78BFA;
+  --accent-bg: #F4F0FF;
+  --ring: 0 0 0 4px rgba(124, 58, 237, .13);
+  --display: "Bricolage Grotesque", var(--ui);
+  --shadow-1: 0 1px 2px rgba(22, 20, 29, .05);
+  --shadow-2: 0 1px 2px rgba(22, 20, 29, .04), 0 12px 32px -16px rgba(22, 20, 29, .18);
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: rgba(124, 58, 237, .16); }
+
+/* Sidebar */
+.side { background: var(--bg); border-right-color: var(--line); }
+.brand { padding-left: 8px; height: 40px; }
+.brand-lockup { display: flex; align-items: center; gap: 9px; }
+.brand-lockup .wordmark { font-size: 20px; }
+.brand-lockup svg { transition: transform .3s cubic-bezier(.34, 1.56, .64, 1); }
+.brand:hover .brand-lockup svg { transform: rotate(-12deg) scale(1.06); }
+.nav-new { height: 36px; border-radius: 10px; color: var(--ink-2); }
+.nav-new:hover { background: var(--sunken); color: var(--ink); }
+.nav-new.on { background: var(--sunken); color: var(--ink); }
+.nav-head { font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: var(--ink-3); }
+.chat-row, .proj-head { border-radius: 10px; }
+.chat-row.active { --rowbg: var(--surface); background: var(--surface); box-shadow: var(--shadow-1), 0 0 0 1px var(--line); }
+.chat-row.active .chat { font-weight: 600; }
+.chat { height: 32px; }
+.chat-row.working .chat { color: var(--ink); }
+.st .spin { border-color: var(--accent-bg); border-top-color: var(--accent); }
+/* Status words like "Freigabe" used to run into the title. */
+.chat-row.waiting .chat, .chat-row.input .chat { padding-right: 78px; }
+.chat-row.waiting .when, .chat-row.input .when { color: #9A5F0E; background: #FBF1DF; padding: 1px 7px; border-radius: 999px; font-weight: 600; font-size: 10.5px; }
+.side-foot { border-top-color: var(--line); }
+.avatar { background: linear-gradient(140deg, #2A2438, #16141D); }
+
+/* Header */
+.head { height: 54px; padding: 0 14px; }
+.title { font-weight: 600; letter-spacing: -.005em; }
+
+/* Empty state */
+.col.empty { justify-content: center; align-items: stretch; }
+.hero { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.hero-bot { margin-bottom: 10px; animation: heroBot .9s cubic-bezier(.34, 1.56, .64, 1) both; }
+@keyframes heroBot { from { opacity: 0; transform: translateY(14px) scale(.7); } to { opacity: 1; transform: none; } }
+.empty-title { font-family: var(--display); font-size: 36px; font-weight: 700; letter-spacing: -.035em; line-height: 1.1; }
+.empty-sub { margin: 10px auto 0; max-width: 44ch; font-size: 15px; }
+
+/* Messages */
+.col { gap: 34px; }
+.bubble { background: #F2F1F7; border-radius: 20px 20px 6px 20px; padding: 11px 16px; }
+.msg.bot { padding-left: 0; }
+.bot-mark { position: absolute; left: -46px; top: -2px; width: 34px; height: 34px; display: grid; place-items: center; }
+.bot-mark > svg:not([role]) { opacity: .92; }
+@media (max-width: 1100px) {
+  .bot-mark { position: static; width: auto; height: auto; justify-content: start; margin-bottom: -2px; }
+}
+.body { gap: 16px; }
+.actions .icon-btn { border-radius: 9px; }
+
+/* Work block: a calm chip that opens into the step list */
+.work-head { height: 30px; padding: 0 10px 0 10px; margin-left: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--ink-2); box-shadow: var(--shadow-1); transition: border-color .15s var(--ease), color .15s var(--ease); }
+.work-head:hover { border-color: var(--line-strong); color: var(--ink); }
+.work:not(.done) .work-head { border-color: rgba(124, 58, 237, .28); background: var(--accent-bg); }
+.work:not(.done) .work-label { background-image: linear-gradient(100deg, #8B7FB8 35%, var(--accent) 50%, #8B7FB8 65%); }
+.work-spin .spin { border-color: rgba(124, 58, 237, .18); border-top-color: var(--accent); }
+.work-list { margin: 8px 0 2px 14px; border-left-color: var(--line-strong); }
+.step-detail { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.step-out { border: 1px solid var(--line); border-radius: 10px; }
+
+/* Markdown */
+.md h1, .md h2, .md h3 { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; }
+.md h1 { font-size: 22px; } .md h2 { font-size: 19px; margin-top: 10px; } .md h3 { font-size: 16.5px; }
+.md a { color: var(--accent); text-decoration-color: rgba(124, 58, 237, .35); }
+.md a:hover { text-decoration-color: var(--accent); }
+.md code { background: var(--sunken); border-radius: 6px; font-size: 12.5px; }
+.md blockquote { border-left: 3px solid var(--accent-2); color: var(--ink-2); }
+.md table { border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-1); }
+.md th { background: var(--bg); color: var(--ink-2); font-weight: 600; }
+.md li::marker { color: var(--ink-3); }
+.codebox { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #FBFBFD; box-shadow: var(--shadow-1); }
+.codebox-head { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.codebox-copy { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ink-2); transition: background .15s var(--ease), color .15s var(--ease); }
+.codebox-copy:hover { background: var(--sunken); color: var(--ink); }
+.codebox-copy.done { color: var(--ok); }
+.md .codebox pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 14px 16px; }
+.md .codebox pre code { font-size: 12.5px; line-height: 1.65; }
+
+/* Composer */
+.dock { padding-bottom: 18px; }
+.composer { border-color: var(--line-strong); border-radius: 22px; box-shadow: var(--shadow-2); }
+.composer:focus-within { border-color: var(--accent-2); box-shadow: var(--ring), 0 12px 32px -16px rgba(22, 20, 29, .2); }
+.composer textarea { padding: 16px 18px 6px; }
+.composer-row { padding: 6px 10px 10px 12px; }
+.proj-chip, .model-btn { border-radius: 999px; }
+.send { width: 34px; height: 34px; }
+.send:disabled { background: var(--sunken); }
+.banner { border-radius: 14px; }
+
+/* Buttons and menus */
+.btn { border-radius: 10px; }
+.btn.solid:hover { background: #2C2838; }
+.menu { border-radius: 14px; border-color: var(--line); }
+.menu-item { border-radius: 9px; }
+.jump { box-shadow: var(--shadow-2); }
+/* Tailwind's preflight removes list markers; bring them back in answers. */
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md li { padding-left: 2px; }
+.md table { width: fit-content; max-width: 100%; }

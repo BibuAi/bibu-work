@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "../BrandMark";
 import { Coins } from "./Coins";
 
 // Split screen for login and registration: BibuWork coins in front of a white wall on the left,
@@ -10,11 +11,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       <aside className="auth-art">
         <Coins className="auth-coins" />
         <div className="auth-brand">
-          <svg viewBox="0 0 100 100" width="30" height="30" aria-hidden="true">
-            <circle cx="50" cy="50" r="46" fill="#17131F" />
-            <rect x="56.1" y="28.5" width="12.9" height="12.9" rx="3.4" fill="#FFFFFF" transform="rotate(-8 62.6 35)" />
-            <rect x="74.5" y="26.7" width="12.9" height="12.9" rx="3.4" fill="#FFFFFF" transform="rotate(-8 81 33.1)" />
-          </svg>
+          <BrandMark size={30} />
           <span className="wordmark"><b>Bibu</b><i>Work</i></span>
         </div>
         <figure className="auth-quote">

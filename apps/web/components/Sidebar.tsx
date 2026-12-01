@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BrandMark } from "./BrandMark";
 import { del, patch, post, put } from "@/lib/api";
 import { initials, relTime } from "@/lib/format";
 import type { ProjectDTO, ThreadDTO } from "@/lib/types";
@@ -378,7 +379,7 @@ export function Sidebar() {
       <Resizer cssVar="--side-w" storageKey="bibu.w.side" defaultWidth={248} min={200} keepFree={720} edge="right" label="Breite der Navigation ändern" />
       <div className="side-in">
         <div className="brand">
-          <div className="wordmark"><b>Bibu</b><i>Work</i></div>
+          <div className="brand-lockup"><BrandMark size={24} /><span className="wordmark"><b>Bibu</b><i>Work</i></span></div>
           <button className="icon-btn" onClick={() => setSideOpen(false)} aria-label="Seitenleiste schließen" title="Seitenleiste schließen"><Icon name="sidebar" /></button>
         </div>
         <button className={`nav-new${pathname === "/" ? " on" : ""}`} onClick={() => navTo("/")}><Icon name="plus" />Neuer Thread<kbd>Strg N</kbd></button>

@@ -3,10 +3,12 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { StreamText } from "./StreamText";
 import { bytes } from "@/lib/format";
-import { renderMarkdown } from "@/lib/markdown";
+import { onCodeClick, renderMarkdown } from "@/lib/markdown";
 import type { FileDTO, JobDTO, MessageDTO, MessagePart, NoticePart, ToolCallPart } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
+import { Bot } from "../auth/Bot";
+import { BrandMark } from "../BrandMark";
 import { Menu } from "../ui";
 import { HtmlCard } from "./HtmlCard";
 import { Glyph, ToolGlyph } from "./ToolGlyph";
@@ -58,7 +60,7 @@ function metaFor(c: ToolCallPart): string {
 
 const Markdown = memo(function Markdown({ text, className }: { text: string; className: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={className} onClick={onCodeClick} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 function ThoughtRow({ t, live }: { t: Thought; live: boolean }) {
@@ -354,7 +356,9 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   };
   const segProps = { files, onOpen, streamingId, autoOpen, onShowBrowser };
   return (
-    <div className="msg bot">
+    <div className={`msg bot${active ? " active" : ""}`}>
+      {/* Bibu next to each answer; while the job runs it thinks along. */}
+      <div className="bot-mark" aria-hidden="true">{active ? <Bot size={34} mood="busy" /> : <BrandMark size={26} />}</div>
       <div className="body">
         {pieces.map((p) =>
           p.kind === "seg" ? (

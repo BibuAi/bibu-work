@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { renderMarkdown } from "@/lib/markdown";
+import { onCodeClick, renderMarkdown } from "@/lib/markdown";
 
 function splitBlocks(text: string): string[] {
   const blocks: string[] = [];
@@ -22,7 +22,7 @@ function splitBlocks(text: string): string[] {
 
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className="md-in" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="md-in" onClick={onCodeClick} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 function Words({ text }: { text: string }) {
