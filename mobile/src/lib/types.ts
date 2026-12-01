@@ -135,13 +135,28 @@ export type NotificationDTO = {
   createdAt: string;
 };
 
+export type CheckpointDTO = {
+  id: string;
+  jobId: string;
+  step: number;
+  summary: string;
+  costUsd: number;
+  tokens: number;
+  createdAt: string;
+};
+
 export type ThreadDetail = {
   thread: ThreadDTO;
   messages: MessageDTO[];
   job: JobDTO | null;
+  checkpoints?: CheckpointDTO[];
   files: FileDTO[];
   approvals: ApprovalDTO[];
 };
+
+export type WorkspaceEntry = { name: string; path: string; type: 'file' | 'dir'; size: number; mtime: string };
+export type TerminalLine = { toolCallId: string; stream: 'stdout' | 'stderr' | 'cmd'; data: string; at: string };
+export type BoxStatus = { running: boolean; lastUsedAt?: string | null; runner: { id: string; name: string; labels: string[] } | null };
 
 export type ThreadEvent =
   | { type: 'message.created'; message: MessageDTO }
@@ -164,21 +179,48 @@ export type UserEvent =
   | { type: 'killswitch'; active: boolean; reason: string | null }
   | { type: string };
 
+export type Decision = 'allow' | 'ask' | 'deny';
+
+export type NotificationPrefs = {
+  channels: { push: boolean; ntfy: boolean; email: boolean };
+  events: { update: boolean; checkpoint: boolean; done: boolean; error: boolean; paused: boolean; approval: boolean };
+  ntfyUrl: string;
+  ntfyTopic: string;
+  ntfyToken: string;
+};
+
 export type Me = {
   user: { id: string; name: string; email: string; role: 'admin' | 'user' };
   provider: ProviderId | null;
   providerProblem: string | null;
+  chatgpt?: { connected: boolean; email: string | null; plan: string | null };
   budget: {
     usedCostUsd: number;
     usedTokens: number;
     limitCostUsd: number | null;
     limitTokens: number | null;
+    exceeded?: boolean;
+    reason?: string | null;
   };
-  killSwitch: { active: boolean; reason: string | null };
+  killSwitch: { active: boolean; reason: string | null; scope?: 'global' | 'user' | null; id?: string | null };
   settings: {
+    provider?: ProviderId | null;
+    model?: string | null;
+    hasAnthropicKey?: boolean;
+    openaiBaseUrl?: string | null;
+    hasOpenaiKey?: boolean;
     defaultPermissionMode: PermissionMode;
     screenAllowed: boolean;
     memoryEnabled: boolean;
+    notifications?: NotificationPrefs;
+  };
+  instance?: {
+    hasAnthropic: boolean;
+    hasOpenai: boolean;
+    allowUserKeys: boolean;
+    defaultModels: { anthropic: string; openai: string; chatgpt: string | null };
+    emailAvailable: boolean;
+    runners: number;
   };
 };
 
@@ -198,3 +240,129 @@ export function compareThreads(a: ThreadDTO, b: ThreadDTO): number {
   if (b.sortOrder === null) return 1;
   return a.sortOrder - b.sortOrder || b.lastActivityAt.localeCompare(a.lastActivityAt);
 }
+
+// --- Monitor, workflows, automations, extensions (see apps/core/src/http/routes) ---
+
+export type MonitorJob = JobDTO & { threadTitle: string };
+export type MonitorData = {
+  active: MonitorJob[];
+  recent: MonitorJob[];
+  runners: { id: string; name: string; labels: string[]; capabilities: string[] }[];
+};
+export type MonitorDetail = {
+  job: JobDTO;
+  thread: ThreadDTO | null;
+  checkpoints: { id: string; jobId: string; step: number; summary: string; costUsd: number; tokens: number; createdAt: string }[];
+  log: {
+    id: string;
+    tool: string;
+    status: string;
+    decision: string;
+    durationMs: number | null;
+    output: string | null;
+    input: unknown;
+    createdAt: string;
+  }[];
+};
+export type KillSwitch = {
+  active: boolean;
+  reason: string | null;
+  scope: 'global' | 'user' | null;
+  id: string | null;
+  ownId: string | null;
+};
+
+export type WorkflowParam = { key: string; label: string; defaultValue: string; required: boolean };
+export type WorkflowStep = { id: string; title: string; instruction: string; runnerLabels: string[]; script: string };
+export type WorkflowDTO = {
+  id: string;
+  name: string;
+  description: string;
+  projectId: string | null;
+  permissionMode: PermissionMode;
+  params: WorkflowParam[];
+  steps: WorkflowStep[];
+  createdAt: string;
+  updatedAt: string;
+  runCount: number;
+  lastRunAt: string | null;
+};
+export type WorkflowRun = {
+  id: string;
+  threadId: string;
+  jobId: string;
+  status: JobDTO['status'];
+  currentStep: number;
+  params: Record<string, string>;
+  trigger: string;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type AutomationKind = 'cron' | 'webhook' | 'wake' | 'watch_mail' | 'watch_folder';
+export type AutomationDTO = {
+  id: string;
+  kind: AutomationKind;
+  name: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  hasSecret: boolean;
+  target:
+    | { type: 'thread'; prompt: string; projectId: string | null; permissionMode: PermissionMode; threadId: string | null }
+    | { type: 'workflow'; workflowId: string; params: Record<string, string> }
+    | null;
+  createdBy: 'user' | 'agent';
+  webhookUrl: string | null;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastError: string | null;
+  runCount: number;
+  createdAt: string;
+};
+
+export type SkillDTO = {
+  id: string;
+  name: string;
+  description: string;
+  source: 'skills.sh' | 'github' | 'custom';
+  sourceRef: string | null;
+  enabled: boolean;
+  files: string[];
+  updatedAt: string;
+  logo: string | null;
+};
+export type SkillSearchHit = {
+  id: string;
+  source: string;
+  skillId: string;
+  name: string;
+  installs: number;
+  installable: boolean;
+  description: string | null;
+  logo: string | null;
+};
+export type McpServerDTO = {
+  id: string;
+  name: string;
+  transport: 'http' | 'sse';
+  url: string;
+  enabled: boolean;
+  hasHeaders: boolean;
+  registryName: string | null;
+  auth: 'needed' | 'connected' | null;
+  lastError: string | null;
+  toolCount: number;
+  createdAt: string;
+};
+export type McpTestResult = { ok: boolean; tools: string[]; error: string | null; authUrl: string | null };
+export type PluginDTO = {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  tools: { name: string; description: string }[];
+  hasInstructions: boolean;
+  path: string;
+  updatedAt: string;
+};

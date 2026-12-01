@@ -1,5 +1,5 @@
-import { Host, Menu } from '@expo/ui/swift-ui';
-import { buttonStyle, contentShape, font, frame, labelStyle, shapes } from '@expo/ui/swift-ui/modifiers';
+import { Host, Image, Menu } from '@expo/ui/swift-ui';
+import { accessibilityLabel, buttonStyle, contentShape, frame, shapes } from '@expo/ui/swift-ui/modifiers';
 import { BlurView } from 'expo-blur';
 import { GlassView } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -37,16 +37,16 @@ export function RoundMenu({ icon, label, children }: { icon: SFSymbol; label: st
   return (
     <GlassView style={s.round}>
       <Host style={StyleSheet.absoluteFill}>
+        {/* The label itself fills the whole circle, so a tap anywhere on the button opens the menu. */}
         <Menu
-          label={label}
-          systemImage={icon}
-          modifiers={[
-            buttonStyle('plain'),
-            labelStyle('iconOnly'),
-            font({ size: 21, weight: 'medium' }),
-            frame({ width: ROUND, height: ROUND }),
-            contentShape(shapes.circle()),
-          ]}>
+          label={
+            <Image
+              systemName={icon}
+              size={21}
+              modifiers={[frame({ width: ROUND, height: ROUND }), contentShape(shapes.circle()), accessibilityLabel(label)]}
+            />
+          }
+          modifiers={[buttonStyle('plain')]}>
           {children}
         </Menu>
       </Host>

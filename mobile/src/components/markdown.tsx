@@ -7,7 +7,7 @@ import { C, MONO } from '@/lib/theme';
 // Small markdown renderer for agent answers: headings, lists, quotes, code blocks, tables
 // and inline bold/italic/code/links. Enough for chat output without a native dependency.
 
-type Block =
+export type Block =
   | { t: 'p'; text: string }
   | { t: 'h'; level: number; text: string }
   | { t: 'code'; lang: string; text: string }
@@ -16,7 +16,7 @@ type Block =
   | { t: 'table'; rows: string[][] }
   | { t: 'hr' };
 
-function parse(src: string): Block[] {
+export function parse(src: string): Block[] {
   const lines = src.replace(/\r\n/g, '\n').split('\n');
   const out: Block[] = [];
   let i = 0;

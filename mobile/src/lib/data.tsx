@@ -1,13 +1,20 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 
-import { api, subscribe } from './api';
+import * as SecureStore from 'expo-secure-store';
+
+import { api, ApiError, subscribe } from './api';
 import { useAuth } from './auth';
+import { scheduleBackgroundRefresh } from './background';
+import { endForThread, liveActivitiesSupported, refreshActivities, syncJob } from './live-activity';
 import {
   compareThreads,
   type ApprovalDTO,
+  type JobDTO,
   type ModelOptions,
   type NotificationDTO,
   type ProjectDTO,
+  type ThreadDetail,
   type ThreadDTO,
   type UserEvent,
 } from './types';
@@ -20,22 +27,62 @@ type DataState = {
   approvals: ApprovalDTO[];
   models: ModelOptions | null;
   loading: boolean;
+  /** Increments on every job or kill switch change, so pages like workflow runs can reload. */
+  jobTick: number;
   reload: () => Promise<void>;
   upsertThread: (t: ThreadDTO) => void;
   removeThread: (id: string) => void;
   markRead: () => Promise<void>;
+  /** Checks off one notification. */
+  markOneRead: (id: string) => Promise<void>;
 };
 
 const DataContext = createContext<DataState | null>(null);
+
+const LOCAL_READ_KEY = 'bibu.readNotifications';
+
+/** Starts Live Activities for chats that are already working when the app opens. */
+function syncRunning(threads: ThreadDTO[]) {
+  if (!liveActivitiesSupported()) return;
+  const busy = threads.filter((t) => t.status === 'running' || t.status === 'waiting' || t.status === 'paused').slice(0, 4);
+  for (const t of busy)
+    api<ThreadDetail>(`/threads/${t.id}`)
+      .then((d) => d.job && syncJob(d.job, d.thread.title))
+      .catch(() => {});
+  if (busy.length) scheduleBackgroundRefresh();
+  refreshActivities().catch(() => {});
+}
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const { refreshMe, expired } = useAuth();
   const [threads, setThreads] = useState<ThreadDTO[]>([]);
   const [projects, setProjects] = useState<ProjectDTO[]>([]);
-  const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
+  const [notifications, setNotificationsRaw] = useState<NotificationDTO[]>([]);
+  // Notifications checked off on this phone while the server had no per-item endpoint yet.
+  const [localRead, setLocalRead] = useState<Record<string, string>>({});
+  useEffect(() => {
+    SecureStore.getItemAsync(LOCAL_READ_KEY)
+      .then((v) => v && setLocalRead(JSON.parse(v)))
+      .catch(() => {});
+  }, []);
+  const setNotifications = setNotificationsRaw;
   const [approvals, setApprovals] = useState<ApprovalDTO[]>([]);
   const [models, setModels] = useState<ModelOptions | null>(null);
   const [loading, setLoading] = useState(true);
+  const [jobTick, setJobTick] = useState(0);
+  const titles = useRef(new Map<string, string>());
+  useEffect(() => {
+    titles.current = new Map(threads.map((t) => [t.id, t.title]));
+  }, [threads]);
+
+  // Bring the Live Activities up to date when the app comes back (events were missed meanwhile).
+  useEffect(() => {
+    if (!liveActivitiesSupported()) return;
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') refreshActivities().catch(() => {});
+    });
+    return () => sub.remove();
+  }, []);
 
   const loadProjects = useCallback(async () => {
     setProjects(await api<ProjectDTO[]>('/projects'));
@@ -56,6 +103,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         waiting.map((x) => api<ApprovalDTO[]>(`/threads/${x.id}/approvals`).catch(() => [])),
       );
       setApprovals(pending.flat().filter((a) => a.status === 'pending'));
+      syncRunning(t);
     } finally {
       setLoading(false);
     }
@@ -86,6 +134,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               const id = (e as { threadId: string }).threadId;
               setThreads((prev) => prev.filter((x) => x.id !== id));
               setApprovals((prev) => prev.filter((a) => a.threadId !== id));
+              endForThread(id).catch(() => {});
               break;
             }
             case 'notification': {
@@ -104,7 +153,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
             case 'projects.changed':
               loadProjects().catch(() => {});
               break;
+            case 'job.updated': {
+              setJobTick((n) => n + 1);
+              const job = (e as { job: JobDTO }).job;
+              syncJob(job, titles.current.get(job.threadId) ?? job.title).catch(() => {});
+              if (job.status === 'running' || job.status === 'queued') scheduleBackgroundRefresh();
+              break;
+            }
             case 'killswitch':
+              setJobTick((n) => n + 1);
+              refreshMe();
+              break;
             case 'usage.updated':
               refreshMe();
               break;
@@ -132,23 +191,42 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setNotifications((prev) => prev.map((n) => (n.readAt ? n : { ...n, readAt: now })));
   }, []);
 
-  const unread = notifications.filter((n) => !n.readAt).length;
+  const markOneRead = useCallback(async (id: string) => {
+    const now = new Date().toISOString();
+    setNotificationsRaw((prev) => prev.map((n) => (n.id === id && !n.readAt ? { ...n, readAt: now } : n)));
+    try {
+      await api(`/notifications/${id}/read`, { body: {} });
+    } catch (e) {
+      // Older server without the endpoint: remember it on the phone instead.
+      if (e instanceof ApiError && e.status === 404)
+        setLocalRead((prev) => {
+          const next = Object.fromEntries(Object.entries({ ...prev, [id]: now }).slice(-200));
+          SecureStore.setItemAsync(LOCAL_READ_KEY, JSON.stringify(next)).catch(() => {});
+          return next;
+        });
+    }
+  }, []);
+
+  const shown = notifications.map((n) => (n.readAt || !localRead[n.id] ? n : { ...n, readAt: localRead[n.id] }));
+  const unread = shown.filter((n) => !n.readAt).length;
 
   const value = useMemo(
     () => ({
       threads,
       projects,
-      notifications,
+      notifications: shown,
       unread,
       approvals,
       models,
       loading,
+      jobTick,
       reload,
       upsertThread,
       removeThread,
       markRead,
+      markOneRead,
     }),
-    [threads, projects, notifications, unread, approvals, models, loading, reload, upsertThread, removeThread, markRead],
+    [threads, projects, shown, unread, approvals, models, loading, jobTick, reload, upsertThread, removeThread, markRead, markOneRead],
   );
   return <DataContext value={value}>{children}</DataContext>;
 }

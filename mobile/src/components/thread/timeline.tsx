@@ -14,10 +14,13 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { Markdown } from '@/components/markdown';
+import { AnswerActions, copy, NativeMenu, useThreadActions } from '@/components/thread/actions';
+import { SelectableMarkdown } from '@/components/thread/selectable-text';
 import { authHeaders, fileUrl } from '@/lib/api';
 import { openFile, setPreviewHtml } from '@/lib/files';
 import { bytes, fmtDuration, toolLabel, toolMeta } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { workOpenDefault } from '@/lib/appearance';
 import { C, MONO } from '@/lib/theme';
 import { buildPieces, plain, type Seg, type Thought, type WorkItem } from '@/lib/timeline';
 import type { FileDTO, HtmlPart, JobDTO, MessageDTO, NoticePart, ToolCallPart } from '@/lib/types';
@@ -193,7 +196,7 @@ function liveHead(work: WorkItem[], live: NonNullable<Live>): { text: string; gl
 }
 
 function WorkBlock({ seg, live, doneLabel }: { seg: Seg; live: Live; doneLabel: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(workOpenDefault);
   const head = live ? liveHead(seg.work, live) : null;
   const label = head?.text ?? doneLabel;
   const lastItem = seg.work[seg.work.length - 1];
@@ -300,7 +303,7 @@ function SegView({
     <Animated.View layout={layout} style={{ gap: 10 }}>
       <WorkBlock seg={seg} live={live} doneLabel={doneLabel} />
       {seg.body.map((b) =>
-        b.kind === 'text' ? <Markdown key={b.key} text={b.text} /> : <HtmlCard key={b.key} part={b.part} />,
+        b.kind === 'text' ? <SelectableMarkdown key={b.key} text={b.text} /> : <HtmlCard key={b.key} part={b.part} />,
       )}
       {seg.fileIds.map((id) => {
         const f = files.get(id);
@@ -353,6 +356,7 @@ export function UserBubble({
     .filter((p) => p.type === 'text')
     .map((p) => p.text)
     .join('');
+  const actions = useThreadActions();
   return (
     <View style={s.userWrap}>
       {attached.map((p) => (
@@ -361,11 +365,20 @@ export function UserBubble({
         </View>
       ))}
       {!!text && (
-        <View style={s.bubble}>
-          <Text selectable style={s.bubbleText}>
-            {text}
-          </Text>
-        </View>
+        <NativeMenu
+          items={[
+            { label: 'Kopieren', icon: 'doc.on.doc', run: () => copy(text) },
+            ...(actions
+              ? [
+                  { label: 'Bearbeiten', icon: 'pencil' as const, run: () => actions.edit(text) },
+                  { label: 'Erneut senden', icon: 'arrow.clockwise' as const, run: () => actions.resend(text) },
+                ]
+              : []),
+          ]}>
+          <Pressable style={s.bubble}>
+            <Text style={s.bubbleText}>{text}</Text>
+          </Pressable>
+        </NativeMenu>
       )}
       {m.kind === 'steering' && (
         <View style={s.steerState}>
@@ -397,11 +410,14 @@ export function JobGroup({
   ms,
   job,
   files,
+  isLast = false,
 }: {
   jobId: string | null;
   ms: MessageDTO[];
   job: JobDTO | null;
   files: Map<string, FileDTO>;
+  /** The newest job of the chat: its answer can be regenerated. */
+  isLast?: boolean;
 }) {
   const own = job && jobId && job.id === jobId ? job : null;
   const active = !!own && ['running', 'queued', 'paused', 'waiting'].includes(own.status);
@@ -422,6 +438,12 @@ export function JobGroup({
     if (isLast && own?.status === 'failed') return `Fehlgeschlagen nach ${dur}`;
     return `Gearbeitet für ${dur}${steps ? ` · ${steps} ${steps === 1 ? 'Schritt' : 'Schritte'}` : ''}`;
   };
+  // The answer text of this job (all text parts), for copy, share and "new chat from here".
+  const answer = segs
+    .flatMap((sg) => sg.body)
+    .map((b) => (b.kind === 'text' ? b.text : ''))
+    .filter(Boolean)
+    .join('\n\n');
   const placeholder: Seg | null =
     active && lastSeg === null
       ? { kind: 'seg', key: 'pending', work: [], body: [], fileIds: [], start: own?.startedAt ?? new Date().toISOString(), end: null }
@@ -448,6 +470,7 @@ export function JobGroup({
         }
       })}
       {placeholder && <SegView seg={placeholder} live={live} doneLabel="" files={files} />}
+      {!active && answer && <AnswerActions text={answer} isLast={isLast} />}
     </View>
   );
 }

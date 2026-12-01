@@ -6,6 +6,8 @@
     "@expo/ui": "~58.0.30",
     "@react-native-masked-view/masked-view": "0.3.2",
     "expo": "~58.1.0",
+    "expo-alternate-app-icons": "^11.0.0",
+    "expo-background-task": "~58.0.13",
     "expo-blur": "~58.0.6",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
@@ -26,7 +28,9 @@
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.14",
     "expo-web-browser": "~58.1.0",
+    "expo-widgets": "~58.0.30",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -47,7 +51,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/patch-expo-widgets.js"
   },
   "private": true
 }

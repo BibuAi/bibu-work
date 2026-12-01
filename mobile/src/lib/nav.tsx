@@ -8,15 +8,19 @@ import { haptic } from './haptics';
 // Chat-app style navigation: the start screen shows one chat at a time, a sidebar slides in from
 // the left. Other pages (projects, notifications, account, search) are pushed on top of it.
 
-type Current = { id: string | null; projectId?: string; nonce: number };
+type Current = { id: string | null; projectId?: string; draft?: string; nonce: number };
 
+// drawer: 1 = sidebar open (left), 0 = chat, -1 = workspace panel open (right).
 type NavState = {
   current: Current;
   drawer: SharedValue<number>;
   openDrawer: () => void;
+  /** Opens the workspace panel on the right (files, terminal, browser, checkpoints). */
+  openPanel: () => void;
   closeDrawer: () => void;
   openThread: (id: string) => void;
-  newChat: (projectId?: string) => void;
+  /** Opens a fresh chat, optionally inside a project and with text already in the bar. */
+  newChat: (projectId?: string, draft?: string) => void;
   /** Called by the chat once a new thread was created, so the selection follows it. */
   adopt: (id: string) => void;
 };
@@ -38,6 +42,11 @@ export function NavProvider({ children }: { children: ReactNode }) {
     drawer.value = withSpring(1, SPRING);
   }, [drawer]);
 
+  const openPanel = useCallback(() => {
+    Keyboard.dismiss();
+    drawer.value = withSpring(-1, SPRING);
+  }, [drawer]);
+
   const closeDrawer = useCallback(() => {
     drawer.value = withSpring(0, SPRING);
   }, [drawer]);
@@ -53,9 +62,9 @@ export function NavProvider({ children }: { children: ReactNode }) {
   );
 
   const newChat = useCallback(
-    (projectId?: string) => {
+    (projectId?: string, draft?: string) => {
       haptic.tap();
-      setCurrent((c) => ({ id: null, projectId, nonce: c.nonce + 1 }));
+      setCurrent((c) => ({ id: null, projectId, draft, nonce: c.nonce + 1 }));
       backToChat();
       closeDrawer();
     },
@@ -65,8 +74,8 @@ export function NavProvider({ children }: { children: ReactNode }) {
   const adopt = useCallback((id: string) => setCurrent((c) => ({ ...c, id })), []);
 
   const value = useMemo(
-    () => ({ current, drawer, openDrawer, closeDrawer, openThread, newChat, adopt }),
-    [current, drawer, openDrawer, closeDrawer, openThread, newChat, adopt],
+    () => ({ current, drawer, openDrawer, openPanel, closeDrawer, openThread, newChat, adopt }),
+    [current, drawer, openDrawer, openPanel, closeDrawer, openThread, newChat, adopt],
   );
   return <NavContext value={value}>{children}</NavContext>;
 }

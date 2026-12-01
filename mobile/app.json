@@ -23,7 +23,7 @@
     "android": {
       "package": "eu.theferbers.bibuwork",
       "adaptiveIcon": {
-        "backgroundColor": "#7C3AED",
+        "backgroundColor": "#F5F3FF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -34,13 +34,59 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#7C3AED",
+          "backgroundColor": "#F5F3FF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 140
         }
       ],
       "expo-secure-store",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Dunkel",
+            "ios": "./assets/icons/dunkel.png",
+            "android": {
+              "foregroundImage": "./assets/icons/dunkel-android.png",
+              "backgroundColor": "#17131F"
+            }
+          },
+          {
+            "name": "Lila",
+            "ios": "./assets/icons/lila.png",
+            "android": {
+              "foregroundImage": "./assets/icons/lila-android.png",
+              "backgroundColor": "#7C3AED"
+            }
+          },
+          {
+            "name": "Weiss",
+            "ios": "./assets/icons/weiss.png",
+            "android": {
+              "foregroundImage": "./assets/icons/weiss-android.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          },
+          {
+            "name": "Sonne",
+            "ios": "./assets/icons/sonne.png",
+            "android": {
+              "foregroundImage": "./assets/icons/sonne-android.png",
+              "backgroundColor": "#FFD60A"
+            }
+          }
+        ]
+      ],
+      [
+        "expo-widgets",
+        {
+          "groupIdentifier": "group.eu.theferbers.bibuwork",
+          "frequentUpdates": true,
+          "widgets": []
+        }
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,

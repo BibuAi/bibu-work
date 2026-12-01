@@ -3,12 +3,16 @@ import { GlassView } from 'expo-glass-effect';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOut, useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EdgeFade, ROUND, RoundButton, RoundMenu } from '@/components/shell/chrome';
+import { BibuLogo } from '@/components/bibu-logo';
 import { ApprovalCard } from '@/components/thread/approval-card';
-import { Composer, type Attachment } from '@/components/thread/composer';
+import { ThreadActionsContext, type ThreadActions } from '@/components/thread/actions';
+import { Composer, type Attachment, type ComposerHandle } from '@/components/thread/composer';
+import { SelectionContext } from '@/components/thread/selectable-text';
+import { ScreenCard, type ScreenState } from '@/components/thread/screen-card';
 import { JobGroup, NoticeRow, PendingWork, UserBubble } from '@/components/thread/timeline';
 import { api, subscribe } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -69,14 +73,24 @@ function reduce(d: ThreadDetail | null, e: ThreadEvent): ThreadDetail | null {
   return d;
 }
 
-export function ThreadScreen({ initialId, projectId: initialProject }: { initialId: string | null; projectId?: string }) {
+export function ThreadScreen({
+  initialId,
+  projectId: initialProject,
+  initialDraft,
+}: {
+  initialId: string | null;
+  projectId?: string;
+  /** Text to put into the chat bar right away (used by "Neuer Chat von hier"). */
+  initialDraft?: string;
+}) {
   const { me } = useAuth();
   const { threads, projects, models, upsertThread, removeThread } = useData();
-  const { openDrawer, adopt, newChat, openThread } = useNav();
+  const { openDrawer, openPanel, adopt, newChat, openThread } = useNav();
   const insets = useSafeAreaInsets();
   const keyboard = useAnimatedKeyboard();
   const [threadId, setThreadId] = useState<string | null>(initialId);
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
+  const [screen, setScreen] = useState<ScreenState>({ active: false, expiresAt: null, frame: null });
   const [draft, setDraft] = useState<{ mode: PermissionMode; provider: ProviderId | null; model: string | null }>({
     mode: me?.settings.defaultPermissionMode ?? 'text',
     provider: null,
@@ -92,6 +106,9 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
     const d = await api<ThreadDetail>(`/threads/${threadId}`);
     setDetail(d);
     upsertThread(d.thread);
+    api<{ active: boolean; expiresAt: string | null }>(`/threads/${threadId}/screen`)
+      .then((sc) => setScreen((prev) => ({ ...prev, active: sc.active, expiresAt: sc.expiresAt })))
+      .catch(() => {});
   }, [threadId, upsertThread]);
 
   useEffect(() => {
@@ -101,6 +118,14 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
       (e) => {
         setDetail((d) => reduce(d, e));
         if (e.type === 'files.changed') load().catch(() => {});
+        if (e.type === 'screen.state') {
+          const st = e as unknown as { active: boolean; expiresAt: string | null };
+          setScreen((prev) => ({ ...prev, active: st.active, expiresAt: st.expiresAt }));
+        }
+        if (e.type === 'screen.frame') {
+          const fr = e as unknown as { data: string };
+          setScreen((prev) => ({ ...prev, frame: fr.data }));
+        }
         if (e.type === 'thread.updated') upsertThread((e as { thread: ThreadDTO }).thread);
         if (e.type === 'job.updated') {
           const st = (e as { job: JobDTO }).job.status;
@@ -229,22 +254,57 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
     if (atBottom.current) listRef.current?.scrollToEnd({ animated: true });
   }, [approvals.length, thinking]);
 
+  // Message actions: edit or resend own messages, regenerate the last answer, ask about a selection,
+  // start a new chat from an answer.
+  const composerRef = useRef<ComposerHandle>(null);
+  const [selection, setSelection] = useState<string | null>(null);
+  useEffect(() => {
+    if (initialDraft) composerRef.current?.setText(initialDraft);
+  }, [initialDraft]);
+  const lastUserText = [...(detail?.messages ?? [])]
+    .reverse()
+    .find((m) => m.role === 'user' && m.kind !== 'steering')
+    ?.parts.filter((p) => p.type === 'text')
+    .map((p) => p.text)
+    .join("\n");
+  const actions: ThreadActions = {
+    ask: (t) => composerRef.current?.quote(t),
+    edit: (t) => composerRef.current?.setText(t),
+    resend: (t) => {
+      send(t, []).catch(() => {});
+    },
+    retry: lastUserText && !active ? () => send(lastUserText, []).catch(() => {}) : null,
+    branch: (t) => {
+      const quoted = t.length > 1800 ? `${t.slice(0, 1800)} …` : t;
+      newChat(
+        projectId ?? undefined,
+        `${quoted
+          .split('\n')
+          .map((l) => `> ${l}`)
+          .join('\n')}\n\n`,
+      );
+    },
+  };
+  const lastJobKey = [...groups].reverse().find((g) => g.type === 'job')?.key;
+
   const renderGroup = ({ item }: { item: Group }) => {
     if (item.type === 'user') return <UserBubble m={item.m} files={files} />;
     if (item.type === 'notice') {
       const p = item.m.parts[0];
       return p?.type === 'notice' ? <NoticeRow part={p} /> : null;
     }
-    return <JobGroup jobId={item.jobId} ms={item.ms} job={job} files={files} />;
+    return <JobGroup jobId={item.jobId} ms={item.ms} job={job} files={files} isLast={item.key === lastJobKey} />;
   };
 
   const empty = !detail || detail.messages.length === 0;
   const title = thread?.title ?? (project ? project.name : '');
-  const firstName = (me?.user.name ?? '').trim().split(/s+/)[0] ?? '';
+  const firstName = (me?.user.name ?? '').trim().split(/\s+/)[0] ?? '';
   const recent = !threadId && !project ? threads.find((t) => !t.parentThreadId) : undefined;
   const topPad = insets.top + ROUND + 18;
 
   return (
+    <ThreadActionsContext value={actions}>
+    <SelectionContext value={setSelection}>
     <View style={s.root}>
       {threadId && !detail ? (
         <View style={s.center}>
@@ -252,8 +312,8 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
         </View>
       ) : empty && !thinking ? (
         <Animated.View style={[s.center, centerShift]}>
-          <View style={s.logo}>
-            <Text style={s.logoText}>BW</Text>
+          <View style={s.logoWrap}>
+            <BibuLogo size={76} />
           </View>
           <Text style={s.emptyTitle}>{greeting(firstName)}</Text>
           {project && <Text style={s.emptyText}>Neuer Chat in „{project.name}“</Text>}
@@ -307,6 +367,8 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
         </Text>
         {thread ? (
           <RoundMenu icon="ellipsis" label="Mehr">
+            <Button label="Arbeitsbereich" systemImage="sidebar.right" onPress={openPanel} />
+            <Divider />
             {active && (
               <Button
                 label={job?.status === 'paused' ? 'Fortsetzen' : 'Pausieren'}
@@ -337,6 +399,15 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
         )}
       </View>
 
+      {threadId && (
+        <ScreenCard
+          threadId={threadId}
+          state={screen}
+          top={insets.top + ROUND + 14}
+          onDismiss={() => setScreen({ active: false, expiresAt: null, frame: null })}
+        />
+      )}
+
       <View style={s.bottom} pointerEvents="box-none">
         <View onLayout={(e) => setBarH(Math.round(e.nativeEvent.layout.height))} pointerEvents="box-none">
         {empty && recent && (
@@ -356,7 +427,25 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
             <Text style={s.killText}>Not-Aus aktiv{me.killSwitch.reason ? `: ${me.killSwitch.reason}` : ''}</Text>
           </View>
         )}
+        {selection && (
+          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.askWrap}>
+            <Pressable
+              onPress={() => {
+                haptic.tap();
+                composerRef.current?.quote(selection);
+                setSelection(null);
+              }}>
+              <GlassView isInteractive style={s.ask}>
+                <SymbolView name="quote.bubble" size={15} tintColor={C.accent} />
+                <Text style={s.askText} numberOfLines={1}>
+                  Dazu fragen: „{selection.trim().slice(0, 40)}{selection.trim().length > 40 ? '…' : ''}“
+                </Text>
+              </GlassView>
+            </Pressable>
+          </Animated.View>
+        )}
         <Composer
+          ref={composerRef}
           onSend={send}
           onStop={() => jobAction('cancel')}
           working={working}
@@ -374,6 +463,8 @@ export function ThreadScreen({ initialId, projectId: initialProject }: { initial
         <Animated.View style={spacer} />
       </View>
     </View>
+    </SelectionContext>
+    </ThreadActionsContext>
   );
 }
 
@@ -409,20 +500,13 @@ const s = StyleSheet.create({
   },
   recentTitle: { flexShrink: 1, fontSize: 16, fontWeight: '600', color: C.label },
   recentTime: { fontSize: 15, color: C.secondary },
+  askWrap: { alignSelf: 'center', marginBottom: 6, maxWidth: '92%' },
+  ask: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, height: 40, borderRadius: 20 },
+  askText: { flexShrink: 1, fontSize: 14.5, fontWeight: '600', color: C.label },
   root: { flex: 1, backgroundColor: C.background },
   list: { paddingHorizontal: 18, paddingBottom: 12 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 },
-  logo: {
-    width: 64,
-    height: 64,
-    borderRadius: 18,
-    borderCurve: 'continuous',
-    backgroundColor: C.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 6,
-  },
-  logoText: { color: '#fff', fontSize: 24, fontWeight: '700' },
+  logoWrap: { marginBottom: 10 },
   emptyTitle: { fontSize: 30, fontWeight: '600', color: C.label, textAlign: 'center', letterSpacing: -0.4 },
   emptyText: { fontSize: 15, color: C.secondary, textAlign: 'center' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 6 },

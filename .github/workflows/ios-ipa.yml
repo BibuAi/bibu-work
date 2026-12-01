@@ -105,6 +105,24 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/BibuWork.app out/Payload/
+          APP=out/Payload/BibuWork.app
+          # Ad-hoc signature with the entitlements: AltStore reads the App Group from the
+          # existing signature (the Live Activity extension needs it) and re-signs everything.
+          sign() { if [ -f "$2" ]; then codesign -f -s - --entitlements "$2" "$1"; else codesign -f -s - "$1"; fi; }
+          find "$APP" -path "*/Frameworks/*" \( -name "*.framework" -o -name "*.dylib" \) -prune -print | while read -r f; do codesign -f -s - "$f"; done
+          for ex in "$APP"/PlugIns/*.appex; do
+            [ -d "$ex" ] || continue
+            name=$(basename "$ex" .appex)
+            ent="ios/$name/$name.entitlements"
+            [ -f "$ent" ] || ent=$(find ios -maxdepth 2 -name "*.entitlements" -not -path "ios/BibuWork/*" -not -path "ios/Pods/*" | head -n 1)
+            echo "Extension $name -> ${ent:-ohne Entitlements}"
+            sign "$ex" "$ent"
+          done
+          sign "$APP" ios/BibuWork/BibuWork.entitlements
+          echo "::group::Entitlements"
+          codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || true
+          for ex in "$APP"/PlugIns/*.appex; do [ -d "$ex" ] && { codesign -d --entitlements - --xml "$ex" 2>/dev/null | plutil -p - || true; }; done
+          echo "::endgroup::"
           cd out && zip -qry BibuWork.ipa Payload
           ls -lh BibuWork.ipa
 

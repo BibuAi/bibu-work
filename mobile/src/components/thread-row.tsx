@@ -1,23 +1,20 @@
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { threadActions } from '@/components/shell/sidebar';
-import { useData } from '@/lib/data';
+import { ChatMenu } from '@/components/chat-menu';
+import { PressRow } from '@/components/press-row';
 import { relTime, STATUS } from '@/lib/format';
 import { useNav } from '@/lib/nav';
 import { C } from '@/lib/theme';
 import type { ThreadDTO } from '@/lib/types';
 
 export function ThreadRow({ thread, project, last }: { thread: ThreadDTO; project?: string; last?: boolean }) {
-  const { upsertThread, removeThread } = useData();
   const { openThread } = useNav();
   const status = STATUS[thread.status];
 
   return (
-    <Pressable
-      onPress={() => openThread(thread.id)}
-      onLongPress={() => threadActions(thread, { upsertThread, removeThread })}
-      style={({ pressed }) => [s.row, pressed && { backgroundColor: C.fillStrong }]}>
+    <ChatMenu thread={thread} onOpen={() => openThread(thread.id)}>
+    <PressRow style={s.row} pressedStyle={{ backgroundColor: C.fillStrong }}>
       <View style={[s.avatar, status && { backgroundColor: status.color }]}>
         <SymbolView
           name={status?.icon ?? (thread.pinned ? 'pin.fill' : thread.projectId ? 'folder.fill' : 'bubble.left.fill')}
@@ -36,7 +33,8 @@ export function ThreadRow({ thread, project, last }: { thread: ThreadDTO; projec
           {status?.label ?? project ?? 'Ohne Projekt'}
         </Text>
       </View>
-    </Pressable>
+    </PressRow>
+    </ChatMenu>
   );
 }
 

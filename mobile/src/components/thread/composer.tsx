@@ -12,7 +12,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { GlassView } from 'expo-glass-effect';
 import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
+import { useImperativeHandle, useRef, useState, type ComponentRef, type Ref } from 'react';
 import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { bytes, permissionMode, PERMISSION_MODES } from '@/lib/format';
@@ -22,10 +22,18 @@ import type { ModelOptions, PermissionMode, ProviderId } from '@/lib/types';
 
 export type Attachment = { uri: string; name: string; mimeType: string; size: number };
 
+/** Lets the chat put text into the bar (edit a message, ask about a selection, start from an answer). */
+export type ComposerHandle = {
+  setText: (text: string) => void;
+  quote: (text: string) => void;
+  focus: () => void;
+};
+
 const BLUE = '#0A84FF';
 const pill = [buttonStyle('bordered'), controlSize('small'), buttonBorderShape('capsule'), tint('#8E8E93')];
 
 export function Composer({
+  ref,
   onSend,
   onStop,
   working,
@@ -51,8 +59,27 @@ export function Composer({
   model: string | null;
   modelName: string;
   onModel: (p: ProviderId | null, m: string | null) => void;
+  ref?: Ref<ComposerHandle>;
 }) {
   const [text, setText] = useState('');
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  useImperativeHandle(ref, () => ({
+    setText: (t: string) => {
+      setText(t);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    },
+    quote: (t: string) => {
+      const q = t
+        .trim()
+        .split('\n')
+        .map((l) => `> ${l}`)
+        .join('\n');
+      setText((prev) => `${prev ? `${prev.trimEnd()}\n\n` : ''}${q}\n\n`);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    },
+    focus: () => inputRef.current?.focus(),
+  }));
   const [files, setFiles] = useState<Attachment[]>([]);
   const [sending, setSending] = useState(false);
   const canSend = !sending && (text.trim().length > 0 || files.length > 0);
@@ -158,6 +185,7 @@ export function Composer({
           </ScrollView>
         )}
         <TextInput
+          ref={inputRef}
           value={text}
           onChangeText={setText}
           placeholder={placeholder}

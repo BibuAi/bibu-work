@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { ChatMenu } from '@/components/chat-menu';
+import { PressRow } from '@/components/press-row';
 import { useData } from '@/lib/data';
 import { haptic } from '@/lib/haptics';
 import { STATUS } from '@/lib/format';
@@ -13,7 +15,19 @@ import { useNav } from '@/lib/nav';
 import { C } from '@/lib/theme';
 import type { ThreadDTO } from '@/lib/types';
 
-function NavItem({ icon, label, badge, onPress }: { icon: SFSymbol; label: string; badge?: number; onPress: () => void }) {
+function NavItem({
+  icon,
+  label,
+  badge,
+  badgeColor,
+  onPress,
+}: {
+  icon: SFSymbol;
+  label: string;
+  badge?: number;
+  badgeColor?: string;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={() => {
@@ -24,7 +38,7 @@ function NavItem({ icon, label, badge, onPress }: { icon: SFSymbol; label: strin
       <SymbolView name={icon} size={21} tintColor={C.label} weight="regular" />
       <Text style={s.itemText}>{label}</Text>
       {!!badge && (
-        <View style={s.badge}>
+        <View style={[s.badge, badgeColor ? { backgroundColor: badgeColor } : null]}>
           <Text style={s.badgeText}>{badge > 99 ? '99+' : badge}</Text>
         </View>
       )}
@@ -80,19 +94,15 @@ export function Sidebar({ width }: { width: number }) {
   const recent = threads.filter((t) => !t.parentThreadId);
   const pinned = recent.filter((t) => t.pinned);
   const others = recent.filter((t) => !t.pinned);
+  const inbox = unread + approvals.length;
   const initial = (me?.user.name || me?.user.email || '?').trim().charAt(0).toUpperCase();
 
   const row = (t: ThreadDTO) => {
     const st = STATUS[t.status];
     const selected = current.id === t.id;
     return (
-      <Pressable
-        key={t.id}
-        onPress={() => openThread(t.id)}
-        onLongPress={() =>
-          threadActions(t, { upsertThread, removeThread, onRemoved: () => current.id === t.id && newChat() })
-        }
-        style={({ pressed }) => [s.item, (pressed || selected) && s.pressed]}>
+      <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
+      <PressRow style={[s.item, selected && s.pressed]} pressedStyle={s.pressed}>
         <View>
           <SymbolView
             name={t.pinned ? 'pin' : t.projectId ? 'folder' : 'bubble.left'}
@@ -104,7 +114,8 @@ export function Sidebar({ width }: { width: number }) {
         <Text style={s.itemText} numberOfLines={1}>
           {t.title}
         </Text>
-      </Pressable>
+      </PressRow>
+      </ChatMenu>
     );
   };
 
@@ -112,21 +123,40 @@ export function Sidebar({ width }: { width: number }) {
     <View style={[s.root, { width, paddingTop: insets.top + 8 }]}>
       <View style={s.head}>
         <Text style={s.title}>BibuWork</Text>
-        <Pressable
-          onPress={() => {
-            haptic.tap();
-            router.push('/search');
-          }}>
-          <GlassView isInteractive style={s.round}>
-            <SymbolView name="magnifyingglass" size={20} tintColor={C.label} />
-          </GlassView>
-        </Pressable>
+        <View style={s.headButtons}>
+          <Pressable
+            accessibilityLabel={inbox ? `Mitteilungen, ${inbox} neu` : 'Mitteilungen'}
+            onPress={() => {
+              haptic.tap();
+              router.push('/inbox');
+            }}>
+            <GlassView isInteractive style={s.round}>
+              <SymbolView name={inbox ? 'bell.badge' : 'bell'} size={20} tintColor={C.label} />
+            </GlassView>
+            {inbox > 0 && (
+              <View style={s.headBadge}>
+                <Text style={s.badgeText}>{inbox > 99 ? '99+' : inbox}</Text>
+              </View>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Suche"
+            onPress={() => {
+              haptic.tap();
+              router.push('/search');
+            }}>
+            <GlassView isInteractive style={s.round}>
+              <SymbolView name="magnifyingglass" size={20} tintColor={C.label} />
+            </GlassView>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 110 }} showsVerticalScrollIndicator={false}>
         <NavItem icon="folder" label="Projekte" onPress={() => router.push('/projects')} />
-        <NavItem icon="bell" label="Mitteilungen" badge={unread + approvals.length} onPress={() => router.push('/inbox')} />
-        <NavItem icon="gearshape" label="Einstellungen" onPress={() => router.push('/account')} />
+        <NavItem icon="point.3.connected.trianglepath.dotted" label="Workflows" onPress={() => router.push('/workflows')} />
+        <NavItem icon="clock.arrow.circlepath" label="Automatisierungen" onPress={() => router.push('/automations')} />
+        <NavItem icon="puzzlepiece.extension" label="Erweiterungen" onPress={() => router.push('/extensions')} />
 
         {pinned.length > 0 && <Text style={s.section}>Angeheftet</Text>}
         {pinned.map(row)}
@@ -158,6 +188,19 @@ const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 10 },
   title: { fontSize: 30, fontWeight: '700', color: C.label, letterSpacing: -0.5 },
   round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  headButtons: { flexDirection: 'row', gap: 10 },
+  headBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    backgroundColor: C.red,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   item: {
     flexDirection: 'row',
     alignItems: 'center',

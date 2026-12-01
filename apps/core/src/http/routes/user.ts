@@ -253,6 +253,14 @@ userRoutes.post("/notifications/read", async (c) => {
   await db.update(notifications).set({ readAt: new Date() }).where(and(eq(notifications.userId, c.get("user").id), isNull(notifications.readAt)));
   return c.json({ ok: true });
 });
+// Check off a single notification (used by the iPhone app).
+userRoutes.post("/notifications/:id/read", async (c) => {
+  await db
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(notifications.id, c.req.param("id")), eq(notifications.userId, c.get("user").id), isNull(notifications.readAt)));
+  return c.json({ ok: true });
+});
 userRoutes.post("/notifications/test", async (c) => {
   await notify({ userId: c.get("user").id, kind: "update", title: "Test von BibuWork", body: "Benachrichtigungen funktionieren.", force: true });
   return c.json({ ok: true });

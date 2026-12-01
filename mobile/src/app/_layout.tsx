@@ -4,16 +4,21 @@ import { useEffect } from 'react';
 import { ActivityIndicator, useColorScheme, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { BibuLogo } from '@/components/bibu-logo';
 import { LoginScreen } from '@/components/login-screen';
-import { loadTheme } from '@/lib/appearance';
+import { loadTheme, loadWorkOpen } from '@/lib/appearance';
+import '@/lib/background';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { DataProvider } from '@/lib/data';
 import { NavProvider } from '@/lib/nav';
 
 SplashScreen.preventAutoHideAsync();
 loadTheme();
+loadWorkOpen();
 
 const page = { headerLargeTitle: true, headerTransparent: true, headerBackButtonDisplayMode: 'minimal' as const };
+// SwiftUI forms bring their own grouped background, like the main settings screen.
+const settingsPage = { ...page, headerTransparent: false };
 
 function Root() {
   const { status } = useAuth();
@@ -23,8 +28,9 @@ function Root() {
 
   if (status === 'loading')
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#7C3AED' }}>
-        <ActivityIndicator color="#fff" />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 28, backgroundColor: '#F5F3FF' }}>
+        <BibuLogo size={96} />
+        <ActivityIndicator color="#7C3AED" />
       </View>
     );
   if (status === 'signedOut') return <LoginScreen />;
@@ -39,6 +45,26 @@ function Root() {
           <Stack.Screen name="account" options={{ ...page, title: 'Einstellungen', headerTransparent: false }} />
           <Stack.Screen name="search" options={{ ...page, title: 'Suche' }} />
           <Stack.Screen name="project/[id]" options={{ ...page, title: '' }} />
+          <Stack.Screen name="workflows" options={{ ...page, title: 'Workflows' }} />
+          <Stack.Screen name="automations" options={{ ...page, title: 'Automatisierungen' }} />
+          <Stack.Screen name="extensions" options={{ ...page, title: 'Erweiterungen' }} />
+          <Stack.Screen name="settings/model" options={{ ...settingsPage, title: 'Modell' }} />
+          <Stack.Screen name="settings/notifications" options={{ ...settingsPage, title: 'Benachrichtigungen' }} />
+          <Stack.Screen name="settings/policy" options={{ ...settingsPage, title: 'Freigaben' }} />
+          <Stack.Screen name="settings/memory" options={{ ...settingsPage, title: 'Memory' }} />
+          <Stack.Screen name="settings/usage" options={{ ...settingsPage, title: 'Nutzung' }} />
+          <Stack.Screen name="settings/admin" options={{ ...settingsPage, title: 'Admin' }} />
+          <Stack.Screen name="settings/admin/users" options={{ ...settingsPage, title: 'Nutzer' }} />
+          <Stack.Screen name="settings/admin/invites" options={{ ...settingsPage, title: 'Einladungen' }} />
+          <Stack.Screen name="settings/admin/models" options={{ ...settingsPage, title: 'Modelle und Monitor' }} />
+          <Stack.Screen name="settings/admin/safety" options={{ ...settingsPage, title: 'Sicherheit' }} />
+          <Stack.Screen name="settings/admin/audit" options={{ ...settingsPage, title: 'Protokoll' }} />
+          <Stack.Screen name="settings/admin/runners" options={{ ...settingsPage, title: 'Runner' }} />
+          <Stack.Screen name="settings/admin/instance" options={{ ...settingsPage, title: 'Instanz' }} />
+          <Stack.Screen
+            name="workflow-run"
+            options={{ presentation: 'formSheet', sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, title: 'Workflow starten' }}
+          />
           <Stack.Screen
             name="project-form"
             options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Projekt' }}

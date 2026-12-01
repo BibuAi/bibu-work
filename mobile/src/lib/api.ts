@@ -3,13 +3,20 @@ import * as SecureStore from 'expo-secure-store';
 // BibuWork uses better-auth with a session cookie. iOS keeps it in the shared cookie jar,
 // we also store it ourselves so SSE, images and WebViews can send it explicitly.
 
-export const DEFAULT_SERVER = 'http://192.168.178.177';
+export const DEFAULT_SERVER = 'https://bibu.henny.dev';
+// Addresses used before BibuWork was public; they only work at home, so move them over.
+const OLD_SERVERS = ['http://192.168.178.177', 'http://bibu.local'];
 
 const KEY_SERVER = 'bibu.server';
 const KEY_COOKIE = 'bibu.cookie';
 
 let server = DEFAULT_SERVER;
 let cookie: string | null = null;
+let loaded = false;
+
+// Readable after the first unlock, so the background refresh can call the server while the
+// iPhone is locked (the default keychain class is only readable while unlocked).
+const KEYCHAIN = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
 export class ApiError extends Error {
   constructor(
@@ -21,9 +28,21 @@ export class ApiError extends Error {
 }
 
 export async function loadCredentials() {
-  server = (await SecureStore.getItemAsync(KEY_SERVER)) ?? DEFAULT_SERVER;
-  cookie = await SecureStore.getItemAsync(KEY_COOKIE);
+  let storedServer = await SecureStore.getItemAsync(KEY_SERVER, KEYCHAIN);
+  if (storedServer && OLD_SERVERS.includes(storedServer)) storedServer = DEFAULT_SERVER;
+  server = storedServer ?? DEFAULT_SERVER;
+  cookie = await SecureStore.getItemAsync(KEY_COOKIE, KEYCHAIN);
+  loaded = true;
+  // Re-save once so entries written before get the new keychain class.
+  if (storedServer) SecureStore.setItemAsync(KEY_SERVER, storedServer, KEYCHAIN).catch(() => {});
+  if (cookie) SecureStore.setItemAsync(KEY_COOKIE, cookie, KEYCHAIN).catch(() => {});
   return { server, hasCookie: cookie !== null };
+}
+
+/** Loads the stored server and cookie unless that already happened (background launches). */
+export async function ensureCredentials() {
+  if (!loaded) await loadCredentials();
+  return cookie !== null;
 }
 
 export function getServer() {
@@ -32,7 +51,7 @@ export function getServer() {
 
 export async function setServer(url: string) {
   server = normalizeServer(url);
-  await SecureStore.setItemAsync(KEY_SERVER, server);
+  await SecureStore.setItemAsync(KEY_SERVER, server, KEYCHAIN);
 }
 
 export function normalizeServer(url: string) {
@@ -74,7 +93,7 @@ async function rememberCookie(res: Response) {
     await SecureStore.deleteItemAsync(KEY_COOKIE);
   } else {
     cookie = `${m[1]}=${m[2]}`;
-    await SecureStore.setItemAsync(KEY_COOKIE, cookie);
+    await SecureStore.setItemAsync(KEY_COOKIE, cookie, KEYCHAIN);
   }
 }
 
