@@ -295,6 +295,14 @@ export function ThreadScreen({
       send(t, []).catch(() => {});
     },
     retry: lastUserText && !active ? () => send(lastUserText, []).catch(() => {}) : null,
+    react: (messageId, emoji) => {
+      haptic.select();
+      if (!threadId) return;
+      api(`/threads/${threadId}/messages/${messageId}/react`, { body: { emoji } }).catch(() => {});
+    },
+    workLog: (jobId) => {
+      if (threadId) router.push({ pathname: '/worklog', params: { thread: threadId, job: jobId } });
+    },
     branch: (t) => {
       const quoted = t.length > 1800 ? `${t.slice(0, 1800)} …` : t;
       newChat(

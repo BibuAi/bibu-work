@@ -292,3 +292,40 @@ export const spawnSubagentsTool = defineTool({
     return { output: out, summary: `${done.size} von ${started.length} fertig` };
   },
 });
+
+export const reactTool = defineTool({
+  name: "react",
+  category: "core",
+  description:
+    "Reagiert mit einem Emoji auf eine Nachricht, wie in einem Messenger. Statt einer Nachricht wie „Okay“ oder „Danke“ reicht oft eine Reaktion. Ohne bot reagierst du auf die neueste Nachricht des Nutzers, mit bot auf die neueste Nachricht dieses Bots im Chat. Häufig: 👍 ❤️ 😂 😮 🙏 🎉 ✅ 👀.",
+  schema: z.object({
+    emoji: z.string().trim().min(1).max(16),
+    bot: z.string().optional().describe("Name eines Bots, auf dessen neueste Nachricht du reagierst"),
+  }),
+  label: (i) => i.emoji,
+  async execute(input, ctx) {
+    const { messages } = await import("@bibu/db");
+    const { toggleReaction } = await import("../../services/reactions");
+    let target: { id: string } | undefined;
+    if (input.bot) {
+      const other = matchBot(await listBots(ctx.userId), input.bot.replace(/^@/, ""));
+      if (!other) return { output: `Keinen Bot „${input.bot}“ gefunden.`, isError: true };
+      [target] = await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.threadId, ctx.threadId), eq(messages.kind, "say"), eq(messages.botId, other.id)))
+        .orderBy(desc(messages.createdAt))
+        .limit(1);
+    } else {
+      [target] = await db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.threadId, ctx.threadId), eq(messages.role, "user"), inArray(messages.kind, ["chat", "steering"])))
+        .orderBy(desc(messages.createdAt))
+        .limit(1);
+    }
+    if (!target || !ctx.botId) return { output: "Keine Nachricht gefunden, auf die du reagieren kannst.", isError: true };
+    await toggleReaction({ userId: ctx.userId, threadId: ctx.threadId, messageId: target.id, emoji: input.emoji, by: ctx.botId, only: "add" });
+    return { output: `Reagiert mit ${input.emoji}.`, summary: input.emoji };
+  },
+});

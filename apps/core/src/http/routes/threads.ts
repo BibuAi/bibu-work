@@ -17,6 +17,7 @@ import { closeBrowserSession } from "../../services/browser";
 import { storeUpload, toFileDTO, mediaTypeFor, fileHeaders, registerAgentFile } from "../../services/files";
 import { storeForThread, type WorkspaceStore } from "../../services/store";
 import { NoRunnerError, stopBotBox } from "../../services/workspace";
+import { toggleReaction } from "../../services/reactions";
 import { log } from "../../log";
 import { z } from "zod";
 import { markdownToDocx } from "../../services/docx";
@@ -174,6 +175,16 @@ threadRoutes.post("/:id/messages", async (c) => {
     if (err instanceof BudgetBlockedError) throw new HTTPException(402, { message: err.message });
     throw err;
   }
+});
+
+threadRoutes.post("/:id/messages/:mid/react", async (c) => {
+  const u = c.get("user");
+  const { emoji } = await body(c, z.object({ emoji: z.string().trim().min(1).max(16) }));
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  const reactions = await toggleReaction({ userId: u.id, threadId: t.id, messageId: c.req.param("mid"), emoji, by: "user" });
+  if (!reactions) notFound("Nachricht");
+  return c.json({ reactions });
 });
 
 threadRoutes.post("/:id/job", async (c) => {

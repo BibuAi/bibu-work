@@ -3,6 +3,7 @@ import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timesta
 import type {
   AutomationTarget,
   ChatKind,
+  Reaction,
   MessageKind,
   MessagePart,
   MessageRole,
@@ -266,6 +267,8 @@ export const messages = pgTable(
     role: text("role").$type<MessageRole>().notNull(),
     kind: text("kind").$type<MessageKind>().notNull().default("chat"),
     parts: jsonb("parts").$type<MessagePart[]>().notNull(),
+    // Reactions like a thumbs up: by "user" or a Bot id.
+    reactions: jsonb("reactions").$type<Reaction[]>().notNull().default([]),
     model: text("model"),
     createdAt: createdAt(),
   },

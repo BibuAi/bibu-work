@@ -99,6 +99,10 @@ export type NoticePart = {
 };
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
 
+/** A reaction on a message: an emoji, by the user ("user") or a Bot (its id). */
+export type Reaction = { emoji: string; by: string };
+export const REACTIONS = ['👍', '❤️', '😂', '😮', '🙏', '🎉'];
+
 export type MessageDTO = {
   id: string;
   threadId: string;
@@ -108,6 +112,7 @@ export type MessageDTO = {
   role: 'user' | 'assistant';
   kind: 'chat' | 'steering' | 'reception' | 'workflow-step' | 'trigger' | 'notice' | 'summary' | 'bot' | 'say';
   parts: MessagePart[];
+  reactions?: Reaction[];
   model: string | null;
   createdAt: string;
 };

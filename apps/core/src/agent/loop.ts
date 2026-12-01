@@ -94,6 +94,8 @@ export async function runJob(jobId: string): Promise<void> {
   const settings = await getModelSettings();
   const monitor = settings.monitor;
   let consecutiveErrors = 0;
+  // A reaction is an answer too: then plain text is not turned into a message.
+  let reacted = false;
   const recentCalls: string[] = [];
   let finalStatus: "paused" | "waiting" | "cancelled" | "done" | "failed";
   let finalReason: string | null;
@@ -311,6 +313,7 @@ export async function runJob(jobId: string): Promise<void> {
         throw new StopLoop("failed", step.error);
       }
 
+      if (step.toolCalls.some((c) => c.toolName === "react")) reacted = true;
       const callResult = await runCalls(step.toolCalls, parts, msg.id);
       const stepErrors = callResult.errors;
       if (callResult.waiting) throw new StopLoop("waiting", "Wartet auf Freigabe");
@@ -343,7 +346,7 @@ export async function runJob(jobId: string): Promise<void> {
 
       if (step.toolCalls.length === 0 && thread.kind !== "sub") {
         const said = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.jobId, jobId), eq(messages.kind, "say"))).limit(1);
-        if (!said.length && thread.kind === "dm" && textOut) {
+        if (!said.length && !reacted && thread.kind === "dm" && textOut) {
           await addMessage({ userId, threadId, jobId, botId: bot.id, role: "assistant", kind: "say", parts: [{ type: "text", text: textOut }] });
           await setPreview(userId, threadId, `${bot.name}: ${textOut}`);
         }

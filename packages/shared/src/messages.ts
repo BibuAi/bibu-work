@@ -37,6 +37,11 @@ export type MessageKind = "chat" | "steering" | "reception" | "workflow-step" | 
 /** dm: the one private chat with a Bot. chat: a chat about a topic with one or more Bots, started by the user or a Bot. sub: the hidden work of a subagent, below the chat it was started from. */
 export type ChatKind = "dm" | "chat" | "sub";
 
+/** A reaction on a message: an emoji, by the user ("user") or a Bot (its id). */
+export type Reaction = { emoji: string; by: string };
+
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "🎉"] as const;
+
 export type MessageDTO = {
   id: string;
   threadId: string;
@@ -46,6 +51,7 @@ export type MessageDTO = {
   role: MessageRole;
   kind: MessageKind;
   parts: MessagePart[];
+  reactions: Reaction[];
   model: string | null;
   createdAt: string;
 };

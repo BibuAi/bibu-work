@@ -148,3 +148,25 @@
 /* Dark mode details */
 :root[data-theme="dark"] .bot-bubble, :root[data-theme="dark"] .thread-card, :root[data-theme="dark"] .bot-status { box-shadow: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bot-bubble, :root:not([data-theme="light"]) .thread-card, :root:not([data-theme="light"]) .bot-status { box-shadow: none; } }
+
+/* Reactions */
+.reactable { position: relative; display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.msg.user .reactable { align-items: flex-end; }
+.react-bar { position: absolute; top: -18px; right: -8px; z-index: 3; display: flex; gap: 1px; padding: 3px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); opacity: 0; transform: translateY(4px) scale(.96); pointer-events: none; transition: opacity .15s var(--ease), transform .15s var(--ease); }
+.reactable:hover > .react-bar, .react-bar:focus-within { opacity: 1; transform: none; pointer-events: auto; }
+.react-bar button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 16px; line-height: 1; transition: background .12s var(--ease), transform .12s var(--ease); }
+.react-bar button:hover { background: var(--sunken); transform: scale(1.15); }
+.react-bar button.on { background: var(--accent-bg); }
+.reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -6px; padding-left: 10px; position: relative; z-index: 2; }
+.msg.user .reacts { padding: 0 10px 0 0; }
+.react-chip { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1); font-size: 13px; color: var(--ink-2); transition: border-color .12s var(--ease); }
+.react-chip:hover { border-color: var(--line-strong); }
+.react-chip.mine { border-color: var(--accent); background: var(--accent-bg); }
+.react-chip b { font-size: 11px; font-weight: 600; color: var(--ink-3); margin-left: 1px; }
+.react-chip .bot-av { margin-left: -1px; }
+
+/* Work log dialog */
+.wl-title { display: inline-flex; align-items: center; gap: 8px; }
+.wl-meta { font-size: 13px; color: var(--ink-3); margin-bottom: 10px; }
+.wl-list { padding-left: 0; border-left: 0; }
+.wl-body { max-height: min(70vh, 720px); overflow-y: auto; }

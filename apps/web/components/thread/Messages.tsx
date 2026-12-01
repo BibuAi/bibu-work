@@ -14,7 +14,9 @@ import { BrandMark } from "../BrandMark";
 import { BotAvatar } from "../BotAvatar";
 import { botVars } from "@/lib/bibu";
 import type { BotDTO } from "@/lib/types";
-import { Menu } from "../ui";
+import { Dialog, Menu, useContextMenu, type MenuItem } from "../ui";
+import { post } from "@/lib/api";
+import { REACTIONS } from "@bibu/shared";
 import { HtmlCard } from "./HtmlCard";
 import { Glyph, ToolGlyph } from "./ToolGlyph";
 import { buildPieces, fmtDuration, groupMessages, plain, type Seg, type SteerPiece, type Thought, type WorkItem } from "@/lib/timeline";
@@ -216,6 +218,9 @@ type SegProps = {
   seg: Seg;
   live: Live;
   doneLabel: string;
+  byId: Map<string, MessageDTO>;
+  threadId: string;
+  bots: BotDTO[];
   files: Map<string, FileDTO>;
   onOpen: (t: OpenTarget) => void;
   streamingId: string | null;
@@ -223,50 +228,20 @@ type SegProps = {
   onShowBrowser: () => void;
 };
 
-function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, onShowBrowser }: SegProps) {
-  const [open, setOpen] = useState(autoOpen);
-  // While the Bot works, its status sits above the chat bar; afterwards the work is one line.
-  // Only real work (tool calls) gets a line; a Bot that just answered or stayed silent does not.
-  const showHead = live === null && seg.work.some((w) => w.kind === "step");
-  const tools = [...new Set(seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step").map((w) => w.c.toolName))].slice(0, 3);
+function SegView({ seg, live, files, onOpen, streamingId, onShowBrowser, byId, threadId, bots }: SegProps) {
+  // The work itself is not shown in the chat: right click a message for the work log.
   const browserCalls = seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
-  const lastBrowser = browserCalls[browserCalls.length - 1];
+  const lastBrowser = live ? browserCalls[browserCalls.length - 1] : undefined;
   return (
     <>
-      {showHead && (
-        <div className={`work done${open ? "" : " closed"}`}>
-          <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)} disabled={seg.work.length === 0}>
-            <span className="work-tools">
-              {(tools.length ? tools : ["think"]).map((name) => (
-                <span className="work-tool" key={name}>
-                  {name === "think" ? <Glyph kind="idea" active={false} /> : <ToolGlyph toolName={name} active={false} />}
-                </span>
-              ))}
-            </span>
-            <span className="work-label">{doneLabel}</span>
-            {seg.work.length > 0 && <Icon name="chev" className="chev" />}
-          </button>
-          <div className="work-wrap">
-            <div className="work-list">
-              {seg.work.map((w) =>
-                w.kind === "thought" ? (
-                  <ThoughtRow key={w.key} t={w.t} live={false} />
-                ) : w.kind === "step" ? (
-                  <Step key={w.key} c={w.c} />
-                ) : (
-                  <div className="work-note" key={w.key}><Icon name={noticeIcon[w.part.kind] ?? "check"} />{w.part.text}</div>
-                ),
-              )}
-            </div>
-          </div>
-        </div>
-      )}
       {lastBrowser && <LiveBrowser c={lastBrowser.c} live={live?.state === "running"} onShow={onShowBrowser} />}
       {seg.body.map((b) =>
         b.kind === "text" ? (
-          <div className="bot-bubble" key={b.key}>
-            <StreamText text={b.text} streaming={b.messageId === streamingId} />
-          </div>
+          <Reactable key={b.key} m={byId.get(b.messageId) ?? null} threadId={threadId} bots={bots} bar>
+            <div className="bot-bubble">
+              <StreamText text={b.text} streaming={b.messageId === streamingId} />
+            </div>
+          </Reactable>
         ) : <HtmlCard key={b.key} title={b.part.title} html={b.part.html} onOpen={() => onOpen({ kind: "html", title: b.part.title, html: b.part.html })} />,
       )}
       {seg.fileIds.length > 0 && (
@@ -441,7 +416,9 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   const segs = pieces.filter((p): p is Seg => p.kind === "seg");
   const lastSeg = segs[segs.length - 1] ?? null;
   // Nothing to show yet while the Bot starts: the status above the chat bar says it works.
-  const visible = pieces.some((p) => p.kind !== "seg" || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind === "step")) || p.work.some((w) => w.kind === "step" && w.c.toolName === "browser"));
+  // Only what the chat should show: messages, files, notices, a live browser. Work alone (or a
+  // reaction) leaves no trace here; right click a message for the work log.
+  const visible = pieces.some((p) => p.kind !== "seg" || p.body.length > 0 || p.fileIds.length > 0 || (active && p.work.some((w) => w.kind === "step" && w.c.toolName === "browser")));
   const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
   const doneLabel = (s: Seg): string => {
     const isLast = s === lastSeg;
@@ -464,10 +441,18 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
     const name = disp.includes("UTF-8''") ? decodeURIComponent(disp.split("UTF-8''")[1] ?? "") : "Antwort.docx";
     download(name || "Antwort.docx", await res.blob());
   };
-  const segProps = { files, onOpen, streamingId, autoOpen, onShowBrowser };
+  const byId = useMemo(() => new Map(ms.map((m) => [m.id, m])), [ms]);
+  const segProps = { files, onOpen, streamingId, autoOpen, onShowBrowser, byId, threadId, bots };
+  const ctx = useContextMenu();
+  const [log, setLog] = useState(false);
+  const menu: MenuItem[] = [
+    { label: "Arbeitsprotokoll anzeigen", icon: "flow", onClick: () => setLog(true) },
+    ...(textAll ? [{ label: "Kopieren", icon: "copy" as const, onClick: () => void navigator.clipboard?.writeText(textAll) }] : []),
+    ...(textAll ? [{ label: "Als Word exportieren", icon: "file" as const, onClick: () => void exportDocx() }] : []),
+  ];
   if (!visible) return null;
   return (
-    <div className={`msg bot${active ? " active" : ""}`} style={botVars(bot)}>
+    <div className={`msg bot${active ? " active" : ""}`} style={botVars(bot)} onContextMenu={(e) => ctx.open(e, menu)}>
       {/* The Bot next to each answer; while the job runs it thinks along. */}
       <AnswerMark active={active} eyes={bot?.eyes} mood={botMood(ms, own, streamingId)} />
       <div className="body">
@@ -505,7 +490,84 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
           )}
         </div>
       )}
+      {ctx.node}
+      <WorkLogDialog ms={log ? ms : null} job={own} bot={bot} onClose={() => setLog(false)} />
     </div>
+  );
+}
+
+/** Emoji reactions on a message: chips below it, and (bar) a row to react on hover. */
+function Reactable({ m, threadId, bots, bar = false, children }: { m: MessageDTO | null; threadId: string; bots: BotDTO[]; bar?: boolean; children: ReactNode }) {
+  const list = m?.reactions ?? [];
+  const react = (emoji: string) => m && void post(`/threads/${threadId}/messages/${m.id}/react`, { emoji }).catch(() => undefined);
+  const groups = REACTIONS_ORDER(list);
+  const who = (by: string) => (by === "user" ? "Du" : (bots.find((b) => b.id === by)?.name ?? "Bot"));
+  return (
+    <div className="reactable">
+      {children}
+      {bar && m && (
+        <div className="react-bar" role="toolbar" aria-label="Reagieren">
+          {REACTIONS.map((e) => (
+            <button key={e} className={list.some((r) => r.by === "user" && r.emoji === e) ? "on" : ""} onClick={() => react(e)} aria-label={`Mit ${e} reagieren`}>
+              {e}
+            </button>
+          ))}
+        </div>
+      )}
+      {groups.length > 0 && (
+        <div className="reacts">
+          {groups.map(([emoji, by]) => (
+            <button key={emoji} className={`react-chip${by.includes("user") ? " mine" : ""}`} onClick={() => react(emoji)} title={by.map(who).join(", ")}>
+              <span>{emoji}</span>
+              {by.filter((x) => x !== "user").slice(0, 3).map((id) => (
+                <BotAvatar key={id} bot={bots.find((b) => b.id === id) ?? null} size={14} />
+              ))}
+              {by.length > 1 && <b>{by.length}</b>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function REACTIONS_ORDER(list: Array<{ emoji: string; by: string }>): Array<[string, string[]]> {
+  const map = new Map<string, string[]>();
+  for (const r of list) map.set(r.emoji, [...(map.get(r.emoji) ?? []), r.by]);
+  return [...map.entries()];
+}
+
+/** Everything a Bot did for one answer: thoughts, tool calls, notes. Opened by right click. */
+function WorkLogDialog({ ms, job, bot, onClose }: { ms: MessageDTO[] | null; job: JobDTO | null; bot: BotDTO | null; onClose: () => void }) {
+  const pieces = ms ? buildPieces(ms) : [];
+  const work = pieces.flatMap((p) => (p.kind === "seg" ? p.work : []));
+  const steps = work.filter((w) => w.kind === "step").length;
+  const start = ms?.[0]?.createdAt;
+  const end = (job?.finishedAt ?? ms?.[ms.length - 1]?.createdAt) || start;
+  return (
+    <Dialog open={ms !== null} onClose={onClose} width={640} tall title={<span className="wl-title"><BotAvatar bot={bot} size={22} />Arbeitsprotokoll{bot ? ` von ${bot.name}` : ""}</span>}>
+      <div className="dlg-body wl-body">
+        <div className="wl-meta">
+          {start && end ? `${fmtDuration(new Date(end).getTime() - new Date(start).getTime())} · ` : ""}
+          {steps === 1 ? "1 Schritt" : `${steps} Schritte`}
+        </div>
+        {work.length === 0 ? (
+          <p className="muted">Bei dieser Nachricht gab es keine Arbeitsschritte.</p>
+        ) : (
+          <div className="work-list wl-list">
+            {work.map((w) =>
+              w.kind === "thought" ? (
+                <ThoughtRow key={w.key} t={w.t} live={false} />
+              ) : w.kind === "step" ? (
+                <Step key={w.key} c={w.c} />
+              ) : (
+                <div className="work-note" key={w.key}><Icon name={noticeIcon[w.part.kind] ?? "check"} />{w.part.text}</div>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }
 
@@ -591,7 +653,9 @@ export function MessageList({
           return (
             <div className="msg user" key={g.m.id}>
               {tag && <div className="tag-line">{tag}</div>}
-              <UserParts m={g.m} files={files} onOpen={onOpen} />
+              <Reactable m={g.m} threadId={threadId} bots={bots}>
+                <UserParts m={g.m} files={files} onOpen={onOpen} />
+              </Reactable>
             </div>
           );
         }

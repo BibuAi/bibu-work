@@ -38,8 +38,14 @@ export async function toModelPrompt(system: string, allRows: Row[], userId: stri
       prompt.push({ role: "user", content: [{ type: "text", text: `[Zusammenfassung des bisherigen Verlaufs. Ältere Nachrichten sind nur noch hier enthalten.]\n${summaryText(row)}` }] });
       continue;
     }
-    // The Bot's own chat messages are already in the history as its send_message calls.
-    if (row.kind === "say" && view && (!row.botId || row.botId === view.botId)) continue;
+    // The Bot's own chat messages are already in the history as its send_message calls; only how
+    // the user reacted to them is new.
+    if (row.kind === "say" && view && (!row.botId || row.botId === view.botId)) {
+      const fromUser = (row.reactions ?? []).filter((r) => r.by === "user").map((r) => r.emoji);
+      const said = row.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+      if (fromUser.length) prompt.push({ role: "user", content: [{ type: "text", text: `[Der Nutzer hat auf deine Nachricht „${said.slice(0, 120)}“ mit ${fromUser.join(" ")} reagiert]` }] });
+      continue;
+    }
     // Other Bots: only what they said in the chat reaches this Bot, never their internal work.
     if (row.role === "assistant" && view && row.botId && row.botId !== view.botId && row.kind !== "say") continue;
     if (row.role === "assistant" && view && row.botId && row.botId !== view.botId) {

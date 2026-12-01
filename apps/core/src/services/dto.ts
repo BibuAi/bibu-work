@@ -33,6 +33,7 @@ export const messageDTO = (m: typeof messages.$inferSelect): MessageDTO => ({
   role: m.role,
   kind: m.kind,
   parts: m.parts,
+  reactions: m.reactions ?? [],
   model: m.model,
   createdAt: m.createdAt.toISOString(),
 });

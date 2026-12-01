@@ -2,10 +2,11 @@ import * as Clipboard from 'expo-clipboard';
 import { Link } from 'expo-router';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { createContext, use, useState, type ReactElement } from 'react';
-import { Pressable, Share, StyleSheet, View } from 'react-native';
+import { ActionSheetIOS, Pressable, Share, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { haptic } from '@/lib/haptics';
+import { REACTIONS } from '@/lib/types';
 import { C } from '@/lib/theme';
 
 /** What a chat offers to its messages: edit, resend, retry, ask about text, branch into a new chat. */
@@ -15,6 +16,10 @@ export type ThreadActions = {
   resend: (text: string) => void;
   retry: (() => void) | null;
   branch: (text: string) => void;
+  /** Adds or removes your reaction on a message. */
+  react: (messageId: string, emoji: string) => void;
+  /** Opens the work log of one answer. */
+  workLog: (jobId: string) => void;
 };
 
 export const ThreadActionsContext = createContext<ThreadActions | null>(null);
@@ -65,12 +70,48 @@ function IconButton({ icon, label, onPress }: { icon: SFSymbol; label: string; o
 }
 
 /** Row under a finished answer: copy, regenerate (last answer only), new chat from here, share. */
-export function AnswerActions({ text, isLast }: { text: string; isLast: boolean }) {
+export function AnswerActions({
+  text,
+  isLast,
+  reactTo = null,
+  myReaction = null,
+  jobId = null,
+}: {
+  text: string;
+  isLast: boolean;
+  /** The message a reaction goes to (the Bot's last message of this answer). */
+  reactTo?: string | null;
+  myReaction?: string | null;
+  jobId?: string | null;
+}) {
   const actions = useThreadActions();
   const [copied, setCopied] = useState(false);
   return (
     <Animated.View entering={FadeIn.duration(220)} style={s.row}>
-      <IconButton
+      {reactTo && actions && (
+        <IconButton
+          icon={myReaction ? 'face.smiling.inverse' : 'face.smiling'}
+          label="Reagieren"
+          onPress={() => {
+            haptic.tap();
+            ActionSheetIOS.showActionSheetWithOptions({ title: 'Reagieren', options: [...REACTIONS, 'Abbrechen'], cancelButtonIndex: REACTIONS.length }, (i) => {
+              const e = REACTIONS[i];
+              if (e) actions.react(reactTo, e);
+            });
+          }}
+        />
+      )}
+      {jobId && actions && (
+        <IconButton
+          icon="list.bullet.rectangle"
+          label="Arbeitsprotokoll"
+          onPress={() => {
+            haptic.tap();
+            actions.workLog(jobId);
+          }}
+        />
+      )}
+      {!!text && <IconButton
         icon={copied ? 'checkmark' : 'doc.on.doc'}
         label="Kopieren"
         onPress={async () => {
@@ -78,7 +119,7 @@ export function AnswerActions({ text, isLast }: { text: string; isLast: boolean 
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         }}
-      />
+      />}
       {isLast && actions?.retry && (
         <IconButton
           icon="arrow.clockwise"
@@ -99,14 +140,14 @@ export function AnswerActions({ text, isLast }: { text: string; isLast: boolean 
           }}
         />
       )}
-      <IconButton
+      {!!text && <IconButton
         icon="square.and.arrow.up"
         label="Teilen"
         onPress={() => {
           haptic.tap();
           Share.share({ message: text });
         }}
-      />
+      />}
       <View style={{ flex: 1 }} />
     </Animated.View>
   );

@@ -41,6 +41,7 @@ export async function buildSystemPrompt(opts: {
     "- Nachrichten an den Chat schickst du nur mit dem Werkzeug send_message. Alles andere, was du schreibst, sieht niemand: es landet nur in deinem Arbeitsprotokoll.",
     "- Schreib wie in einem Messenger: kurze Nachrichten, lieber zwei oder drei kurze als eine lange. Kein Vorwort, keine Wiederholung der Frage.",
     "- Wenn du länger arbeitest, sag kurz Bescheid, was du vorhast, und melde dich mit dem Ergebnis. Zwischendurch nur, wenn es etwas Wichtiges gibt.",
+    "- Mit react reagierst du mit einem Emoji auf eine Nachricht. Für ein kurzes Okay, Danke oder Gesehen reicht eine Reaktion statt einer Nachricht.",
     "- Lange Inhalte (Berichte, Tabellen, Code, interaktive Seiten als HTML) legst du als Datei ab (write_file) und hängst sie mit share_file an. In die Nachricht kommt nur eine kurze Zusammenfassung.",
     "",
     "Arbeitsweise:",

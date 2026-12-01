@@ -17,7 +17,7 @@ import type { ThreadDetail, ThreadEvent } from '@/lib/types';
 // The work of the newest job in a chat, in full: every thought and every tool call, live while
 // the Bot works. Opened by tapping the status above the chat bar.
 export default function WorkLog() {
-  const { thread: threadId } = useLocalSearchParams<{ thread: string }>();
+  const { thread: threadId, job: jobParam } = useLocalSearchParams<{ thread: string; job?: string }>();
   const { bots } = useData();
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -35,8 +35,11 @@ export default function WorkLog() {
     return () => clearInterval(t);
   }, []);
 
-  const job = detail?.job ?? null;
-  const ms = job ? (detail?.messages ?? []).filter((m) => m.jobId === job.id) : [];
+  // A given answer (from its menu), else the newest job (from the status above the chat bar).
+  const latest = detail?.job ?? null;
+  const jobId = jobParam ?? latest?.id ?? null;
+  const ms = jobId ? (detail?.messages ?? []).filter((m) => m.jobId === jobId) : [];
+  const job = latest && latest.id === jobId ? latest : null;
   const segs = buildPieces(ms).filter((p): p is Seg => p.kind === 'seg');
   const work = segs.flatMap((sg) => sg.work);
   const answer = segs
@@ -46,8 +49,10 @@ export default function WorkLog() {
     .join('\n\n');
   const active = !!job && ['queued', 'running', 'paused', 'waiting'].includes(job.status);
   const bot = bots.find((b) => b.id === (job?.botId ?? detail?.thread.projectId)) ?? null;
-  const started = job?.startedAt ? new Date(job.startedAt).getTime() : null;
-  const ended = job?.finishedAt ? new Date(job.finishedAt).getTime() : null;
+  const startIso = job?.startedAt ?? ms[0]?.createdAt ?? null;
+  const endIso = job?.finishedAt ?? (job && active ? null : (ms[ms.length - 1]?.createdAt ?? null));
+  const started = startIso ? new Date(startIso).getTime() : null;
+  const ended = endIso ? new Date(endIso).getTime() : null;
   const steps = work.filter((w) => w.kind === 'step').length;
 
   return (
@@ -66,7 +71,7 @@ export default function WorkLog() {
               {job && active ? (
                 <ShimmerText text={workStatus(ms, job)} style={s.status} />
               ) : (
-                <Text style={s.status}>{job ? (job.status === 'done' ? 'Fertig' : job.status === 'failed' ? 'Fehlgeschlagen' : job.status === 'cancelled' ? 'Abgebrochen' : job.status) : 'Noch keine Arbeit'}</Text>
+                <Text style={s.status}>{job ? (job.status === 'done' ? 'Fertig' : job.status === 'failed' ? 'Fehlgeschlagen' : job.status === 'cancelled' ? 'Abgebrochen' : job.status) : ms.length ? 'Fertig' : 'Noch keine Arbeit'}</Text>
               )}
             </View>
             {started && (

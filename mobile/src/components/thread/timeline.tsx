@@ -20,6 +20,7 @@ import { authHeaders, fileUrl } from '@/lib/api';
 import { openFile, openHtml } from '@/lib/files';
 import { bytes, fmtDuration, toolIcon, toolLabel, toolMeta } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { useData } from '@/lib/data';
 import { useNav } from '@/lib/nav';
 import { workOpenDefault } from '@/lib/appearance';
 import { C, MONO } from '@/lib/theme';
@@ -309,22 +310,25 @@ function HtmlCard({ part }: { part: HtmlPart }) {
 
 function SegView({
   seg,
-  live,
-  doneLabel,
   files,
+  byId,
 }: {
   seg: Seg;
   live: Live;
   doneLabel: string;
   files: Map<string, FileDTO>;
+  byId?: Map<string, MessageDTO>;
 }) {
+  // The work is not shown in the chat; the menu under the answer opens the work log.
   return (
     <Animated.View layout={layout} style={{ gap: 10 }}>
-      <WorkBlock seg={seg} live={live} doneLabel={doneLabel} />
       {seg.body.map((b) =>
         b.kind === 'text' ? (
-          <View key={b.key} style={s.botBubble}>
-            <SelectableMarkdown text={b.text} />
+          <View key={b.key}>
+            <View style={s.botBubble}>
+              <SelectableMarkdown text={b.text} />
+            </View>
+            <Reactions m={byId?.get(b.messageId)} />
           </View>
         ) : (
           <HtmlCard key={b.key} part={b.part} />
@@ -427,6 +431,7 @@ export function UserBubble({
           </Pressable>
         </NativeMenu>
       )}
+      <Reactions m={m} align="right" />
       {m.kind === 'steering' && (
         <View style={s.steerState}>
           {pending ? (
@@ -479,6 +484,9 @@ export function JobGroup({
       ? { state: own.status === 'paused' ? 'paused' : own.status === 'waiting' ? 'waiting' : 'running' }
       : null;
   const pieces = buildPieces(ms, allText);
+  const byId = new Map(ms.map((m) => [m.id, m]));
+  const lastSay = [...ms].reverse().find((m) => m.kind === 'say');
+  const work = pieces.some((p) => p.kind === 'seg' && p.work.some((w) => w.kind === 'step'));
   const segs = pieces.filter((p): p is Seg => p.kind === 'seg');
   const lastSeg = segs[segs.length - 1] ?? null;
   const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
@@ -498,7 +506,7 @@ export function JobGroup({
     .filter(Boolean)
     .join('\n\n');
   // Nothing to show yet while the Bot starts: the status above the chat bar says it works.
-  const visible = pieces.some((p) => p.kind !== 'seg' || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind === 'step')));
+  const visible = pieces.some((p) => p.kind !== 'seg' || p.body.length > 0 || p.fileIds.length > 0);
   if (!visible) return null;
   return (
     <View style={{ gap: 14 }}>
@@ -511,7 +519,7 @@ export function JobGroup({
       {pieces.map((p) => {
         switch (p.kind) {
           case 'seg':
-            return <SegView key={p.key} seg={p} live={p === lastSeg ? live : null} doneLabel={doneLabel(p)} files={files} />;
+            return <SegView key={p.key} seg={p} live={p === lastSeg ? live : null} doneLabel={doneLabel(p)} files={files} byId={byId} />;
           case 'steer':
             return <UserBubble key={p.key} m={p.m} files={files} reply={p.reply} pending={active && !p.read} />;
           case 'notice':
@@ -527,7 +535,41 @@ export function JobGroup({
             );
         }
       })}
-      {!active && answer && <AnswerActions text={answer} isLast={isLast} />}
+      {!active && (answer || work) && (
+        <AnswerActions
+          text={answer}
+          isLast={isLast}
+          reactTo={lastSay?.id ?? null}
+          myReaction={lastSay?.reactions?.find((r) => r.by === 'user')?.emoji ?? null}
+          jobId={jobId}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Emoji reactions under a message; tap one to add or remove yours. */
+export function Reactions({ m, align = 'left' }: { m: MessageDTO | null | undefined; align?: 'left' | 'right' }) {
+  const { bots } = useData();
+  const actions = useThreadActions();
+  const list = m?.reactions ?? [];
+  if (!m || !list.length) return null;
+  const groups = new Map<string, string[]>();
+  for (const r of list) groups.set(r.emoji, [...(groups.get(r.emoji) ?? []), r.by]);
+  return (
+    <View style={[s.reacts, align === 'right' && { alignSelf: 'flex-end' }]}>
+      {[...groups.entries()].map(([emoji, by]) => (
+        <Pressable key={emoji} onPress={() => actions?.react(m.id, emoji)} style={[s.reactChip, by.includes('user') && s.reactMine]}>
+          <Text style={s.reactEmoji}>{emoji}</Text>
+          {by
+            .filter((x) => x !== 'user')
+            .slice(0, 3)
+            .map((id) => (
+              <BotFace key={id} bot={bots.find((b) => b.id === id) ?? null} size={14} />
+            ))}
+          {by.length > 1 && <Text style={s.reactCount}>{by.length}</Text>}
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -583,6 +625,11 @@ export function PendingWork() {
 }
 
 const s = StyleSheet.create({
+  reacts: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: -6, paddingHorizontal: 10 },
+  reactChip: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 26, paddingHorizontal: 8, borderRadius: 13, backgroundColor: C.cell, borderWidth: StyleSheet.hairlineWidth, borderColor: C.separator },
+  reactMine: { borderColor: C.accent, borderWidth: 1 },
+  reactEmoji: { fontSize: 14 },
+  reactCount: { fontSize: 12, fontWeight: '600', color: C.secondary },
   botBubble: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
