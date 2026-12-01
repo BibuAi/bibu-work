@@ -2,16 +2,17 @@
 body:has(.auth) { overflow: auto; background: var(--surface); }
 .auth { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--surface); }
 
-.auth-art { position: relative; overflow: hidden; background: radial-gradient(120% 90% at 30% 70%, #2B1C57 0%, #0C0A12 70%); color: #F5F3FF; isolation: isolate; }
-.auth-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; opacity: 0; transition: opacity 1.2s var(--ease); }
-.auth-canvas[data-ready] { opacity: 1; }
+/* A softly lit white studio wall; the coin shadows fall onto it from the canvas. */
+.auth-art { position: relative; overflow: hidden; background: radial-gradient(90% 70% at 28% 22%, #FFFFFF 0%, #F3F3F6 55%, #E9E9EE 100%); color: var(--ink); isolation: isolate; border-right: 1px solid var(--line); }
+.auth-coins { position: absolute; inset: 0; opacity: 0; transition: opacity 1s var(--ease) .2s; }
+.auth-coins[data-ready] { opacity: 1; animation: coinsIn 1.4s cubic-bezier(.2, .9, .2, 1) both; }
+@keyframes coinsIn { from { transform: translateY(24px) scale(.96); } to { transform: none; } }
+.auth-brand, .auth-quote { pointer-events: none; z-index: 1; }
 .auth-brand { position: absolute; top: 44px; left: 48px; display: flex; align-items: center; gap: 12px; animation: authIn .8s var(--soft) .1s both; }
 .auth-brand .wordmark { font-size: 24px; }
-.auth-brand .wordmark b { color: #FFFFFF; }
-.auth-brand .wordmark i { color: rgba(245, 243, 255, .6); }
 .auth-quote { position: absolute; left: 48px; right: 48px; bottom: 44px; margin: 0; animation: authIn .9s var(--soft) .25s both; }
-.auth-quote blockquote { margin: 0; font-size: 21px; line-height: 1.4; letter-spacing: -.01em; color: #FFFFFF; text-wrap: balance; }
-.auth-quote figcaption { margin-top: 10px; font-size: 13px; color: rgba(245, 243, 255, .55); }
+.auth-quote blockquote { margin: 0; font-size: 21px; line-height: 1.4; letter-spacing: -.01em; color: var(--ink); text-wrap: balance; }
+.auth-quote figcaption { margin-top: 10px; font-size: 13px; color: var(--ink-3); }
 
 .auth-main { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 72px; }
 .auth-panel { width: min(400px, 100%); display: flex; flex-direction: column; align-items: center; }
@@ -62,10 +63,8 @@ body:has(.auth) { overflow: auto; background: var(--surface); }
 @keyframes authShake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); } 30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
 
 @media (max-width: 880px) {
-  .auth { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .auth-art { height: 168px; }
-  .auth-brand { top: auto; bottom: 22px; left: 24px; }
-  .auth-quote { display: none; }
+  .auth { grid-template-columns: minmax(0, 1fr); }
+  .auth-art { display: none; }
   .auth-main { padding: 32px 20px 64px; justify-content: flex-start; }
   .auth-foot { right: 0; left: 0; text-align: center; }
 }
