@@ -65,7 +65,7 @@ export default function WorkLog() {
       ) : (
         <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
           <View style={s.head}>
-            <BibuLogo size={44} color={bot?.color} eyes={bot?.eyes} mood={active ? 'busy' : 'success'} />
+            <BibuLogo size={44} color={bot?.color} eyes={bot?.eyes} shape={bot?.shape} accessory={bot?.accessory} mood={active ? 'busy' : 'success'} />
             <View style={{ flex: 1 }}>
               <Text style={s.name}>{bot?.name ?? 'Bibu'}</Text>
               {job && active ? (

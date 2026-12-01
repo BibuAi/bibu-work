@@ -4,12 +4,12 @@ import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
 import { CreateThreadInput, JobControlInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
-import { createChat, dmFor, ensurePrimaryBot, getBot, getBots } from "../../services/bots";
+import { createChat, dmFor, ensureDefaultBot, getBot, getBots } from "../../services/bots";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
 import { checkpointDTO, jobDTO, messageDTO, threadDTO } from "../../services/dto";
-import { activeJob, BudgetBlockedError, cancelJob, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
+import { activeJobs, BudgetBlockedError, cancelJob, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
 import { getThread } from "../../agent/threads";
 import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
 import { runnerHub } from "../../runner/hub";
@@ -29,7 +29,7 @@ export const threadRoutes = router();
 
 threadRoutes.get("/", async (c) => {
   const u = c.get("user");
-  await ensurePrimaryBot(u.id);
+  await ensureDefaultBot(u.id);
   const rows = await db.select().from(threads).where(eq(threads.userId, u.id)).orderBy(desc(threads.lastActivityAt));
   return c.json(rows.map(threadDTO));
 });
@@ -37,7 +37,7 @@ threadRoutes.get("/", async (c) => {
 threadRoutes.post("/", async (c) => {
   const u = c.get("user");
   const input = await body(c, CreateThreadInput);
-  const bot = input.projectId ? await getBot(u.id, input.projectId) : await ensurePrimaryBot(u.id);
+  const bot = input.projectId ? await getBot(u.id, input.projectId) : await ensureDefaultBot(u.id);
   if (!bot) notFound("Bot");
   if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
   if (input.kind === "dm") return c.json(threadDTO(await dmFor(u.id, bot)), 201);
@@ -86,10 +86,12 @@ threadRoutes.get("/:id", async (c) => {
   const cps = latest ? await db.select().from(jobCheckpoints).where(eq(jobCheckpoints.jobId, latest.id)).orderBy(asc(jobCheckpoints.step)) : [];
   const fileIds = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool-call" ? (p.fileIds ?? []) : p.type === "file" ? [p.fileId] : [])));
   const fileRows = fileIds.length ? await db.select().from(files).where(and(eq(files.userId, u.id), inArray(files.id, fileIds))) : [];
+  const running = await activeJobs(t.id);
   return c.json({
     thread: threadDTO(t),
     messages: msgs.map(messageDTO),
     job: latest ? jobDTO(latest) : null,
+    jobs: running.map(jobDTO),
     checkpoints: cps.map(checkpointDTO),
     files: fileRows.map(toFileDTO),
     approvals: (await pendingApprovals(t.id)).map(approvalDTO),
@@ -153,8 +155,7 @@ threadRoutes.delete("/:id", async (c) => {
   const u = c.get("user");
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
-  const j = await activeJob(t.id);
-  if (j) await cancelJob(u.id, j.id).catch(() => undefined);
+  for (const j of await activeJobs(t.id)) await cancelJob(u.id, j.id).catch(() => undefined);
   await closeBrowserSession(t.id);
   await db.delete(threads).where(and(eq(threads.id, t.id), eq(threads.userId, u.id)));
   if (!t.projectId) {
@@ -192,11 +193,13 @@ threadRoutes.post("/:id/job", async (c) => {
   const { action } = await body(c, JobControlInput);
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
-  const j = await activeJob(t.id);
-  if (!j) bad("Kein aktiver Job");
+  // Several Bots can work at once: pause, resume or stop all of them.
+  const all = await activeJobs(t.id);
+  if (!all.length) bad("Kein aktiver Job");
   try {
-    const r = action === "pause" ? await pauseJob(u.id, j.id) : action === "resume" ? await resumeJob(u.id, j.id) : await cancelJob(u.id, j.id);
-    return c.json(jobDTO(r));
+    let last = all[0]!;
+    for (const j of all) last = action === "pause" ? await pauseJob(u.id, j.id) : action === "resume" ? await resumeJob(u.id, j.id) : await cancelJob(u.id, j.id);
+    return c.json(jobDTO(last));
   } catch (err) {
     if (err instanceof BudgetBlockedError) throw new HTTPException(402, { message: err.message });
     throw err;
@@ -288,10 +291,67 @@ threadRoutes.put("/order", async (c) => {
   return c.json({ ok: true });
 });
 
+/** The console of the Bot's VM: the user runs a command there himself (the chat's home Bot, or a
+ *  given Bot of the chat). Output streams like the Bot's own commands. */
+threadRoutes.post("/:id/console", async (c) => {
+  const u = c.get("user");
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  const input = await body(c, z.object({ command: z.string().min(1).max(20_000), botId: z.string().optional() }));
+  const botId = input.botId && t.botIds.includes(input.botId) ? input.botId : t.projectId;
+  if (!botId) bad("Der Chat hat keinen Bot.");
+  const { ensureBotBox } = await import("../../services/workspace");
+  const { terminalWriter } = await import("../../tools/builtin/shell");
+  const runner = await ensureBotBox(u.id, botId);
+  const toolCallId = `console_${Date.now().toString(36)}`;
+  const term = terminalWriter({
+    userId: u.id,
+    threadId: t.id,
+    jobId: null,
+    projectId: botId,
+    botId,
+    boxKey: botId,
+    mode: "full",
+    workspace: "",
+    toolCallId,
+    signal: AbortSignal.timeout(300_000),
+    emit: (e) => bus.thread(t.id, e),
+    runner: async () => runner,
+    box: async () => runner,
+  });
+  term.write("cmd", `$ ${input.command}
+`);
+  try {
+    const r = await runner.exec(botId, input.command, { timeoutSec: 300, onOutput: (stream, data) => term.write(stream, data) });
+    term.write("cmd", `
+[exit ${r.exitCode}${r.timedOut ? ", Zeitlimit" : ""} · ${(r.durationMs / 1000).toFixed(1)} s]
+`);
+    bus.thread(t.id, { type: "files.changed" });
+    await db.insert(auditLog).values({ userId: u.id, threadId: t.id, tool: "console", category: "shell", permissionMode: "full", decision: "user", status: r.exitCode === 0 ? "ok" : "error", input: { command: input.command } });
+    return c.json({ exitCode: r.exitCode });
+  } finally {
+    await term.close();
+  }
+});
+
 threadRoutes.get("/:id/screen", async (c) => {
   const t = await getThread(c.get("user").id, c.req.param("id"));
   if (!t) notFound("Thread");
   return c.json(screenSession(t.id));
+});
+
+/** Shows the desktop of the home Bot's VM in the side panel (only for Bots with a screen). */
+threadRoutes.post("/:id/screen/start", async (c) => {
+  const u = c.get("user");
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  await assertScreenAllowed(u.id);
+  const bot = t.projectId ? await getBot(u.id, t.projectId) : null;
+  if (!bot?.screen) bad("Dieser Bot hat keinen Bildschirm. Schalte ihn in den Einstellungen des Bots ein.");
+  const { ensureBotBox } = await import("../../services/workspace");
+  const { startScreenSession } = await import("../../services/screen");
+  const runner = await ensureBotBox(u.id, bot.id);
+  return c.json(await startScreenSession({ userId: u.id, threadId: t.id, boxKey: bot.id, runner }));
 });
 
 threadRoutes.post("/:id/screen/stop", async (c) => {

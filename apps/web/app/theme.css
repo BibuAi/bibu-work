@@ -170,3 +170,50 @@
 .wl-meta { font-size: 13px; color: var(--ink-3); margin-bottom: 10px; }
 .wl-list { padding-left: 0; border-left: 0; }
 .wl-body { max-height: min(70vh, 720px); overflow-y: auto; }
+
+/* Chat animations: messages arrive with a soft pop, the newest from where they come */
+@keyframes popInL { from { opacity: 0; transform: translateY(8px) scale(.94); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes popInR { from { opacity: 0; transform: translateY(8px) scale(.94); } to { opacity: 1; transform: none; } }
+.msg.user .bubble { transform-origin: 100% 100%; animation: popInR .34s cubic-bezier(.2, 1.2, .3, 1) both; }
+.bot-bubble { transform-origin: 0 0; animation: popInL .38s cubic-bezier(.2, 1.25, .3, 1) both; }
+.msg.bot .bot-mark { animation: popInL .3s cubic-bezier(.2, 1.3, .3, 1) both; }
+.react-chip { animation: reactPop .32s cubic-bezier(.2, 1.6, .3, 1) both; }
+@keyframes reactPop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.react-bar button:active { transform: scale(.85); }
+@media (prefers-reduced-motion: reduce) { .msg.user .bubble, .bot-bubble, .msg.bot .bot-mark, .react-chip { animation: none; } }
+
+/* A Bot that works shows a typing bubble */
+.msg.typing { animation: popInL .3s cubic-bezier(.2, 1.2, .3, 1) both; }
+.typing-bubble { display: inline-flex; align-items: center; gap: 5px; padding: 14px 16px; animation: none; }
+.typing-bubble i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); animation: dotHop 1.2s ease-in-out infinite; }
+.typing-bubble i:nth-child(2) { animation-delay: .15s; }
+.typing-bubble i:nth-child(3) { animation-delay: .3s; }
+@keyframes dotHop { 0%, 60%, 100% { transform: none; opacity: .45; } 30% { transform: translateY(-5px); opacity: 1; } }
+
+/* Several Bots working: one pill each */
+.bot-statuses { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px 4px; }
+.bot-statuses .bot-status { margin: 0; }
+
+/* A Bot wrote to another Bot directly */
+.botmsg-card { display: flex; flex-direction: column; gap: 4px; max-width: 460px; margin: 6px 0; padding: 10px 14px; border-radius: 16px; border: 1px dashed var(--line-strong); background: var(--surface); color: var(--ink); text-decoration: none; transition: border-color .15s var(--ease); animation: popInL .34s cubic-bezier(.2, 1.2, .3, 1) both; }
+.botmsg-card:hover { border-color: var(--accent); }
+.botmsg-who { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); }
+.botmsg-who b { color: var(--ink-2); font-weight: 600; margin-left: 3px; }
+.botmsg-arrow { width: 12px; height: 12px; transform: rotate(-90deg); }
+.botmsg-text { font-size: 14px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Console of the Bot's VM */
+.console { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
+.console .term { flex: 1; min-height: 160px; margin: 0; }
+.console-in { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--code-bg); font-family: var(--mono); }
+.console-in:focus-within { border-color: var(--accent); box-shadow: var(--ring); }
+.console-prompt { color: var(--accent); font-weight: 600; }
+.console-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--mono); }
+.console-in .spin { width: 14px; height: 14px; margin-right: 8px; }
+.screen-panel { display: flex; flex-direction: column; gap: 10px; }
+.screen-panel .screen-img { border-radius: 12px; border: 1px solid var(--line); max-height: none; }
+.screen-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Bigger, livelier Bots in the chat */
+.msg.bot .bot-mark svg { transition: transform .25s cubic-bezier(.2, 1.4, .3, 1); }
+.msg.bot:hover .bot-mark svg { transform: scale(1.08) rotate(-4deg); }

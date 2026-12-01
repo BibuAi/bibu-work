@@ -21,10 +21,10 @@ import { buildSystemPrompt } from "./prompt";
 import { toModelPrompt } from "./convert";
 import { runModelStep } from "./step";
 import { recordUsage } from "./usage";
-import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, updateMessageParts } from "./threads";
+import { addMessage, addNotice, getThread, setThreadStatus, settleThreadStatus, threadHistory, updateMessageParts } from "./threads";
 import { workflowStepText } from "./workflow-text";
 import { isDelegated, runDelegatedStep, type DelegatedResult } from "./delegate";
-import { ensurePrimaryBot, getBot, listBots, setPreview } from "../services/bots";
+import { ensureDefaultBot, getBot, listBots, setPreview } from "../services/bots";
 import { compactIfNeeded } from "./compact";
 import { afterTurn } from "./turns";
 
@@ -80,7 +80,7 @@ export async function runJob(jobId: string): Promise<void> {
   const userId = job.userId;
   const threadId = job.threadId;
   // The Bot that answers: the one of the job, else the home Bot of the chat.
-  const bot = (job.botId ? await getBot(userId, job.botId) : null) ?? (thread.projectId ? await getBot(userId, thread.projectId) : null) ?? (await ensurePrimaryBot(userId));
+  const bot = (job.botId ? await getBot(userId, job.botId) : null) ?? (thread.projectId ? await getBot(userId, thread.projectId) : null) ?? (await ensureDefaultBot(userId));
   const allBots = await listBots(userId);
   const botNames = new Map(allBots.map((b) => [b.id, b.name]));
   const membersOf = (t: typeof thread) => {
@@ -260,7 +260,7 @@ export async function runJob(jobId: string): Promise<void> {
       const unread = await db
         .select()
         .from(inbox)
-        .where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)))
+        .where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt)))
         .orderBy(asc(inbox.createdAt));
       if (unread.length) {
         await db.update(inbox).set({ readAt: new Date(), jobId }).where(inArray(inbox.id, unread.map((u) => u.id)));
@@ -277,7 +277,8 @@ export async function runJob(jobId: string): Promise<void> {
         await recordUsage({ userId, threadId, jobId, projectId: bot.id, provider, model: resolved.modelId, usage: compacted });
         history = await threadHistory(threadId);
       }
-      const pending = await db.select({ messageId: inbox.messageId }).from(inbox).where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)));
+      // Messages waiting in the inbox of any Bot's job in this chat are shown at that job's checkpoint.
+      const pending = await db.select({ messageId: inbox.messageId }).from(inbox).where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt)));
       const exclude = new Set(pending.map((p) => p.messageId).filter((x): x is string => Boolean(x)));
       const prompt = await toModelPrompt(system, history, userId, provider, exclude, { botId: bot.id, names: botNames });
 
@@ -352,7 +353,7 @@ export async function runJob(jobId: string): Promise<void> {
         }
       }
       if (step.toolCalls.length === 0) {
-        const newMail = await db.select({ id: inbox.id }).from(inbox).where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)));
+        const newMail = await db.select({ id: inbox.id }).from(inbox).where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt)));
         if (newMail.length) continue;
         if (run && wf && run.currentStep < wf.steps.length - 1) {
           if ((await enterStep(run.currentStep + 1)) === "inline") continue;
@@ -395,20 +396,20 @@ export async function runJob(jobId: string): Promise<void> {
   }
   const title = thread.title;
   if (finalStatus === "waiting") {
-    await setThreadStatus(userId, threadId, "waiting");
+    await settleThreadStatus(userId, threadId, "waiting", jobId);
   } else if (finalStatus === "paused") {
     await addNotice(userId, threadId, jobId, finalReason?.includes("Budget") || finalReason?.includes("Limit von") ? "budget" : "paused", `Pausiert: ${finalReason ?? ""}`);
-    await setThreadStatus(userId, threadId, "paused");
+    await settleThreadStatus(userId, threadId, "paused", jobId);
     await notify({ userId, kind: "paused", title: `Pausiert: ${title}`, body: finalReason ?? "Der Job wurde pausiert.", threadId, jobId });
   } else if (finalStatus === "failed") {
     await addNotice(userId, threadId, jobId, "error", finalReason ?? "Unbekannter Fehler");
-    await setThreadStatus(userId, threadId, "error");
+    await settleThreadStatus(userId, threadId, "error", jobId);
     await notify({ userId, kind: "error", title: `Fehler: ${title}`, body: finalReason ?? "Unbekannter Fehler", threadId, jobId });
   } else if (finalStatus === "cancelled") {
     await addNotice(userId, threadId, jobId, "cancelled", "Abgebrochen");
-    await setThreadStatus(userId, threadId, "idle");
+    await settleThreadStatus(userId, threadId, "idle", jobId);
   } else {
-    await setThreadStatus(userId, threadId, "idle");
+    await settleThreadStatus(userId, threadId, "idle", jobId);
     const secs = finished?.startedAt ? Math.round((Date.now() - finished.startedAt.getTime()) / 1000) : 0;
     // Tell the user what the Bot said, like a messenger; silent turns stay silent.
     const [lastSay] = await db

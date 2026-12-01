@@ -76,6 +76,8 @@ export const projectDTO = (p: typeof projects.$inferSelect): ProjectDTO => ({
   label: p.label,
   color: p.color,
   eyes: p.eyes as ProjectDTO["eyes"],
+  shape: p.shape,
+  accessory: p.accessory,
   primary: p.primary,
   pinned: p.pinned,
   hidden: p.hidden,

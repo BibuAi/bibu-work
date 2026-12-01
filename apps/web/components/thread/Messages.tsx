@@ -313,7 +313,22 @@ const noticeIcon: Partial<Record<NoticePart["kind"], IconName>> = {
   trigger: "clock",
 };
 
-function NoticeRow({ part }: { part: NoticePart }) {
+function NoticeRow({ part, bots = [] }: { part: NoticePart; bots?: BotDTO[] }) {
+  if (part.kind === "botmsg") {
+    const from = bots.find((b) => b.id === part.from) ?? null;
+    const to = bots.find((b) => b.id === part.to) ?? null;
+    return (
+      <Link className="botmsg-card" href={part.threadId ? `/t/${part.threadId}` : "#"} style={botVars(to)}>
+        <span className="botmsg-who">
+          <BotAvatar bot={from} size={18} />
+          <Icon name="chev" className="botmsg-arrow" />
+          <BotAvatar bot={to} size={18} />
+          <b>{from?.name ?? "Bot"} an {to?.name ?? "Bot"}</b>
+        </span>
+        <span className="botmsg-text">{part.text}</span>
+      </Link>
+    );
+  }
   if (part.kind === "thread" && part.threadId)
     return (
       <Link className="thread-card" href={`/t/${part.threadId}`}>
@@ -387,7 +402,7 @@ export function botMood(ms: MessageDTO[], job: JobDTO | null, streamingId: strin
 
 /** Bibu next to an answer: animated by what it does while the job runs, a short cheer when it
  *  finishes, then the calm logo mark. */
-function AnswerMark({ active, mood, eyes }: { active: boolean; mood: BotMood; eyes?: string }) {
+function AnswerMark({ active, mood, bot }: { active: boolean; mood: BotMood; bot: BotDTO | null }) {
   const [cheer, setCheer] = useState(false);
   const was = useRef(active);
   useEffect(() => {
@@ -401,7 +416,7 @@ function AnswerMark({ active, mood, eyes }: { active: boolean; mood: BotMood; ey
   }, [active]);
   return (
     <div className="bot-mark" aria-hidden="true">
-      {active || cheer ? <Bot size={34} eyes={eyes} mood={active ? mood : "success"} /> : <BrandMark size={26} eyes={eyes} />}
+      {active || cheer ? <Bot size={34} eyes={bot?.eyes} shape={bot?.shape} accessory={bot?.accessory} mood={active ? mood : "success"} /> : <BrandMark size={28} eyes={bot?.eyes} shape={bot?.shape} accessory={bot?.accessory} />}
     </div>
   );
 }
@@ -454,7 +469,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   return (
     <div className={`msg bot${active ? " active" : ""}`} style={botVars(bot)} onContextMenu={(e) => ctx.open(e, menu)}>
       {/* The Bot next to each answer; while the job runs it thinks along. */}
-      <AnswerMark active={active} eyes={bot?.eyes} mood={botMood(ms, own, streamingId)} />
+      <AnswerMark active={active} bot={bot} mood={botMood(ms, own, streamingId)} />
       <div className="body">
         {group && bot && <div className="bot-name">{bot.name}</div>}
         {pieces.map((p) =>
@@ -465,7 +480,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
           ) : p.kind === "reply" ? (
             <Reply key={p.key} m={p.m} streamingId={streamingId} />
           ) : (
-            <NoticeRow key={p.key} part={p.part} />
+            <NoticeRow key={p.key} part={p.part} bots={bots} />
           ),
         )}
       </div>
@@ -609,6 +624,7 @@ function SummaryRow({ m }: { m: MessageDTO }) {
 }
 
 export function MessageList({
+  typing = [],
   bots,
   group,
   allText = false,
@@ -622,6 +638,8 @@ export function MessageList({
   onRetry,
   onShowBrowser,
 }: {
+  /** Bots that work right now: each shows a typing bubble at the end. */
+  typing?: BotDTO[];
   bots: BotDTO[];
   group: boolean;
   /** Show all text of the work (a subagent's run). */
@@ -641,7 +659,6 @@ export function MessageList({
   const lastUser = [...messages].reverse().find((m) => m.role === "user" && m.kind !== "steering");
   const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
   const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused" || job.status === "waiting");
-  const pending = busy && job !== null && !groups.some((g) => g.type === "job" && g.jobId === job.id);
   const shared = { job, files, onOpen, streamingId, autoOpen: autoOpen || allText, threadId, onShowBrowser, bots, group, allText };
   return (
     <>
@@ -661,11 +678,25 @@ export function MessageList({
         }
         if (g.type === "notice") {
           const p = g.m.parts[0];
-          return p && p.type === "notice" ? <NoticeRow key={g.m.id} part={p} /> : null;
+          return p && p.type === "notice" ? <NoticeRow key={g.m.id} part={p} bots={bots} /> : null;
         }
         return <JobBlock key={g.ms[0]?.id} jobId={g.jobId} ms={g.ms} onRetry={gi === lastJob && !busy && lastUserText ? () => onRetry(lastUserText) : null} {...shared} />;
       })}
-      {pending && job && <JobBlock key={`pending-${job.id}`} jobId={job.id} ms={[]} onRetry={null} {...shared} />}
+      {typing.map((b) => (
+        <div key={`typing-${b.id}`} className="msg bot typing" style={botVars(b)}>
+          <div className="bot-mark" aria-hidden="true">
+            <Bot size={34} eyes={b.eyes} shape={b.shape} accessory={b.accessory} mood="busy" />
+          </div>
+          <div className="body">
+            {group && <div className="bot-name">{b.name}</div>}
+            <div className="bot-bubble typing-bubble" aria-label={`${b.name} schreibt`}>
+              <i />
+              <i />
+              <i />
+            </div>
+          </div>
+        </div>
+      ))}
     </>
   );
 }

@@ -22,10 +22,13 @@ export type FilePart = { type: "file"; fileId: string; name: string; mediaType: 
 export type HtmlPart = { type: "html"; id: string; title: string; html: string };
 export type NoticePart = {
   type: "notice";
-  kind: "checkpoint" | "paused" | "resumed" | "cancelled" | "budget" | "error" | "steering" | "done" | "wake" | "trigger" | "thread";
+  kind: "checkpoint" | "paused" | "resumed" | "cancelled" | "budget" | "error" | "steering" | "done" | "wake" | "trigger" | "thread" | "botmsg";
   text: string;
   /** For kind "thread": the thread a Bot started from here. */
   threadId?: string;
+  /** For kind "botmsg": a message one Bot (from) wrote directly to another (to). */
+  from?: string;
+  to?: string;
 };
 
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
@@ -128,6 +131,8 @@ export type ProjectDTO = {
   label: string;
   color: string;
   eyes: BotEyes;
+  shape: string;
+  accessory: string;
   primary: boolean;
   pinned: boolean;
   hidden: boolean;

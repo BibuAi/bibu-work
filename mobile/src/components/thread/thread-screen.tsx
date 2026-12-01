@@ -15,7 +15,7 @@ import { setAskHandler } from '@/lib/viewer';
 import { Composer, type Attachment, type ComposerHandle } from '@/components/thread/composer';
 import { SelectionContext } from '@/components/thread/selectable-text';
 import { ScreenCard, type ScreenState } from '@/components/thread/screen-card';
-import { BotNote, JobGroup, NoticeRow, SummaryRow, UserBubble, workStatus } from '@/components/thread/timeline';
+import { BotNote, JobGroup, NoticeRow, SummaryRow, TypingBubble, UserBubble, workStatus } from '@/components/thread/timeline';
 import { ShimmerText } from '@/components/thread/glyph';
 import { BotFace, BotStack } from '@/components/bot-face';
 import { api, subscribe } from '@/lib/api';
@@ -47,6 +47,8 @@ function appendDelta(m: MessageDTO, kind: 'text' | 'reasoning', delta: string): 
   return { ...m, parts };
 }
 
+const ACTIVE = ['queued', 'running', 'paused', 'waiting'];
+
 export function reduceThread(d: ThreadDetail | null, e: ThreadEvent): ThreadDetail | null {
   if (!d) return d;
   switch (e.type) {
@@ -65,8 +67,12 @@ export function reduceThread(d: ThreadDetail | null, e: ThreadEvent): ThreadDeta
       const kind = e.type === 'message.delta' ? 'text' : 'reasoning';
       return { ...d, messages: d.messages.map((x) => (x.id === messageId ? appendDelta(x, kind, delta) : x)) };
     }
-    case 'job.updated':
-      return { ...d, job: (e as { job: JobDTO }).job };
+    case 'job.updated': {
+      // Several Bots can work at once: keep every unfinished job of the chat.
+      const job = (e as { job: JobDTO }).job;
+      const others = (d.jobs ?? []).filter((j) => j.id !== job.id);
+      return { ...d, job, jobs: ACTIVE.includes(job.status) ? [job, ...others] : others };
+    }
     case 'thread.updated':
       return { ...d, thread: (e as { thread: ThreadDTO }).thread };
     case 'approval': {
@@ -106,7 +112,7 @@ export function ThreadScreen({
   });
 
   const thread = detail?.thread ?? threads.find((t) => t.id === threadId) ?? null;
-  const mainBot = bots.find((b) => b.primary) ?? null;
+  const mainBot = bots[0] ?? null;
   const projectId = thread?.projectId ?? initialProject ?? mainBot?.id ?? null;
   const project = bots.find((p) => p.id === projectId);
   const members = (thread ? thread.botIds : projectId ? [projectId] : []).map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
@@ -243,12 +249,21 @@ export function ThreadScreen({
   const groups = detail ? groupMessages(detail.messages) : [];
   const files = new Map((detail?.files ?? []).map((f) => [f.id, f]));
   const job = detail?.job ?? null;
-  const active = !!job && ['queued', 'running', 'paused', 'waiting'].includes(job.status);
-  const working = !!job && (job.status === 'running' || job.status === 'queued');
+  const running = (detail?.jobs ?? []).filter((j) => ACTIVE.includes(j.status));
+  const activeList = running.length ? running : job && ACTIVE.includes(job.status) ? [job] : [];
+  const active = activeList.length > 0;
+  const working = activeList.some((j) => j.status === 'running' || j.status === 'queued');
+  // Every Bot that works right now, with what it does.
+  const workers = activeList
+    .map((j) => {
+      const b = bots.find((x) => x.id === (j.botId ?? thread?.projectId)) ?? project ?? null;
+      const ms = (detail?.messages ?? []).filter((m) => m.jobId === j.id);
+      return b ? { job: j, bot: b, text: workStatus(ms, j) } : null;
+    })
+    .filter((w): w is NonNullable<typeof w> => w !== null);
   const lastGroup = groups[groups.length - 1];
   const thinking = working && lastGroup?.type !== 'job';
   const approvals = (detail?.approvals ?? []).filter((a) => a.status === 'pending');
-  const workingBot = job ? (bots.find((b) => b.id === (job.botId ?? thread?.projectId)) ?? project ?? null) : null;
   // Subagents started from this chat during the running turn.
   const subs = threadId && active && job?.startedAt ? threads.filter((t) => t.kind === 'sub' && t.parentThreadId === threadId && t.createdAt >= job.startedAt!) : [];
   const subsRunning = subs.filter((x) => x.status === 'running' || x.status === 'waiting' || x.status === 'paused').length;
@@ -343,7 +358,7 @@ export function ThreadScreen({
   const title = thread ? (thread.kind === 'dm' ? (project?.name ?? thread.title) : thread.title) : 'Neuer Chat';
   const subtitle = thread
     ? thread.kind === 'dm'
-      ? project?.label || (project?.primary ? 'Haupt-Bot' : 'Privater Chat')
+      ? project?.label || 'Privater Chat'
       : thread.kind === 'sub'
         ? `Subagent von ${project?.name ?? 'Bibu'}`
         : thread.kind === 'chat' && thread.topic.trim()
@@ -367,7 +382,7 @@ export function ThreadScreen({
       ) : empty && !thinking ? (
         <Animated.View style={[s.center, centerShift]}>
           <View style={s.logoWrap}>
-            <BibuLogo size={76} color={project?.color} eyes={project?.eyes} />
+            <BibuLogo size={84} color={project?.color} eyes={project?.eyes} shape={project?.shape} accessory={project?.accessory} />
           </View>
           <Text style={s.emptyTitle}>
             {chatKind === 'dm'
@@ -409,6 +424,9 @@ export function ThreadScreen({
           ItemSeparatorComponent={() => <View style={{ height: 20 }} />}
           ListFooterComponent={
             <View style={{ gap: 12, paddingTop: 18 }}>
+              {workers.map((w) => (
+                <TypingBubble key={`typing-${w.job.id}`} bot={w.bot} showName={group} />
+              ))}
               {approvals.map((a) => (
                 <ApprovalCard
                   key={a.id}
@@ -552,21 +570,26 @@ export function ThreadScreen({
             </ScrollView>
           </Animated.View>
         )}
-        {active && job && (
-          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.statusWrap}>
-            <Pressable
-              accessibilityHint="Zeigt das Arbeitsprotokoll"
-              onPress={() => {
-                haptic.tap();
-                if (threadId) router.push({ pathname: '/worklog', params: { thread: threadId } });
-              }}>
-            <GlassView isInteractive style={s.status}>
-              <BibuLogo size={22} color={workingBot?.color} eyes={workingBot?.eyes} mood="busy" />
-              <Text style={s.statusName}>{workingBot?.name ?? 'Bibu'}</Text>
-              <ShimmerText text={workStatus((detail?.messages ?? []).filter((m) => m.jobId === job.id), job)} style={s.statusText} />
-              <SymbolView name="chevron.up" size={11} tintColor={C.tertiary} weight="semibold" />
-            </GlassView>
-            </Pressable>
+        {workers.length > 0 && (
+          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.statusRow}>
+              {workers.map((w) => (
+                <Pressable
+                  key={w.job.id}
+                  accessibilityHint="Zeigt das Arbeitsprotokoll"
+                  onPress={() => {
+                    haptic.tap();
+                    if (threadId) router.push({ pathname: '/worklog', params: { thread: threadId, job: w.job.id } });
+                  }}>
+                  <GlassView isInteractive style={s.status}>
+                    <BibuLogo size={22} color={w.bot.color} eyes={w.bot.eyes} shape={w.bot.shape} accessory={w.bot.accessory} mood="busy" />
+                    <Text style={s.statusName}>{w.bot.name}</Text>
+                    <ShimmerText text={w.text} style={s.statusText} />
+                    <SymbolView name="chevron.up" size={11} tintColor={C.tertiary} weight="semibold" />
+                  </GlassView>
+                </Pressable>
+              ))}
+            </ScrollView>
           </Animated.View>
         )}
         {group && (
@@ -643,6 +666,7 @@ const s = StyleSheet.create({
   subChip: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 34, paddingHorizontal: 12, borderRadius: 17, maxWidth: 220 },
   subChipText: { fontSize: 14, fontWeight: '500', color: C.label, flexShrink: 1 },
   subNote: { fontSize: 14, color: C.secondary, textAlign: 'center', marginHorizontal: 24, marginBottom: 12 },
+  statusRow: { paddingHorizontal: 12, gap: 8, paddingBottom: 8 },
   statusWrap: { alignSelf: 'flex-start', marginLeft: 12, marginBottom: 8, maxWidth: '88%' },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 38, paddingLeft: 8, paddingRight: 14, borderRadius: 19 },
   statusName: { fontSize: 14.5, fontWeight: '700', color: C.label },

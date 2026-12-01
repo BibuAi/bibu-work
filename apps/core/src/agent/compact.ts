@@ -74,6 +74,9 @@ function transcript(rows: Row[], names: Map<string, string>, userName: string): 
 }
 
 /** Summarizes the older part of the chat when it got too long. Returns the usage, or null when nothing was done. */
+// Several Bots can work in one chat at once: only one of them summarizes at a time.
+const compacting = new Set<string>();
+
 export async function compactIfNeeded(opts: {
   userId: string;
   threadId: string;
@@ -87,7 +90,19 @@ export async function compactIfNeeded(opts: {
 }): Promise<StepUsage | null> {
   const active = sinceSummary(opts.rows);
   const size = active.reduce((n, r) => n + rowSize(r), 0);
-  if (size < LIMIT_CHARS || active.length < 6) return null;
+  if (size < LIMIT_CHARS || active.length < 6 || compacting.has(opts.threadId)) return null;
+  compacting.add(opts.threadId);
+  try {
+    return await summarize(opts, active);
+  } finally {
+    compacting.delete(opts.threadId);
+  }
+}
+
+async function summarize(
+  opts: { userId: string; threadId: string; jobId: string; model: LanguageModelV4; modelId: string; userName: string; botNames: Map<string, string>; signal: AbortSignal },
+  active: Row[],
+): Promise<StepUsage | null> {
 
   // Keep the newest messages, but at most about a third of the limit, so the next summary is far
   // away. Cut before a user message, so a tool call never loses its result.

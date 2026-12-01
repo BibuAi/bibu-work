@@ -5,14 +5,15 @@ import { useRouter } from "next/navigation";
 import type { BotDTO, ThreadDTO } from "@bibu/shared";
 import { del, patch, post } from "@/lib/api";
 import { BIBU_COLORS, EYE_SHAPES, botVars } from "@/lib/bibu";
+import { BOT_ACCESSORIES, BOT_SHAPES } from "@bibu/shared";
 import { Bot } from "../auth/Bot";
 import { BrandMark } from "../BrandMark";
 import { useApp } from "../AppContext";
 import { Dialog, useConfirm } from "../ui";
 
-type Draft = { name: string; label: string; color: string; eyes: string; instructions: string; private: boolean; screen: boolean };
+type Draft = { name: string; label: string; color: string; eyes: string; shape: string; accessory: string; instructions: string; private: boolean; screen: boolean };
 
-const blank: Draft = { name: "", label: "", color: "blue", eyes: "square", instructions: "", private: false, screen: false };
+const blank: Draft = { name: "", label: "", color: "blue", eyes: "square", shape: "ball", accessory: "none", instructions: "", private: false, screen: false };
 
 /** Create a Bot, or edit one: name, role, face (colour and eyes) and its job. */
 export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO | null; onClose: () => void }) {
@@ -26,7 +27,7 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (bot) setD({ name: bot.name, label: bot.label, color: bot.color, eyes: bot.eyes, instructions: bot.instructions, private: bot.private, screen: bot.screen });
+    if (bot) setD({ name: bot.name, label: bot.label, color: bot.color, eyes: bot.eyes, shape: bot.shape, accessory: bot.accessory, instructions: bot.instructions, private: bot.private, screen: bot.screen });
     else {
       // A colour no other Bot has yet, if there is one.
       const used = new Set(bots.map((b) => b.color));
@@ -42,11 +43,11 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
     setError(null);
     try {
       if (bot) {
-        await patch(`/bots/${bot.id}`, { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, instructions: d.instructions, screen: d.screen });
+        await patch(`/bots/${bot.id}`, { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, shape: d.shape, accessory: d.accessory, instructions: d.instructions, screen: d.screen });
         await reloadProjects();
         onClose();
       } else {
-        const created = await post<BotDTO>("/bots", { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, instructions: d.instructions, private: d.private, screen: d.screen });
+        const created = await post<BotDTO>("/bots", { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, shape: d.shape, accessory: d.accessory, instructions: d.instructions, private: d.private, screen: d.screen });
         await reloadProjects();
         const dm = await post<ThreadDTO>(`/bots/${created.id}/dm`, {});
         onClose();
@@ -63,7 +64,7 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
     bot &&
     confirm(
       "Bot löschen",
-      `„${bot.name}“ wird gelöscht, mit seinem privaten Chat, seinem Memory und den Dateien in seinem Ordner. Andere Chats mit ihm gehen an den Haupt-Bot.`,
+      `„${bot.name}“ wird gelöscht, mit seinem privaten Chat, seinem Memory und den Dateien in seinem Ordner. Andere Chats mit ihm gehen an einen anderen Bot.`,
       "Löschen",
       () =>
         void del(`/bots/${bot.id}`)
@@ -76,12 +77,6 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
           .catch((err: unknown) => toast(err instanceof Error ? err.message : "Löschen fehlgeschlagen")),
     );
 
-  const makePrimary = async () => {
-    if (!bot) return;
-    await patch(`/bots/${bot.id}`, { primary: true });
-    await reloadProjects();
-    toast(`${bot.name} ist jetzt dein Haupt-Bot`);
-  };
 
   return (
     <>
@@ -92,14 +87,9 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
         width={560}
         footer={
           <>
-            {bot && !bot.primary && (
+            {bot && (
               <button className="btn ghost danger push-left" type="button" onClick={remove}>
                 Löschen
-              </button>
-            )}
-            {bot && !bot.primary && (
-              <button className="btn ghost" type="button" onClick={() => void makePrimary()}>
-                Zum Haupt-Bot machen
               </button>
             )}
             <button className="btn ghost" type="button" onClick={onClose}>
@@ -118,7 +108,7 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
           }}>
           <div className="bot-form-top">
             <div className="bot-preview" style={botVars({ color: d.color })}>
-              <Bot size={92} eyes={d.eyes} mood={busy ? "busy" : "idle"} />
+              <Bot size={92} eyes={d.eyes} shape={d.shape} accessory={d.accessory} mood={busy ? "busy" : "idle"} />
             </div>
             <div className="bot-form-id">
               <label className="fld-l">
@@ -136,7 +126,7 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
             <div className="swatches" role="radiogroup" aria-label="Farbe">
               {BIBU_COLORS.map((c) => (
                 <button key={c.id} type="button" role="radio" aria-checked={d.color === c.id} aria-label={c.name} title={c.name} className={`swatch${d.color === c.id ? " on" : ""}`} onClick={() => set({ color: c.id })}>
-                  <BrandMark size={30} ball={c.ball} eye={c.eye} eyes={d.eyes} />
+                  <BrandMark size={30} ball={c.ball} eye={c.eye} eyes={d.eyes} shape={d.shape} />
                 </button>
               ))}
             </div>
@@ -146,8 +136,30 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
             <div className="eye-picks" role="radiogroup" aria-label="Augen">
               {EYE_SHAPES.map((e) => (
                 <button key={e.id} type="button" role="radio" aria-checked={d.eyes === e.id} className={`eye-pick${d.eyes === e.id ? " on" : ""}`} onClick={() => set({ eyes: e.id })} style={botVars({ color: d.color })}>
-                  <BrandMark size={26} eyes={e.id} />
+                  <BrandMark size={26} eyes={e.id} shape={d.shape} />
                   <span>{e.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="fld-l">
+            <span>Form</span>
+            <div className="eye-picks" role="radiogroup" aria-label="Form">
+              {BOT_SHAPES.map((sh) => (
+                <button key={sh.id} type="button" role="radio" aria-checked={d.shape === sh.id} className={`eye-pick${d.shape === sh.id ? " on" : ""}`} onClick={() => set({ shape: sh.id })} style={botVars({ color: d.color })}>
+                  <BrandMark size={26} eyes={d.eyes} shape={sh.id} />
+                  <span>{sh.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="fld-l">
+            <span>Zubehör</span>
+            <div className="eye-picks" role="radiogroup" aria-label="Zubehör">
+              {BOT_ACCESSORIES.map((ac) => (
+                <button key={ac.id} type="button" role="radio" aria-checked={d.accessory === ac.id} className={`eye-pick${d.accessory === ac.id ? " on" : ""}`} onClick={() => set({ accessory: ac.id })} style={botVars({ color: d.color })}>
+                  <BrandMark size={26} eyes={d.eyes} shape={d.shape} accessory={ac.id} />
+                  <span>{ac.name}</span>
                 </button>
               ))}
             </div>

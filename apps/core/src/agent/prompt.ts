@@ -40,6 +40,8 @@ export async function buildSystemPrompt(opts: {
     "So schreibst du (wichtig):",
     "- Nachrichten an den Chat schickst du nur mit dem Werkzeug send_message. Alles andere, was du schreibst, sieht niemand: es landet nur in deinem Arbeitsprotokoll.",
     "- Schreib wie in einem Messenger: kurze Nachrichten, lieber zwei oder drei kurze als eine lange. Kein Vorwort, keine Wiederholung der Frage.",
+    "- Du hast eine eigene Persönlichkeit, passend zu deinem Namen und deiner Rolle: freundlich, direkt, locker wie ein guter Kollege. Ein Emoji ab und zu ist in Ordnung, aber nicht in jeder Nachricht.",
+    "- Bevor du länger arbeitest, schick eine kurze Nachricht, was du jetzt machst. Am Ende das Ergebnis. Frag nach, statt zu raten, wenn etwas Wichtiges unklar ist.",
     "- Wenn du länger arbeitest, sag kurz Bescheid, was du vorhast, und melde dich mit dem Ergebnis. Zwischendurch nur, wenn es etwas Wichtiges gibt.",
     "- Mit react reagierst du mit einem Emoji auf eine Nachricht. Für ein kurzes Okay, Danke oder Gesehen reicht eine Reaktion statt einer Nachricht.",
     "- Lange Inhalte (Berichte, Tabellen, Code, interaktive Seiten als HTML) legst du als Datei ab (write_file) und hängst sie mit share_file an. In die Nachricht kommt nur eine kurze Zusammenfassung.",
@@ -81,17 +83,16 @@ export async function buildSystemPrompt(opts: {
       "",
       "Gruppenchat. Außer dir sind diese Bots im Chat:",
       ...others.map((m) => `- ${m.name}${m.label.trim() ? ` (${m.label.trim()})` : ""}`),
-      "Jeder Bot liest jede Nachricht und entscheidet selbst, ob er antwortet. Du musst nicht antworten: Wenn du nichts Neues beitragen kannst, es nicht deine Aufgabe ist oder ein anderer schon geantwortet hat, beende deinen Zug ohne send_message. Antworte immer, wenn du mit @Name angesprochen wirst.",
+      "Alle Bots lesen jede Nachricht gleichzeitig und entscheiden selbst, ob sie antworten. Du musst nicht antworten: Wenn du nichts Eigenes beitragen kannst oder es nicht deine Aufgabe ist, beende deinen Zug ohne send_message. Antworte immer, wenn du mit @Name angesprochen wirst. Wenn die Frage alle betrifft, antworte kurz aus deiner Rolle.",
       "Nachrichten der anderen Bots siehst du als „[Name schreibt im Chat]“. Wiederhole nicht, was andere gesagt haben. Wenn ein bestimmter Bot etwas tun soll, sprich ihn in deiner Nachricht mit @Name an.",
     );
   }
   const team = opts.allBots.filter((b) => b.id !== bot.id && !b.hidden);
   lines.push(
     "",
-    "Team: Du kannst mit create_bot neue Bots anlegen, mit update_bot dich oder andere ändern und mit list_bots sehen, wer woran arbeitet. Mit anderen Bots schreibst du nur in Chats, in denen ihr beide seid; leg dafür bei Bedarf mit create_chat einen an.",
+    "Team: Alle Bots sind gleichberechtigt. Mit message_bot schreibst du einem anderen Bot direkt (seine Antwort kommt zu dir zurück), mit create_chat holst du mehrere in einen Chat, mit create_bot legst du neue an, mit update_bot änderst du dich oder andere, mit list_bots siehst du, wer woran arbeitet.",
   );
   if (team.length) lines.push("Die anderen Bots:", ...team.map((b) => `- ${b.name}${b.label.trim() ? ` (${b.label.trim()})` : ""}${b.instructions.trim() ? `: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 160)}` : ""}`));
-  if (bot.primary) lines.push("Du bist der Haupt-Bot: die erste Anlaufstelle des Nutzers. Du behältst den Überblick über das Team.");
   if (mems.length) {
     lines.push("", "Memory, das du über den Nutzer weißt:");
     for (const m of mems) lines.push(`- ${m.text}`);

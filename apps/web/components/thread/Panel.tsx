@@ -18,7 +18,8 @@ type Tab = { id: string; title: string; icon: IconName; target?: OpenTarget; clo
 
 const VIEWS: Array<Tab & { sub: string }> = [
   { id: "files", title: "Dateien", icon: "folder", closable: true, sub: "Dateien im Ordner des Bots ansehen und hochladen" },
-  { id: "terminal", title: "Terminal", icon: "terminal", closable: true, sub: "Live Ausgabe der Befehle in der Box" },
+  { id: "terminal", title: "Konsole", icon: "terminal", closable: true, sub: "Die Shell der VM des Bots: Befehle live mitlesen und selbst ausführen" },
+  { id: "screen", title: "Bildschirm", icon: "monitor", closable: true, sub: "Der Desktop der VM, wenn der Bot einen Bildschirm hat" },
   { id: "browser", title: "Browser", icon: "globe", closable: true, sub: "Was der Agent gerade im Browser sieht" },
   { id: "job", title: "Prüfpunkte", icon: "check", closable: true, sub: "Schritte, Kosten und Prüfpunkte des Jobs" },
 ];
@@ -173,22 +174,97 @@ function FilesView({ threadId, version, onOpen, projectName }: { threadId: strin
   );
 }
 
-function TerminalView({ lines, threadId, box }: { lines: TermLine[]; threadId: string; box: string }) {
+function TerminalView({ lines, threadId, box, botName }: { lines: TermLine[]; threadId: string; box: string; botName: string | null }) {
   const ref = useRef<HTMLPreElement>(null);
+  const [cmd, setCmd] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<string[]>([]);
+  const [hi, setHi] = useState(-1);
   useEffect(() => {
     const el = ref.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
   }, [lines]);
+  const run = async () => {
+    const c = cmd.trim();
+    if (!c || busy) return;
+    setBusy(true);
+    setHistory((h) => [...h.filter((x) => x !== c), c].slice(-50));
+    setHi(-1);
+    setCmd("");
+    try {
+      await post(`/threads/${threadId}/console`, { command: c });
+    } catch {
+      return;
+    } finally {
+      setBusy(false);
+      const el = ref.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+  };
   return (
-    <>
+    <div className="console">
       <div className="rows">
-        <div className="row"><span>Box</span><span className="state"><span className={`dot${box === "running" ? " ok" : ""}`} />{box === "running" ? "Läuft" : box === "starting" ? "Startet" : "Gestoppt"}</span></div>
+        <div className="row"><span>VM{botName ? ` von ${botName}` : ""}</span><span className="state"><span className={`dot${box === "running" ? " ok" : ""}`} />{box === "running" ? "Läuft" : box === "starting" ? "Startet" : "Pausiert"}</span></div>
       </div>
       <pre className="term" ref={ref}>
-        {lines.length === 0 ? <span className="muted">Noch keine Ausgabe. Shell Befehle erscheinen hier live.</span> : lines.map((l, i) => <span key={i} className={l.stream === "cmd" ? "cmd" : l.stream === "stderr" ? "err" : ""}>{l.data}</span>)}
+        {lines.length === 0 ? <span className="muted">Noch keine Ausgabe. Befehle des Bots und deine eigenen erscheinen hier live.</span> : lines.map((l, i) => <span key={i} className={l.stream === "cmd" ? "cmd" : l.stream === "stderr" ? "err" : ""}>{l.data}</span>)}
       </pre>
-      {box === "running" && <button className="btn ghost" style={{ width: "fit-content" }} onClick={() => void post(`/threads/${threadId}/box/stop`)}>Box stoppen</button>}
-    </>
+      <form
+        className="console-in"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run();
+        }}>
+        <span className="console-prompt">$</span>
+        <input
+          value={cmd}
+          onChange={(e) => setCmd(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp" && history.length) {
+              e.preventDefault();
+              const i = hi < 0 ? history.length - 1 : Math.max(0, hi - 1);
+              setHi(i);
+              setCmd(history[i] ?? "");
+            } else if (e.key === "ArrowDown" && hi >= 0) {
+              e.preventDefault();
+              const i = hi + 1;
+              setHi(i >= history.length ? -1 : i);
+              setCmd(i >= history.length ? "" : (history[i] ?? ""));
+            }
+          }}
+          placeholder={busy ? "läuft …" : "Befehl in der VM ausführen, zum Beispiel ls -la"}
+          spellCheck={false}
+          autoComplete="off"
+          aria-label="Befehl"
+        />
+        {busy ? <span className="spin" /> : <button className="icon-btn sm" type="submit" aria-label="Ausführen" disabled={!cmd.trim()}><Icon name="send" /></button>}
+      </form>
+    </div>
+  );
+}
+
+function ScreenPanel({ threadId, screen, botScreen }: { threadId: string; screen: { active: boolean; frame: string | null }; botScreen: boolean }) {
+  const [err, setErr] = useState<string | null>(null);
+  if (!botScreen)
+    return (
+      <div className="idle">
+        <Icon name="monitor" />
+        <div className="idle-t">Kein Bildschirm</div>
+        <div className="idle-s">Dieser Bot hat keinen Desktop in seiner VM. Du kannst ihn in den Einstellungen des Bots einschalten.</div>
+      </div>
+    );
+  return (
+    <div className="screen-panel">
+      {screen.frame ? <img className="screen-img" src={`data:image/jpeg;base64,${screen.frame}`} alt="Bildschirm der VM" /> : <div className="idle"><Icon name="monitor" /><div className="idle-s">{screen.active ? "Bild kommt gleich …" : "Der Bildschirm wird nicht übertragen."}</div></div>}
+      <div className="screen-actions">
+        {screen.active ? (
+          <button className="btn ghost" onClick={() => void post(`/threads/${threadId}/screen/stop`)}>Übertragung beenden</button>
+        ) : (
+          <button className="btn solid" onClick={() => void post(`/threads/${threadId}/screen/start`).then(() => setErr(null), (e: unknown) => setErr(e instanceof Error ? e.message : String(e)))}>Bildschirm ansehen</button>
+        )}
+        {err && <span className="errline">{err}</span>}
+      </div>
+    </div>
   );
 }
 
@@ -238,6 +314,9 @@ export function ThreadPanel(props: {
   filesVersion: number;
   terminal: TermLine[];
   box: string;
+  /** The desktop of the Bot's VM, if it has one. */
+  screen: { active: boolean; frame: string | null };
+  botScreen: boolean;
   browser: BrowserState;
   job: JobDTO | null;
   checkpoints: CheckpointDTO[];
@@ -294,9 +373,10 @@ export function ThreadPanel(props: {
   };
 
   const current = tabs.find((t) => t.id === active) ?? null;
-  const live = (id: string) => (id === "terminal" ? props.box === "running" : id === "browser" ? Boolean(props.browser) : id === "job" ? props.job?.status === "running" : false);
+  const live = (id: string) => (id === "terminal" ? props.box === "running" : id === "screen" ? props.screen.active : id === "browser" ? Boolean(props.browser) : id === "job" ? props.job?.status === "running" : false);
   const status = (id: string) =>
-    id === "terminal" ? (props.box === "running" ? "Box läuft" : props.box === "starting" ? "Box startet" : "Box gestoppt")
+    id === "terminal" ? (props.box === "running" ? "VM läuft" : props.box === "starting" ? "VM startet" : "VM pausiert")
+    : id === "screen" ? (!props.botScreen ? "Kein Bildschirm" : props.screen.active ? "Wird übertragen" : "Bereit")
     : id === "browser" ? (props.browser ? props.browser.title || props.browser.url : "Kein Browser aktiv")
     : id === "job" ? (props.job ? `Schritt ${props.job.step} von ${props.job.maxSteps}` : "Noch kein Job")
     : props.projectName ? `Ordner von ${props.projectName}` : "Dieser Chat";
@@ -359,7 +439,8 @@ Mittelklick schließt${t.target ? ", Doppelklick zeigt groß an" : ""}`}
           </div>
         )}
         {current?.id === "files" && <FilesView threadId={props.threadId} version={props.filesVersion} onOpen={props.onOpen} projectName={props.projectName} />}
-        {current?.id === "terminal" && <TerminalView lines={props.terminal} threadId={props.threadId} box={props.box} />}
+        {current?.id === "terminal" && <TerminalView lines={props.terminal} threadId={props.threadId} box={props.box} botName={props.projectName} />}
+        {current?.id === "screen" && <ScreenPanel threadId={props.threadId} screen={props.screen} botScreen={props.botScreen} />}
         {current?.id === "browser" && <BrowserView state={props.browser} />}
         {current?.id === "job" && <JobView job={props.job} checkpoints={props.checkpoints} />}
         {current?.target && <Preview target={current.target} threadId={props.threadId} />}

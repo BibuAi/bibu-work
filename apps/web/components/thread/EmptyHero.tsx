@@ -30,7 +30,7 @@ export function EmptyHero({ title, sub, bot }: { title: string; sub: string; bot
 
   return (
     <div className="hero" style={botVars(bot)}>
-      <Bot className="hero-bot" size={76} eyes={bot?.eyes} mood={typing ? "email" : "idle"} lookAt={lookAt} />
+      <Bot className="hero-bot" size={84} eyes={bot?.eyes} shape={bot?.shape} accessory={bot?.accessory} mood={typing ? "email" : "idle"} lookAt={lookAt} />
       <h1 className="empty-title">{title}</h1>
       <p className="empty-sub">{sub}</p>
     </div>

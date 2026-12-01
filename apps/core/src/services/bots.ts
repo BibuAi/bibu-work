@@ -11,17 +11,20 @@ import { projectDTO, threadDTO } from "./dto";
 export type BotRow = typeof projects.$inferSelect;
 type ThreadRow = typeof threads.$inferSelect;
 
-export async function ensurePrimaryBot(userId: string): Promise<BotRow> {
-  const [found] = await db.select().from(projects).where(and(eq(projects.userId, userId), eq(projects.primary, true))).limit(1);
+/** There is no main Bot: all Bots are equal. Where a Bot is needed and none is named (a new
+ *  account, an automation without a Bot), the oldest one is used; a first Bot is created if there
+ *  is none at all. */
+export async function ensureDefaultBot(userId: string): Promise<BotRow> {
+  const [found] = await db.select().from(projects).where(eq(projects.userId, userId)).orderBy(asc(projects.createdAt)).limit(1);
   if (found) return found;
-  const [created] = await db.insert(projects).values({ userId, name: "Bibu", label: "Haupt-Bot", color: "ink", eyes: "square", primary: true }).returning();
-  if (!created) throw new Error("Haupt-Bot konnte nicht angelegt werden");
+  const [created] = await db.insert(projects).values({ userId, name: "Bibu", label: "", color: "ink", eyes: "square" }).returning();
+  if (!created) throw new Error("Bot konnte nicht angelegt werden");
   bus.user(userId, { type: "bots.changed" });
   return created;
 }
 
 export async function listBots(userId: string): Promise<BotRow[]> {
-  await ensurePrimaryBot(userId);
+  await ensureDefaultBot(userId);
   return db.select().from(projects).where(eq(projects.userId, userId)).orderBy(asc(projects.createdAt));
 }
 

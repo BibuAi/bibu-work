@@ -16,7 +16,7 @@ import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, title
 import { runModelStep } from "./step";
 import { recordUsage } from "./usage";
 import { toModelPrompt } from "./convert";
-import { ensurePrimaryBot, getBots, mentionedBots, setPreview } from "../services/bots";
+import { ensureDefaultBot, getBots, setPreview } from "../services/bots";
 
 /** Adds Bots to the turns of a group chat: they answer one after the other. */
 export async function queueTurns(userId: string, threadId: string, botIds: string[]): Promise<void> {
@@ -35,6 +35,32 @@ export async function activeJob(threadId: string) {
     .orderBy(desc(jobs.createdAt))
     .limit(1);
   return j ?? null;
+}
+
+/** All jobs of a chat that are not finished (several Bots can work at once). */
+export async function activeJobs(threadId: string) {
+  return db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.threadId, threadId), inArray(jobs.status, ["queued", "running", "paused", "waiting"])))
+    .orderBy(desc(jobs.createdAt));
+}
+
+/** The unfinished job of one Bot in a chat. */
+export async function activeJobFor(threadId: string, botId: string) {
+  const [j] = await db
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.threadId, threadId), eq(jobs.botId, botId), inArray(jobs.status, ["queued", "running", "paused", "waiting"])))
+    .orderBy(desc(jobs.createdAt))
+    .limit(1);
+  return j ?? null;
+}
+
+/** Starts a turn for a Bot in a chat unless it is already working there. */
+export async function startBotTurn(userId: string, threadId: string, botId: string, title: string) {
+  if (await activeJobFor(threadId, botId)) return null;
+  return createJob({ userId, threadId, kind: "chat", title, botId });
 }
 
 export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null; botId?: string | null; replyTo?: string | null }) {
@@ -87,21 +113,28 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
   }
 
   if (opts.text.trim()) await setPreview(opts.userId, opts.threadId, `Du: ${opts.text}`);
-  // Group chats: every Bot reads along and decides itself whether to answer. Bots named with
-  // @Name go first, then the home Bot, then the others, one after the other.
   const members = await getBots(opts.userId, thread.botIds.length ? thread.botIds : thread.projectId ? [thread.projectId] : []);
-  const mentioned = members.length > 1 ? mentionedBots(opts.text, members) : [];
-  const named = members.length > 1 ? [...mentioned, ...members.filter((m) => !mentioned.includes(m))] : [];
+
+  // Group chats: every Bot reads along and decides at the same time whether to answer. Each Bot
+  // has its own job; a Bot that is already working gets the message at its next checkpoint.
+  if (members.length > 1) {
+    const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
+    let first: string | null = null;
+    for (const b of members) {
+      const running = await activeJobFor(opts.threadId, b.id);
+      if (running) {
+        await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
+        if (running.status === "paused") await resumeJob(opts.userId, running.id).catch(() => undefined);
+        first ??= running.id;
+      } else {
+        const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe"), botId: b.id });
+        first ??= job.id;
+      }
+    }
+    return { message: m, jobId: first ?? "", mode: "job" as const };
+  }
 
   const running = await activeJob(opts.threadId);
-  const runningBot = running ? (running.botId ?? thread.projectId) : null;
-  if (running && named.length && !named.some((b) => b.id === runningBot)) {
-    // Meant for other Bots: they answer after the one that is working now.
-    const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
-    await queueTurns(opts.userId, opts.threadId, named.map((b) => b.id));
-    return { message: m, jobId: running.id, mode: "steering" as const };
-  }
-  if (running) await queueTurns(opts.userId, opts.threadId, named.filter((b) => b.id !== runningBot).map((b) => b.id));
   if (running && (running.status === "running" || running.status === "queued" || running.status === "waiting")) {
     const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
     await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
@@ -115,9 +148,7 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
     return { message: m, jobId: running.id, mode: "resumed" as const };
   }
   const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
-  const first = named[0] ?? null;
-  if (named.length > 1) await queueTurns(opts.userId, opts.threadId, named.slice(1).map((b) => b.id));
-  const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe"), botId: first?.id ?? thread.projectId });
+  const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe"), botId: members[0]?.id ?? thread.projectId });
   return { message: m, jobId: job.id, mode: "job" as const };
 }
 
@@ -232,7 +263,7 @@ export async function startThreadTask(opts: {
 }) {
   let thread = opts.threadId ? await getThread(opts.userId, opts.threadId) : null;
   if (!thread) {
-    const home = opts.projectId ?? (await ensurePrimaryBot(opts.userId)).id;
+    const home = opts.projectId ?? (await ensureDefaultBot(opts.userId)).id;
     const [t] = await db
       .insert(threads)
       .values({ userId: opts.userId, projectId: home, botIds: [home], title: opts.title.slice(0, 120), permissionMode: opts.permissionMode })

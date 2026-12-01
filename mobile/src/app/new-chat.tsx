@@ -79,7 +79,7 @@ export default function NewChat() {
                   <View style={{ flex: 1 }}>
                     <Text style={s.name}>{b.name}</Text>
                     <Text style={s.sub} numberOfLines={1}>
-                      {home ? 'Zuhause des Chats' : b.label || (b.primary ? 'Haupt-Bot' : 'Bot')}
+                      {home ? 'Zuhause des Chats' : b.label || 'Bot'}
                     </Text>
                   </View>
                   <SymbolView name={on ? 'checkmark.circle.fill' : 'circle'} size={24} tintColor={on ? C.accent : C.tertiary} />

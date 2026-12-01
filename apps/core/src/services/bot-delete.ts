@@ -5,7 +5,7 @@ import { db } from "../db";
 import { bus } from "../bus";
 import { log } from "../log";
 import { activeJob, cancelJob } from "../agent/jobs";
-import { ensurePrimaryBot, removeBotFromChats } from "./bots";
+import { removeBotFromChats } from "./bots";
 import { threadDTO } from "./dto";
 import { storeForProject } from "./store";
 import { stopBotBox } from "./workspace";
@@ -15,8 +15,9 @@ import { stopBotBox } from "./workspace";
 export async function deleteBot(userId: string, botId: string, keepFiles = false): Promise<void> {
   const [p] = await db.select().from(projects).where(and(eq(projects.id, botId), eq(projects.userId, userId)));
   if (!p) throw new Error("Bot nicht gefunden");
-  if (p.primary) throw new Error("Der Haupt-Bot lässt sich nicht löschen.");
-  const main = await ensurePrimaryBot(userId);
+  const others = (await db.select().from(projects).where(eq(projects.userId, userId)).orderBy(projects.createdAt)).filter((b) => b.id !== botId);
+  if (!others.length) throw new Error("Der letzte Bot lässt sich nicht löschen.");
+  const main = others[0]!;
   const affected = await db.select().from(threads).where(and(eq(threads.projectId, p.id), eq(threads.userId, userId)));
   for (const t of affected) {
     const j = await activeJob(t.id);

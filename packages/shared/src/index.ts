@@ -6,3 +6,4 @@ export * from "./api";
 export * from "./paths";
 export * from "./policy";
 export * from "./egress";
+export * from "./botshapes";

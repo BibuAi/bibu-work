@@ -22,6 +22,19 @@ export async function setThreadStatus(userId: string, threadId: string, status: 
   }
 }
 
+/** After one job ended or paused: the chat shows the state of the jobs still going, if any. */
+export async function settleThreadStatus(userId: string, threadId: string, own: ThreadStatus, endedJobId: string): Promise<void> {
+  const { jobs } = await import("@bibu/db");
+  const { inArray, ne } = await import("drizzle-orm");
+  const others = await db
+    .select({ status: jobs.status })
+    .from(jobs)
+    .where(and(eq(jobs.threadId, threadId), ne(jobs.id, endedJobId), inArray(jobs.status, ["queued", "running", "paused", "waiting"])));
+  const st = others.map((o) => o.status);
+  const status: ThreadStatus = st.some((x) => x === "running" || x === "queued") ? "running" : st.includes("waiting") ? "waiting" : own === "error" ? "error" : st.includes("paused") ? "paused" : own;
+  await setThreadStatus(userId, threadId, status);
+}
+
 export async function touchThread(userId: string, threadId: string): Promise<void> {
   const [t] = await db.update(threads).set({ lastActivityAt: new Date() }).where(eq(threads.id, threadId)).returning();
   if (t) bus.user(userId, { type: "thread.updated", thread: threadDTO(t) });

@@ -10,6 +10,9 @@ import Animated, {
   LinearTransition,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -27,6 +30,7 @@ import { C, MONO } from '@/lib/theme';
 import { buildPieces, plain, type Seg, type Thought, type WorkItem } from '@/lib/timeline';
 import type { BotDTO, FileDTO, HtmlPart, JobDTO, MessageDTO, NoticePart, ToolCallPart } from '@/lib/types';
 import { BotFace } from '@/components/bot-face';
+import { BibuLogo } from '@/components/bibu-logo';
 
 import { Glyph, ShimmerText, ToolGlyph } from './glyph';
 
@@ -176,6 +180,7 @@ const NOTE_ICON: Record<NoticePart['kind'], SFSymbol> = {
   wake: 'clock',
   trigger: 'clock',
   thread: 'number',
+  botmsg: 'paperplane',
 };
 
 type Live = { state: 'running' | 'paused' | 'waiting' } | null;
@@ -324,12 +329,12 @@ function SegView({
     <Animated.View layout={layout} style={{ gap: 10 }}>
       {seg.body.map((b) =>
         b.kind === 'text' ? (
-          <View key={b.key}>
+          <Animated.View key={b.key} entering={bubbleIn}>
             <View style={s.botBubble}>
               <SelectableMarkdown text={b.text} />
             </View>
             <Reactions m={byId?.get(b.messageId)} />
-          </View>
+          </Animated.View>
         ) : (
           <HtmlCard key={b.key} part={b.part} />
         ),
@@ -354,10 +359,32 @@ const NOTICE_ICON: Record<NoticePart['kind'], { icon: SFSymbol; color?: ColorVal
   wake: { icon: 'clock' },
   trigger: { icon: 'clock' },
   thread: { icon: 'number' },
+  botmsg: { icon: 'paperplane' },
 };
 
 export function NoticeRow({ part }: { part: NoticePart }) {
   const { openThread } = useNav();
+  const { bots } = useData();
+  if (part.kind === 'botmsg') {
+    const from = bots.find((b) => b.id === part.from) ?? null;
+    const to = bots.find((b) => b.id === part.to) ?? null;
+    const id = part.threadId;
+    return (
+      <Pressable onPress={() => id && openThread(id)} style={({ pressed }) => [s.botMsg, pressed && { opacity: 0.75 }]}>
+        <View style={s.botMsgWho}>
+          <BotFace bot={from} size={18} />
+          <SymbolView name="arrow.right" size={11} tintColor={C.tertiary} />
+          <BotFace bot={to} size={18} />
+          <Text style={s.botMsgNames}>
+            {from?.name ?? 'Bot'} an {to?.name ?? 'Bot'}
+          </Text>
+        </View>
+        <Text style={s.botMsgText} numberOfLines={3}>
+          {part.text}
+        </Text>
+      </Pressable>
+    );
+  }
   if (part.kind === 'thread' && part.threadId) {
     const id = part.threadId;
     return (
@@ -612,6 +639,38 @@ export function SummaryRow({ m }: { m: MessageDTO }) {
   );
 }
 
+// Messages pop in softly, like in a messenger.
+const bubbleIn = new Keyframe({
+  0: { opacity: 0, transform: [{ translateY: 10 }, { scale: 0.94 }] },
+  100: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] },
+}).duration(320);
+
+/** A Bot that works right now: its face and three hopping dots, like someone typing. */
+export function TypingBubble({ bot, showName = false }: { bot: BotDTO; showName?: boolean }) {
+  return (
+    <Animated.View entering={FadeIn.duration(220)} style={s.typingRow}>
+      <BibuLogo size={30} color={bot.color} eyes={bot.eyes} shape={bot.shape} accessory={bot.accessory} mood="busy" />
+      <View style={{ gap: 4 }}>
+        {showName && <Text style={s.botName}>{bot.name}</Text>}
+        <View style={[s.botBubble, s.typingBubble]}>
+          {[0, 1, 2].map((i) => (
+            <TypingDot key={i} delay={i * 150} />
+          ))}
+        </View>
+      </View>
+    </Animated.View>
+  );
+}
+
+function TypingDot({ delay }: { delay: number }) {
+  const y = useSharedValue(0);
+  useEffect(() => {
+    y.value = withDelay(delay, withRepeat(withSequence(withTiming(-5, { duration: 300 }), withTiming(0, { duration: 300 }), withTiming(0, { duration: 600 })), -1));
+  }, [delay, y]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: 0.45 + (-y.value / 5) * 0.55 }));
+  return <Animated.View style={[s.typingDot, style]} />;
+}
+
 /** Shown while a freshly started job has not produced a message yet. */
 export function PendingWork() {
   return (
@@ -625,6 +684,13 @@ export function PendingWork() {
 }
 
 const s = StyleSheet.create({
+  typingRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  typingBubble: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 14 },
+  typingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.tertiary },
+  botMsg: { alignSelf: 'flex-start', maxWidth: '92%', gap: 5, padding: 12, borderRadius: 16, borderCurve: 'continuous', borderWidth: 1, borderStyle: 'dashed', borderColor: C.separator },
+  botMsgWho: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  botMsgNames: { fontSize: 13, fontWeight: '600', color: C.secondary, marginLeft: 3 },
+  botMsgText: { fontSize: 15, color: C.label },
   reacts: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: -6, paddingHorizontal: 10 },
   reactChip: { flexDirection: 'row', alignItems: 'center', gap: 3, height: 26, paddingHorizontal: 8, borderRadius: 13, backgroundColor: C.cell, borderWidth: StyleSheet.hairlineWidth, borderColor: C.separator },
   reactMine: { borderColor: C.accent, borderWidth: 1 },

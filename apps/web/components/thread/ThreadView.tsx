@@ -29,7 +29,9 @@ import type { BotDTO } from "@/lib/types";
 
 type ModelOptions = { defaultProvider: ProviderId | null; providers: Array<{ id: ProviderId; label: string; defaultModel: string | null; models: Array<{ id: string; name: string }> }> };
 
-type ThreadData = { thread: ThreadDTO; messages: MessageDTO[]; job: JobDTO | null; checkpoints: CheckpointDTO[]; files: FileDTO[]; approvals: ApprovalDTO[] };
+type ThreadData = { thread: ThreadDTO; messages: MessageDTO[]; job: JobDTO | null; jobs?: JobDTO[]; checkpoints: CheckpointDTO[]; files: FileDTO[]; approvals: ApprovalDTO[] };
+
+const ACTIVE = ["queued", "running", "paused", "waiting"];
 
 function mergeApproval(list: ApprovalDTO[], a: ApprovalDTO): ApprovalDTO[] {
   const rest = list.filter((x) => x.id !== a.id);
@@ -165,7 +167,13 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             setData((d) => (d ? { ...d, messages: applyDelta(d.messages, e.messageId, e.delta, "reasoning") } : d));
             break;
           case "job.updated":
-            setData((d) => (d ? { ...d, job: e.job, checkpoints: d.job?.id === e.job.id ? d.checkpoints : [] } : d));
+            // Several Bots can work at once: keep every unfinished job of the chat.
+            setData((d) => {
+              if (!d) return d;
+              const others = (d.jobs ?? []).filter((j) => j.id !== e.job.id);
+              const jobs = ACTIVE.includes(e.job.status) ? [e.job, ...others] : others;
+              return { ...d, job: e.job, jobs, checkpoints: d.job?.id === e.job.id ? d.checkpoints : [] };
+            });
             if (e.job.status !== "running") setStreamingId(null);
             break;
           case "checkpoint":
@@ -211,7 +219,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
   useEffect(() => {
     if (threadId && thread) markSeen(threadId);
   }, [threadId, thread?.lastActivityAt, thread?.status, data?.messages.length, markSeen]);
-  const mainBot = bots.find((b) => b.primary) ?? null;
+  const mainBot = bots[0] ?? null;
   const project = useMemo(() => bots.find((p) => p.id === (thread ? thread.projectId : (newProject ?? mainBot?.id))) ?? null, [bots, thread, newProject, mainBot]);
   const members = useMemo(() => (thread ? thread.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => Boolean(b)) : project ? [project] : []), [thread, bots, project]);
   const group = members.length > 1;
@@ -239,7 +247,8 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
           { label: "Anbieter verwalten", icon: "gear", onClick: () => openSettings("model") },
         ];
   const job = data?.job ?? null;
-  const working = job !== null && ["queued", "running", "paused", "waiting"].includes(job.status);
+  const activeJobs = useMemo(() => (data?.jobs ?? []).filter((j) => ACTIVE.includes(j.status)), [data?.jobs]);
+  const working = activeJobs.length > 0 || (job !== null && ACTIVE.includes(job.status));
   const isSub = thread?.kind === "sub";
   // Subagents started from this chat during the running turn.
   const subs = useMemo(
@@ -247,8 +256,18 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
     [allThreads, threadId, working, job?.startedAt],
   );
   const subsRunning = subs.filter((s) => s.status === "running" || s.status === "waiting" || s.status === "paused").length;
-  const workingBot = working && job ? (bots.find((b) => b.id === (job.botId ?? thread?.projectId)) ?? project) : null;
-  const status = working && job && data ? workStatus(data.messages.filter((m) => m.jobId === job.id), job) : null;
+  // Every Bot that works right now, with what it does.
+  const workers = useMemo(() => {
+    if (!data) return [];
+    const list = activeJobs.length ? activeJobs : job && ACTIVE.includes(job.status) ? [job] : [];
+    return list
+      .map((j) => {
+        const b = bots.find((x) => x.id === (j.botId ?? thread?.projectId)) ?? project;
+        const ms = data.messages.filter((m) => m.jobId === j.id);
+        return b ? { job: j, bot: b, ms, text: workStatus(ms, j).text } : null;
+      })
+      .filter((w): w is NonNullable<typeof w> => w !== null);
+  }, [activeJobs, job, data, bots, thread?.projectId, project]);
 
   const openTarget = useCallback(
     (t: OpenTarget) => {
@@ -407,7 +426,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
                   <span className="title">{thread.kind === "dm" ? (project?.name ?? thread.title) : thread.title}</span>
                   <span className="title-sub">
                     {thread.kind === "dm"
-                      ? project?.label || (project?.primary ? "Haupt-Bot" : "Privater Chat")
+                      ? project?.label || "Privater Chat"
                       : thread.kind === "chat" && thread.topic.trim()
                         ? thread.topic
                         : group
@@ -462,6 +481,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
           ) : (
             data && threadId && (
               <MessageList
+                typing={workers.map((w) => w.bot)}
                 bots={bots}
                 group={group}
                 allText={isSub}
@@ -534,11 +554,15 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               </div>
             </div>
           )}
-          {working && workingBot && data && job && (
-            <div className="bot-status" style={botVars(workingBot)} role="status" aria-live="polite">
-              <Bot size={24} eyes={workingBot.eyes} mood={botMood(data.messages.filter((m) => m.jobId === job.id), job, streamingId)} />
-              <b>{workingBot.name}</b>
-              <span className="bot-status-t" key={status?.text}>{status?.text ?? "denkt nach"}</span>
+          {workers.length > 0 && (
+            <div className="bot-statuses" role="status" aria-live="polite">
+              {workers.map((w) => (
+                <div key={w.job.id} className="bot-status" style={botVars(w.bot)}>
+                  <Bot size={24} eyes={w.bot.eyes} shape={w.bot.shape} accessory={w.bot.accessory} mood={botMood(w.ms, w.job, streamingId)} />
+                  <b>{w.bot.name}</b>
+                  <span className="bot-status-t" key={w.text}>{w.text}</span>
+                </div>
+              ))}
             </div>
           )}
           {isSub ? (
@@ -556,7 +580,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             project={project}
             projects={threadId ? null : bots}
             mentionBots={group ? members : undefined}
-            placeholder={job && ["running", "queued", "waiting", "paused"].includes(job.status) ? undefined : group ? "Schreib an alle, oder @Name für einen Bot" : project ? `Nachricht an ${project.name}` : undefined}
+            placeholder={group ? "Schreib an alle, oder @Name für einen Bot" : working ? undefined : project ? `Nachricht an ${project.name}` : undefined}
             onProject={threadId ? undefined : setNewProject}
             projectFileItems={
               wsFiles.length
@@ -602,6 +626,8 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             filesVersion={filesVersion}
             terminal={terminal}
             box={box}
+            screen={{ active: screen.active, frame: screen.frame }}
+            botScreen={Boolean(project?.screen)}
             browser={browser}
             job={job}
             checkpoints={data?.checkpoints ?? []}

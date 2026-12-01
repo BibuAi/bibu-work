@@ -73,7 +73,7 @@ function Row({ e, active, unread, busy, items, onOpen, onContext }: { e: Entry; 
       ? status === "waiting"
         ? "wartet auf deine Freigabe"
         : "pausiert"
-      : e.t?.preview || (e.kind === "dm" ? e.bot.label || (e.bot.primary ? "Haupt-Bot" : "Schreib eine Nachricht") : e.t.topic || e.members.map((m) => m.name).join(", "));
+      : e.t?.preview || (e.kind === "dm" ? e.bot.label || "Schreib eine Nachricht" : e.t.topic || e.members.map((m) => m.name).join(", "));
   const avatar =
     e.kind === "dm" ? (
       <BotAvatar bot={e.bot} size={38} />
@@ -92,7 +92,6 @@ function Row({ e, active, unread, busy, items, onOpen, onContext }: { e: Entry; 
       <span className="row-main">
         <span className="row-top">
           <span className="row-title">{title}</span>
-          {e.kind === "dm" && e.bot.primary && <span className="row-badge">Haupt</span>}
           {e.t?.pinned && <Icon name="pin" className="row-pin" />}
           <span className="row-time">{e.t && !working ? relTime(e.t.lastActivityAt) : ""}</span>
         </span>
@@ -178,7 +177,7 @@ export function Sidebar() {
       const members = t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => Boolean(b));
       out.push({ key: t.id, kind: "chat", t, members });
     }
-    const pinned = (e: Entry) => (e.kind === "dm" ? e.bot.pinned || e.bot.primary : e.t.pinned);
+    const pinned = (e: Entry) => (e.kind === "dm" ? e.bot.pinned : e.t.pinned);
     return out.sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || entryTime(b).localeCompare(entryTime(a)));
   }, [threads, bots, sleepingIds]);
 
@@ -198,12 +197,8 @@ export function Sidebar() {
     { label: "Neuer Chat mit Bot", icon: "plus", onClick: () => setNewChat({ preset: [b.id] }) },
     { sep: true },
     { label: "Bearbeiten", icon: "edit", onClick: () => setBotDialog({ bot: b }) },
-    ...(!b.primary
-      ? [
-          { label: b.pinned ? "Lospinnen" : "Anpinnen", icon: "pin" as const, onClick: () => void patch(`/bots/${b.id}`, { pinned: !b.pinned }).then(() => reloadProjects()) },
-          { label: "Ausblenden", icon: "eye" as const, onClick: () => void patch(`/bots/${b.id}`, { hidden: true }).then(() => reloadProjects()) },
-        ]
-      : []),
+    { label: b.pinned ? "Lospinnen" : "Anpinnen", icon: "pin", onClick: () => void patch(`/bots/${b.id}`, { pinned: !b.pinned }).then(() => reloadProjects()) },
+    { label: "Ausblenden", icon: "eye", onClick: () => void patch(`/bots/${b.id}`, { hidden: true }).then(() => reloadProjects()) },
   ];
   const hiddenBots = bots.filter((b) => b.hidden);
 

@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { jobs, projects, threads } from "@bibu/db";
+import { inbox, jobs, projects, threads } from "@bibu/db";
 import { bus } from "../../bus";
 import { threadDTO } from "../../services/dto";
 import { db } from "../../db";
 import { defineTool, type ToolContext } from "../types";
-import { createChat, getBot, getBots, listBots, matchBot, mentionedBots, setPreview } from "../../services/bots";
+import { createChat, dmFor, getBot, listBots, matchBot, setPreview } from "../../services/bots";
 import { notify } from "../../services/notify";
 import { addMessage } from "../../agent/threads";
-import { createJob, queueTurns, activeJob } from "../../agent/jobs";
+import { activeJobFor, createJob, startBotTurn } from "../../agent/jobs";
 
 // Bots work as a team: they write to the chats they are in (send_message is the only way to say
 // something), start chats with other Bots, create and change Bots, and hand parts of a task to
@@ -16,6 +16,9 @@ import { createJob, queueTurns, activeJob } from "../../agent/jobs";
 
 const COLORS = ["ink", "blue", "lila", "mint", "coral", "sun"] as const;
 const EYES = ["square", "round", "happy", "wide", "sleepy"] as const;
+const SHAPES = ["ball", "cube", "capsule", "blob", "egg"] as const;
+const ACCESSORIES = ["none", "antenna", "cap", "crown", "headphones", "sprout", "bow"] as const;
+const LOOK_HELP = "Farben: ink (schwarz), blue, lila, mint, coral, sun (gelb). Augen: square (eckig), round (rund), happy (oval), wide (breit), sleepy (müde). Form: ball (Kugel), cube (Würfel), capsule (Kapsel), blob (Klecks), egg (Ei). Zubehör: none, antenna (Antenne), cap (Kappe), crown (Krone), headphones (Kopfhörer), sprout (Spross), bow (Schleife).";
 
 function changed(userId: string) {
   bus.user(userId, { type: "projects.changed" });
@@ -50,7 +53,7 @@ export const listBotsTool = defineTool({
     const lines = bots.map((b) => {
       const work = running.filter((r) => r.botId === b.id);
       const state = work.length ? work.map((w) => `${w.status === "running" ? "arbeitet an" : w.status === "waiting" ? "wartet auf Freigabe bei" : "pausiert bei"} „${w.title}“`).join("; ") : "frei";
-      return `- ${b.name}${b.id === ctx.botId ? " (du)" : ""}${b.primary ? " [Haupt-Bot]" : ""}${b.label ? `, ${b.label}` : ""}: ${state}${b.instructions.trim() ? `\n  Aufgabe: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 240)}` : ""}`;
+      return `- ${b.name}${b.id === ctx.botId ? " (du)" : ""}${b.label ? `, ${b.label}` : ""}: ${state}${b.instructions.trim() ? `\n  Aufgabe: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 240)}` : ""}`;
     });
     const rows = await db.select().from(threads).where(eq(threads.userId, ctx.userId));
     const chats = rows.filter((t) => ctx.botId && t.botIds.includes(ctx.botId) && t.kind === "chat");
@@ -75,23 +78,49 @@ export const sendMessageTool = defineTool({
     if (!chat) return { output: `Keinen Chat „${input.chat}“ gefunden, in dem du bist. Mit list_bots siehst du deine Chats.`, isError: true };
     if (chat.kind === "sub") return { output: "Als Subagent schreibst du keine Nachrichten. Gib dein Ergebnis am Ende als normalen Text.", isError: true };
     const same = chat.id === ctx.threadId;
-    await addMessage({ userId: ctx.userId, threadId: chat.id, jobId: same ? ctx.jobId : null, botId: ctx.botId, role: "assistant", kind: "say", parts: [{ type: "text", text: input.text }] });
+    const said = await addMessage({ userId: ctx.userId, threadId: chat.id, jobId: same ? ctx.jobId : null, botId: ctx.botId, role: "assistant", kind: "say", parts: [{ type: "text", text: input.text }] });
     const bot = ctx.botId ? await getBot(ctx.userId, ctx.botId) : null;
     await setPreview(ctx.userId, chat.id, `${bot?.name ?? "Bot"}: ${input.text}`);
-    // In another chat, the Bots named there answer.
-    if (!same && chat.botIds.length > 1) {
-      const members = await getBots(ctx.userId, chat.botIds);
-      const named = mentionedBots(input.text, members).filter((b) => b.id !== ctx.botId);
-      if (named.length) {
-        if (await activeJob(chat.id)) await queueTurns(ctx.userId, chat.id, named.map((b) => b.id));
-        else {
-          const [first, ...rest] = named;
-          if (rest.length) await queueTurns(ctx.userId, chat.id, rest.map((b) => b.id));
-          if (first) await createJob({ userId: ctx.userId, threadId: chat.id, kind: "chat", title: input.text.slice(0, 80), botId: first.id });
-        }
-      }
-    }
+    // Bots named with @Name in that chat read it right away.
+    const { wakeMentioned } = await import("../../agent/turns");
+    const woke = await wakeMentioned(ctx.userId, chat.id, ctx.botId, said.id, input.text);
+    void woke;
     return { output: same ? "Gesendet." : `Gesendet in „${chat.title}“.`, summary: input.text.slice(0, 80) };
+  },
+});
+
+export const messageBotTool = defineTool({
+  name: "message_bot",
+  category: "core",
+  description:
+    "Schreibt einem anderen Bot direkt, in seinen privaten Chat (der Nutzer sieht dort mit, was ihr euch schreibt). Er arbeitet die Nachricht mit seinen Werkzeugen ab, seine Antwort kommt hier bei dir an. Beschreib Aufgaben vollständig, er kennt diesen Chat nicht.",
+  schema: z.object({ bot: z.string().min(1).describe("Name des Bots"), text: z.string().trim().min(2).max(20_000) }),
+  label: (i) => `an ${i.bot}`,
+  async execute(input, ctx) {
+    const all = await listBots(ctx.userId);
+    const target = matchBot(all, input.bot.replace(/^@/, ""));
+    if (!target) return { output: `Keinen Bot „${input.bot}“ gefunden. Es gibt: ${all.map((b) => b.name).join(", ")}.`, isError: true };
+    if (target.id === ctx.botId) return { output: "Das bist du selbst.", isError: true };
+    const from = ctx.botId ? await getBot(ctx.userId, ctx.botId) : null;
+    const dm = await dmFor(ctx.userId, target);
+    const m = await addMessage({ userId: ctx.userId, threadId: dm.id, role: "user", kind: "bot", botId: from?.id ?? null, parts: [{ type: "text", text: input.text }] });
+    await setPreview(ctx.userId, dm.id, `${from?.name ?? "Bot"}: ${input.text}`);
+    // Visible where the asking Bot is, too.
+    await addMessage({
+      userId: ctx.userId,
+      threadId: ctx.threadId,
+      jobId: ctx.jobId,
+      role: "assistant",
+      kind: "notice",
+      parts: [{ type: "notice", kind: "botmsg", text: input.text, threadId: dm.id, from: from?.id, to: target.id }],
+    });
+    const running = await activeJobFor(dm.id, target.id);
+    if (running) {
+      await db.insert(inbox).values({ userId: ctx.userId, threadId: dm.id, jobId: running.id, messageId: m.id, text: input.text });
+      return { output: `${target.name} arbeitet gerade; er liest die Nachricht am nächsten Prüfpunkt. Eine Antwort kommt nicht automatisch zurück.`, summary: `an ${target.name}` };
+    }
+    await createJob({ userId: ctx.userId, threadId: dm.id, kind: "chat", title: `Nachricht von ${from?.name ?? "einem Bot"}`, botId: target.id, replyTo: from ? `${ctx.threadId}:${from.id}` : null });
+    return { output: `Gesendet. ${target.name} antwortet hier, sobald er fertig ist; du musst nicht warten.`, summary: `an ${target.name}` };
   },
 });
 
@@ -117,9 +146,8 @@ export const createChatTool = defineTool({
     const t = await createChat({ userId: ctx.userId, bot: self, kind: "chat", title: input.title, topic: input.topic, createdByBot: self.id, extraBotIds: extra.map((b) => b.id) });
     await addMessage({ userId: ctx.userId, threadId: t.id, botId: self.id, role: "assistant", kind: "say", parts: [{ type: "text", text: input.message }] });
     await setPreview(ctx.userId, t.id, `${self.name}: ${input.message}`);
-    const [first, ...rest] = extra;
-    if (rest.length) await queueTurns(ctx.userId, t.id, rest.map((b) => b.id));
-    if (first) await createJob({ userId: ctx.userId, threadId: t.id, kind: "chat", title: input.title, botId: first.id });
+    // All Bots of the new chat read the first message at once.
+    for (const b of extra) await startBotTurn(ctx.userId, t.id, b.id, input.title);
     await addMessage({
       userId: ctx.userId,
       threadId: ctx.threadId,
@@ -137,13 +165,15 @@ export const createBotTool = defineTool({
   name: "create_bot",
   category: "core",
   description:
-    "Legt einen neuen Bot an: mit Name, Rolle, Aufgabe und Regeln (seine dauerhaften Anweisungen), Farbe und Augen. Er bekommt eine eigene VM und einen privaten Chat mit dem Nutzer. Nutze es, wenn eine Aufgabe dauerhaft einen eigenen Zuständigen braucht und der Nutzer das möchte.",
+    "Legt einen neuen Bot an: mit Name, Rolle, Aufgabe und Regeln (seine dauerhaften Anweisungen) und Aussehen (Farbe, Augen, Form, Zubehör). Gib jedem Bot ein Aussehen, das zu seiner Rolle passt. Er bekommt eine eigene VM und einen privaten Chat mit dem Nutzer. Nutze es, wenn eine Aufgabe dauerhaft einen eigenen Zuständigen braucht und der Nutzer das möchte. " + LOOK_HELP,
   schema: z.object({
     name: z.string().trim().min(1).max(120),
     label: z.string().trim().max(60).default(""),
     instructions: z.string().max(20_000).default(""),
     color: z.enum(COLORS).default("blue"),
     eyes: z.enum(EYES).default("square"),
+    shape: z.enum(SHAPES).default("ball"),
+    accessory: z.enum(ACCESSORIES).default("none"),
   }),
   label: (i) => i.name,
   async execute(input, ctx) {
@@ -151,7 +181,7 @@ export const createBotTool = defineTool({
     if (matchBot(all, input.name)) return { output: `Es gibt schon einen Bot „${input.name}“.`, isError: true };
     const [b] = await db
       .insert(projects)
-      .values({ userId: ctx.userId, name: input.name, label: input.label, instructions: input.instructions, color: input.color, eyes: input.eyes })
+      .values({ userId: ctx.userId, name: input.name, label: input.label, instructions: input.instructions, color: input.color, eyes: input.eyes, shape: input.shape, accessory: input.accessory })
       .returning();
     if (!b) return { output: "Anlegen fehlgeschlagen.", isError: true };
     changed(ctx.userId);
@@ -163,7 +193,7 @@ export const updateBotTool = defineTool({
   name: "update_bot",
   category: "core",
   description:
-    "Ändert das Profil eines Bots, ohne bot deins: Name, Rolle (kurze Beschreibung), Aufgabe und Regeln (dauerhafte Anweisungen, ersetzt die bisherigen vollständig), Farbe oder Augenform. Farben: ink (schwarz), blue, lila, mint, coral, sun (gelb). Augen: square (eckig), round (rund), happy (oval), wide (breit), sleepy (müde).",
+    "Ändert das Profil eines Bots, ohne bot deins: Name, Rolle (kurze Beschreibung), Aufgabe und Regeln (dauerhafte Anweisungen, ersetzt die bisherigen vollständig), Farbe oder Aussehen. " + LOOK_HELP,
   schema: z.object({
     bot: z.string().optional().describe("Name eines anderen Bots"),
     name: z.string().trim().min(1).max(120).optional(),
@@ -171,6 +201,8 @@ export const updateBotTool = defineTool({
     instructions: z.string().max(20_000).optional(),
     color: z.enum(COLORS).optional(),
     eyes: z.enum(EYES).optional(),
+    shape: z.enum(SHAPES).optional(),
+    accessory: z.enum(ACCESSORIES).optional(),
   }),
   label: (i) => [i.bot, i.name && `Name ${i.name}`, i.label !== undefined && "Rolle", i.instructions !== undefined && "Aufgabe", i.color && "Farbe", i.eyes && "Augen"].filter(Boolean).join(", ") || "Profil",
   async execute(input, ctx) {
@@ -182,6 +214,8 @@ export const updateBotTool = defineTool({
     if (input.instructions !== undefined) patch.instructions = input.instructions;
     if (input.color !== undefined) patch.color = input.color;
     if (input.eyes !== undefined) patch.eyes = input.eyes;
+    if (input.shape !== undefined) patch.shape = input.shape;
+    if (input.accessory !== undefined) patch.accessory = input.accessory;
     if (!Object.keys(patch).length) return { output: "Nichts zu ändern angegeben.", isError: true };
     const [updated] = await db
       .update(projects)
@@ -202,7 +236,7 @@ export const updateBotTool = defineTool({
     }
     changed(ctx.userId);
     const what = Object.keys(patch)
-      .map((k) => ({ name: "Name", label: "Rolle", instructions: "Aufgabe", color: "Farbe", eyes: "Augen" })[k])
+      .map((k) => ({ name: "Name", label: "Rolle", instructions: "Aufgabe", color: "Farbe", eyes: "Augen", shape: "Form", accessory: "Zubehör" })[k])
       .join(", ");
     return { output: `Gespeichert für ${updated.name}: ${what}.`, summary: `${updated.name}: ${what}` };
   },
@@ -218,7 +252,6 @@ export const deleteBotTool = defineTool({
   async execute(input, ctx) {
     const target = matchBot(await listBots(ctx.userId), input.bot.replace(/^@/, ""));
     if (!target) return { output: `Keinen Bot „${input.bot}“ gefunden.`, isError: true };
-    if (target.primary) return { output: "Der Haupt-Bot lässt sich nicht löschen.", isError: true };
     if (target.id === ctx.botId) return { output: "Du kannst dich nicht selbst löschen.", isError: true };
     const { deleteBot } = await import("../../services/bot-delete");
     await deleteBot(ctx.userId, target.id);

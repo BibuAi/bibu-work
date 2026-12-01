@@ -13,6 +13,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { botColor, eyeShape } from '@/lib/bots';
+import { botAccessory } from '@/lib/botshapes';
+import Svg from 'react-native-svg';
+import { BotShapes } from '@/components/bot-face';
 
 // Bibu, the BibuWork character: a flat ball with two rounded square eyes on its surface.
 // The head turns in 3D (yaw/pitch), so the eyes slide over the sphere and foreshorten towards the
@@ -93,10 +96,15 @@ export function BibuLogo({
   mood = 'idle',
   color,
   eyes,
+  shape: bodyShape,
+  accessory,
 }: {
   size?: number;
   animate?: boolean;
   mood?: BibuMood;
+  /** A Bot's body shape and accessory (lib/botshapes.ts). */
+  shape?: string | null;
+  accessory?: string | null;
   /** A Bot's colour id (lib/bots.ts); the logo's colours by default. */
   color?: string | null;
   /** A Bot's eye shape id; the logo's rounded squares by default. */
@@ -105,6 +113,7 @@ export function BibuLogo({
   const dark = useColorScheme() === 'dark';
   const c = color ? botColor(color, dark) : PALETTE[dark ? 'dark' : 'light'];
   const shape = eyeShape(eyes);
+  const hasAcc = botAccessory(accessory).pieces.length > 0;
   const r = size / 2;
   const yaw = useSharedValue(REST_YAW);
   const pitch = useSharedValue(REST_PITCH);
@@ -197,7 +206,12 @@ export function BibuLogo({
   return (
     <View style={{ width: size, height: size }}>
       <Animated.View style={[{ width: size, height: size }, body]}>
-        <View style={[s.ball, { width: size, height: size, borderRadius: r, backgroundColor: c.ball }]}>
+        {/* The body (and accessory) as SVG; the eyes move on top of it. Without an accessory the
+            body fills the box like the round logo did. */}
+        <Svg width={size} height={size} viewBox={hasAcc ? '0 0 100 100' : '4 4 92 92'} style={StyleSheet.absoluteFill}>
+          <BotShapes bot={{ color: color ?? 'ink', eyes: eyes ?? 'square', shape: bodyShape ?? 'ball', accessory: accessory ?? 'none' }} ball={c.ball} eye={c.eye} noEyes />
+        </Svg>
+        <View style={[{ width: size, height: size }, hasAcc && { transform: [{ translateY: size * 0.06 }, { scale: 0.7728 }] }]}>
           {[
             { side: -1, style: left },
             { side: 1, style: right },
@@ -220,7 +234,6 @@ export function BibuLogo({
 }
 
 const s = StyleSheet.create({
-  ball: { overflow: 'hidden' },
   eye: { position: 'absolute' },
   arc: { position: 'absolute', borderBottomWidth: 0, backgroundColor: 'transparent' },
 });

@@ -15,7 +15,7 @@ function BotPick({ bot, on, onToggle, home }: { bot: BotDTO; on: boolean; onTogg
       <BotAvatar bot={bot} size={30} />
       <span className="bot-pick-t">
         <span className="bot-pick-n">{bot.name}</span>
-        <span className="bot-pick-s">{home ? "Startet den Chat" : bot.label || (bot.primary ? "Haupt-Bot" : "Bot")}</span>
+        <span className="bot-pick-s">{home ? "Startet den Chat" : bot.label || "Bot"}</span>
       </span>
       <span className="bot-pick-c">{on && <Icon name="check" />}</span>
     </button>

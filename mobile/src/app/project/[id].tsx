@@ -28,15 +28,6 @@ export default function ProjectPage() {
     }
   };
 
-  const makePrimary = async () => {
-    try {
-      await api(`/bots/${id}`, { method: 'PATCH', body: { primary: true } });
-      haptic.success();
-      await reload().catch(() => {});
-    } catch (e) {
-      Alert.alert('Fehler', e instanceof Error ? e.message : String(e));
-    }
-  };
 
   const edit = () => {
     haptic.tap();
@@ -86,9 +77,9 @@ export default function ProjectPage() {
         style={{ backgroundColor: C.grouped }}
         contentContainerStyle={s.content}>
         <View style={s.hero}>
-          <BibuLogo size={84} color={project.color} eyes={project.eyes} />
+          <BibuLogo size={84} color={project.color} eyes={project.eyes} shape={project.shape} accessory={project.accessory} />
           <Text style={s.heroName}>{project.name}</Text>
-          <Text style={s.muted}>{project.label || (project.primary ? 'Haupt-Bot' : 'Bot')}</Text>
+          <Text style={s.muted}>{project.label || 'Bot'}</Text>
         </View>
         {project.private && (
           <View style={s.privateRow}>
@@ -136,13 +127,8 @@ export default function ProjectPage() {
             <SymbolView name="pencil" size={18} tintColor={C.accent} />
             <Text style={[s.actionText, { color: C.accent }]}>Aussehen, Name und Aufgabe bearbeiten</Text>
           </Pressable>
-          {!project.primary && (
+          {(
             <>
-              <View style={s.sep} />
-              <Pressable onPress={makePrimary} style={({ pressed }) => [s.action, pressed && { backgroundColor: C.fillStrong }]}>
-                <SymbolView name="star" size={18} tintColor={C.accent} />
-                <Text style={[s.actionText, { color: C.accent }]}>Zum Haupt-Bot machen</Text>
-              </Pressable>
               <View style={s.sep} />
               <Pressable onPress={remove} style={({ pressed }) => [s.action, pressed && { backgroundColor: C.fillStrong }]}>
                 <SymbolView name="trash" size={18} tintColor={C.red} />

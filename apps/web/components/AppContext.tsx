@@ -11,7 +11,6 @@ import type { BotDTO, JobDTO, Me, NotificationDTO, ProjectDTO, ThreadDTO, UserEv
 export function sortBots(list: BotDTO[]): BotDTO[] {
   return [...list].sort(
     (a, b) =>
-      Number(b.primary) - Number(a.primary) ||
       Number(b.pinned) - Number(a.pinned) ||
       (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9) ||
       a.createdAt.localeCompare(b.createdAt),

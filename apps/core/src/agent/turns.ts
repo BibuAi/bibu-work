@@ -1,10 +1,10 @@
 import { and, desc, eq, gt } from "drizzle-orm";
-import { inbox, jobs, messages, threads } from "@bibu/db";
+import { inbox, jobs, messages } from "@bibu/db";
 import type { MessagePart } from "@bibu/shared";
 import { db } from "../db";
 import { log } from "../log";
 import { getBot, getBots, mentionedBots } from "../services/bots";
-import { activeJob, createJob, queueTurns } from "./jobs";
+import { activeJobFor, createJob, startBotTurn } from "./jobs";
 import { addMessage, getThread } from "./threads";
 
 // What happens after a Bot finished its turn: in a group chat the Bots it named with @Name answer
@@ -67,7 +67,7 @@ async function replyToAsker(userId: string, job: typeof jobs.$inferSelect, statu
       ? (await finalText(job.id)) || "(Fertig, ohne Antworttext.)"
       : `Konnte den Auftrag nicht abschließen (${status === "failed" ? `Fehler: ${job.error ?? "unbekannt"}` : "abgebrochen"}).`;
   const parts: MessagePart[] = [{ type: "text", text }];
-  const running = await activeJob(threadId);
+  const running = await activeJobFor(threadId, asker.id);
   if (running) {
     const m = await addMessage({ userId, threadId, jobId: running.id, role: "user", kind: "bot", botId: from?.id ?? null, parts });
     await db.insert(inbox).values({ userId, threadId, jobId: running.id, messageId: m.id, text });
@@ -82,26 +82,25 @@ export async function afterTurn(userId: string, jobId: string, status: "paused" 
   try {
     const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
     if (!job) return;
+    // A Bot that was written to directly (message_bot) answers the Bot that asked.
     await replyToAsker(userId, job, status);
-    const thread = await getThread(userId, job.threadId);
-    if (!thread) return;
-    if (status !== "done") {
-      if (thread.turnQueue.length) await db.update(threads).set({ turnQueue: [] }).where(eq(threads.id, thread.id));
-      return;
-    }
-    if (thread.botIds.length > 1) {
-      const me = job.botId ?? thread.projectId;
-      const members = await getBots(userId, thread.botIds);
-      const named = mentionedBots(await finalText(job.id), members).filter((b) => b.id !== me);
-      if (named.length && (await chainLength(thread.id)) < MAX_CHAIN) await queueTurns(userId, thread.id, named.map((b) => b.id));
-    }
-    const fresh = await getThread(userId, thread.id);
-    if (!fresh?.turnQueue.length || (await activeJob(fresh.id))) return;
-    const [next, ...rest] = fresh.turnQueue;
-    await db.update(threads).set({ turnQueue: rest }).where(eq(threads.id, fresh.id));
-    if (!next || !fresh.botIds.includes(next)) return;
-    await createJob({ userId, threadId: fresh.id, kind: "chat", title: job.title, botId: next });
   } catch (err) {
-    log.warn({ err, jobId }, "Nächster Zug im Chat fehlgeschlagen");
+    log.warn({ err, jobId }, "Antwort an den fragenden Bot fehlgeschlagen");
   }
+}
+
+/** A Bot wrote in a chat: the Bots named there with @Name get it right away (they start, or read it
+ *  at their next checkpoint). Bots handing over to each other stop after MAX_CHAIN turns. */
+export async function wakeMentioned(userId: string, threadId: string, fromBotId: string | null, messageId: string, text: string): Promise<string[]> {
+  const thread = await getThread(userId, threadId);
+  if (!thread || thread.botIds.length < 2) return [];
+  const members = await getBots(userId, thread.botIds);
+  const named = mentionedBots(text, members).filter((b) => b.id !== fromBotId);
+  if (!named.length || (await chainLength(threadId)) >= MAX_CHAIN) return [];
+  for (const b of named) {
+    const running = await activeJobFor(threadId, b.id);
+    if (running) await db.insert(inbox).values({ userId, threadId, jobId: running.id, messageId, text });
+    else await startBotTurn(userId, threadId, b.id, text.slice(0, 80));
+  }
+  return named.map((b) => b.name);
 }

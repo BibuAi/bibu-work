@@ -7,6 +7,7 @@ import { BibuLogo } from '@/components/bibu-logo';
 import { BotFace } from '@/components/bot-face';
 import { api } from '@/lib/api';
 import { BOT_COLORS, EYE_SHAPES } from '@/lib/bots';
+import { BOT_ACCESSORIES, BOT_SHAPES } from '@/lib/botshapes';
 import { useData } from '@/lib/data';
 import { haptic } from '@/lib/haptics';
 import { useNav } from '@/lib/nav';
@@ -26,6 +27,8 @@ export default function BotForm() {
   const [instructions, setInstructions] = useState(existing?.instructions ?? '');
   const [color, setColor] = useState(existing?.color ?? BOT_COLORS.find((c) => c.id !== 'ink' && !used.has(c.id))?.id ?? 'blue');
   const [eyes, setEyes] = useState(existing?.eyes ?? 'square');
+  const [shape, setShape] = useState(existing?.shape ?? 'ball');
+  const [accessory, setAccessory] = useState(existing?.accessory ?? 'none');
   const [priv, setPriv] = useState(existing?.private ?? false);
   const [screen, setScreen] = useState(existing?.screen ?? false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +40,7 @@ export default function BotForm() {
     }
     setBusy(true);
     try {
-      const body = { name: name.trim(), label: label.trim(), color, eyes, instructions, screen };
+      const body = { name: name.trim(), label: label.trim(), color, eyes, shape, accessory, instructions, screen };
       const b = existing
         ? await api<BotDTO>(`/bots/${existing.id}`, { method: 'PATCH', body })
         : await api<BotDTO>('/bots', { body: { ...body, private: priv } });
@@ -66,7 +69,7 @@ export default function BotForm() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive">
         <View style={s.face}>
-          <BibuLogo size={88} color={color} eyes={eyes} mood={busy ? 'busy' : 'idle'} />
+          <BibuLogo size={96} color={color} eyes={eyes} shape={shape} accessory={accessory} mood={busy ? 'busy' : 'idle'} />
         </View>
 
         <Text style={s.head}>Farbe</Text>
@@ -81,7 +84,7 @@ export default function BotForm() {
                 setColor(c.id);
               }}
               style={[s.swatch, color === c.id && s.on]}>
-              <BotFace bot={{ color: c.id, eyes }} size={38} />
+              <BotFace bot={{ color: c.id, eyes, shape }} size={38} />
             </Pressable>
           ))}
         </View>
@@ -96,8 +99,40 @@ export default function BotForm() {
                 setEyes(e.id);
               }}
               style={[s.eye, eyes === e.id && s.on]}>
-              <BotFace bot={{ color, eyes: e.id }} size={24} />
+              <BotFace bot={{ color, eyes: e.id, shape }} size={24} />
               <Text style={[s.eyeText, eyes === e.id && s.eyeTextOn]}>{e.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        <Text style={s.head}>Form</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.eyeRow} style={s.eyeScroll}>
+          {BOT_SHAPES.map((sh) => (
+            <Pressable
+              key={sh.id}
+              onPress={() => {
+                haptic.select();
+                setShape(sh.id);
+              }}
+              style={[s.eye, shape === sh.id && s.on]}>
+              <BotFace bot={{ color, eyes, shape: sh.id }} size={24} />
+              <Text style={[s.eyeText, shape === sh.id && s.eyeTextOn]}>{sh.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        <Text style={s.head}>Zubehör</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.eyeRow} style={s.eyeScroll}>
+          {BOT_ACCESSORIES.map((ac) => (
+            <Pressable
+              key={ac.id}
+              onPress={() => {
+                haptic.select();
+                setAccessory(ac.id);
+              }}
+              style={[s.eye, accessory === ac.id && s.on]}>
+              <BotFace bot={{ color, eyes, shape, accessory: ac.id }} size={26} />
+              <Text style={[s.eyeText, accessory === ac.id && s.eyeTextOn]}>{ac.name}</Text>
             </Pressable>
           ))}
         </ScrollView>

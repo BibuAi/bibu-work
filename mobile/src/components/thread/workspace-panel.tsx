@@ -3,10 +3,11 @@ import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, authHeaders, fileUrl, subscribe } from '@/lib/api';
+import { useData } from '@/lib/data';
 import { openFile, openWorkspaceFile } from '@/lib/files';
 import { bytes, relTime, usd } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -26,12 +27,13 @@ import type {
 // the agent's browser and the job's checkpoints. Swipe left in a chat to open it. It starts with an
 // overview; views open as tabs that can be closed again.
 
-type Tab = 'files' | 'terminal' | 'browser' | 'job';
+type Tab = 'files' | 'terminal' | 'screen' | 'browser' | 'job';
 type Browser = { url: string; title: string; fileId: string | null } | null;
 
 const VIEWS: Record<Tab, { title: string; icon: Parameters<typeof SymbolView>[0]['name']; text: string }> = {
   files: { title: 'Dateien', icon: 'folder', text: 'Dateien des Chats ansehen und hochladen' },
-  terminal: { title: 'Terminal', icon: 'terminal', text: 'Live Ausgabe der Befehle in der Box' },
+  terminal: { title: 'Konsole', icon: 'terminal', text: 'Die Shell der VM des Bots: mitlesen und selbst Befehle ausführen' },
+  screen: { title: 'Bildschirm', icon: 'display', text: 'Der Desktop der VM, wenn der Bot einen Bildschirm hat' },
   browser: { title: 'Browser', icon: 'safari', text: 'Was Bibu gerade im Browser sieht' },
   job: { title: 'Prüfpunkte', icon: 'checklist', text: 'Schritte, Kosten und Prüfpunkte' },
 };
@@ -91,6 +93,12 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
   const [checkpoints, setCheckpoints] = useState<CheckpointDTO[]>([]);
   const [browser, setBrowser] = useState<Browser>(null);
   const [uploading, setUploading] = useState(false);
+  const [cmd, setCmd] = useState('');
+  const [running, setRunning] = useState(false);
+  const [screen, setScreen] = useState<{ active: boolean; frame: string | null }>({ active: false, frame: null });
+  const [screenError, setScreenError] = useState<string | null>(null);
+  const { threads, bots } = useData();
+  const home = bots.find((b) => b.id === threads.find((t) => t.id === threadId)?.projectId) ?? null;
   const termRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const loadFiles = useCallback(
@@ -127,6 +135,12 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
           switch (ev.type) {
             case 'terminal':
               setLines((prev) => [...prev, ev as unknown as TerminalLine].slice(-2000));
+              break;
+            case 'screen.frame':
+              setScreen((sc) => ({ ...sc, frame: String(ev.data ?? '') }));
+              break;
+            case 'screen.state':
+              setScreen((sc) => ({ ...sc, active: Boolean(ev.active) }));
               break;
             case 'box.status':
               setBox(ev.status as 'running' | 'starting' | 'stopped');
@@ -171,6 +185,31 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
     }
   };
 
+  const runCommand = async () => {
+    const c = cmd.trim();
+    if (!c || running) return;
+    haptic.tap();
+    setRunning(true);
+    setCmd('');
+    try {
+      await api(`/threads/${threadId}/console`, { body: { command: c } });
+    } catch (e) {
+      Alert.alert('Befehl fehlgeschlagen', e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const toggleScreen = async () => {
+    haptic.tap();
+    try {
+      setScreenError(null);
+      await api(`/threads/${threadId}/screen/${screen.active ? 'stop' : 'start'}`, { body: {} });
+    } catch (e) {
+      setScreenError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const stopBox = () =>
     Alert.alert('Box stoppen?', 'Laufende Befehle werden beendet. Die Dateien bleiben erhalten.', [
       { text: 'Abbrechen', style: 'cancel' },
@@ -185,12 +224,14 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
     ]);
 
   const fileCount = entries?.filter((e) => e.type === 'file').length ?? 0;
-  const live = (t: Tab) => (t === 'terminal' ? box === 'running' : t === 'browser' ? Boolean(browser) : t === 'job' ? job?.status === 'running' : false);
+  const live = (t: Tab) => (t === 'terminal' ? box === 'running' : t === 'screen' ? screen.active : t === 'browser' ? Boolean(browser) : t === 'job' ? job?.status === 'running' : false);
   const status = (t: Tab) =>
     t === 'files'
       ? entries === null ? 'Lädt …' : `${fileCount} ${fileCount === 1 ? 'Datei' : 'Dateien'}`
       : t === 'terminal'
-        ? box === 'running' ? 'Box läuft' : box === 'starting' ? 'Box startet' : 'Box gestoppt'
+        ? box === 'running' ? 'VM läuft' : box === 'starting' ? 'VM startet' : 'VM pausiert'
+        : t === 'screen'
+          ? !home?.screen ? 'Kein Bildschirm' : screen.active ? 'Wird übertragen' : 'Bereit'
         : t === 'browser'
           ? browser ? browser.title || browser.url : 'Kein Browser aktiv'
           : job ? `${JOB_LABEL[job.status]} · Schritt ${job.step}` : 'Noch kein Job';
@@ -314,13 +355,47 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
               </Text>
             )}
           </ScrollView>
-          {box === 'running' && (
-            <Pressable onPress={stopBox} style={({ pressed }) => [s.action, { marginTop: 10 }, pressed && { opacity: 0.7 }]}>
-              <SymbolView name="stop.circle" size={16} tintColor={C.red} />
-              <Text style={[s.actionText, { color: C.red }]}>Box stoppen</Text>
-            </Pressable>
-          )}
+          <View style={s.consoleIn}>
+            <Text style={s.prompt}>$</Text>
+            <TextInput
+              value={cmd}
+              onChangeText={setCmd}
+              onSubmitEditing={() => void runCommand()}
+              placeholder={running ? 'läuft …' : 'Befehl in der VM, zum Beispiel ls -la'}
+              placeholderTextColor="#8E8E93"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="send"
+              style={s.consoleInput}
+            />
+            {running ? <ActivityIndicator /> : (
+              <Pressable onPress={() => void runCommand()} hitSlop={8} disabled={!cmd.trim()}>
+                <SymbolView name="arrow.up.circle.fill" size={26} tintColor={cmd.trim() ? C.accent : C.tertiary} />
+              </Pressable>
+            )}
+          </View>
         </View>
+      )}
+
+      {tab === 'screen' && (
+        <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + 30, gap: 12 }]}>
+          {!home?.screen ? (
+            <Idle icon="display" title="Kein Bildschirm" text="Dieser Bot hat keinen Desktop in seiner VM. Du kannst ihn in den Einstellungen des Bots einschalten." />
+          ) : (
+            <>
+              {screen.frame ? (
+                <Image source={{ uri: `data:image/jpeg;base64,${screen.frame}` }} style={s.screenImg} contentFit="contain" />
+              ) : (
+                <Idle icon="display" title={screen.active ? 'Bild kommt gleich' : 'Nicht übertragen'} text="Der Desktop der VM erscheint hier." />
+              )}
+              <Pressable onPress={() => void toggleScreen()} style={({ pressed }) => [s.action, pressed && { opacity: 0.7 }]}>
+                <SymbolView name={screen.active ? 'stop.circle' : 'play.circle'} size={16} tintColor={C.accent} />
+                <Text style={[s.actionText, { color: C.accent }]}>{screen.active ? 'Übertragung beenden' : 'Bildschirm ansehen'}</Text>
+              </Pressable>
+              {screenError && <Text style={{ color: C.red }}>{screenError}</Text>}
+            </>
+          )}
+        </ScrollView>
       )}
 
       {tab === 'browser' && (
@@ -407,6 +482,10 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
 }
 
 const s = StyleSheet.create({
+  consoleIn: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingLeft: 12, paddingRight: 6, height: 46, borderRadius: 14, borderCurve: 'continuous', backgroundColor: '#1C1C1E' },
+  prompt: { fontFamily: 'Menlo', fontSize: 15, fontWeight: '700', color: '#0A84FF' },
+  consoleInput: { flex: 1, fontFamily: 'Menlo', fontSize: 14, color: '#F2F2F7' },
+  screenImg: { width: '100%', aspectRatio: 16 / 10, borderRadius: 12, backgroundColor: '#000' },
   root: { position: 'absolute', top: 0, bottom: 0, right: 0, backgroundColor: C.background, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
   title: { fontSize: 28, fontWeight: '700', color: C.label, letterSpacing: -0.4 },

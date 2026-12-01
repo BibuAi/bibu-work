@@ -6,7 +6,7 @@ import { webFetchTool, webSearchTool } from "./builtin/web";
 import { browserTool } from "./builtin/browser";
 import { exportDocxTool } from "./builtin/output";
 import { rememberTool, scheduleWakeupTool } from "./builtin/agent";
-import { createBotTool, createChatTool, deleteBotTool, listBotsTool, reactTool, sendMessageTool, spawnSubagentsTool, updateBotTool } from "./builtin/bots";
+import { createBotTool, createChatTool, deleteBotTool, listBotsTool, messageBotTool, reactTool, sendMessageTool, spawnSubagentsTool, updateBotTool } from "./builtin/bots";
 import { sendEmailTool } from "./builtin/mail";
 import { screenTool } from "./builtin/screen";
 import { readSkillFileTool, useSkillTool } from "./builtin/skills";
@@ -28,6 +28,7 @@ export const builtinTools: ToolDef[] = [
   rememberTool,
   scheduleWakeupTool,
   listBotsTool,
+  messageBotTool,
   createChatTool,
   createBotTool,
   updateBotTool,
@@ -40,7 +41,7 @@ export const builtinTools: ToolDef[] = [
 ];
 
 /** Subagents only work and report back: no chat messages, no new chats, no subagents of their own. */
-export const notForSubagents = new Set(["send_message", "react", "create_chat", "spawn_subagents", "create_bot", "delete_bot", "schedule_wakeup"]);
+export const notForSubagents = new Set(["send_message", "react", "message_bot", "create_chat", "spawn_subagents", "create_bot", "delete_bot", "schedule_wakeup"]);
 
 const privateBlocked = new Set(["web_fetch", "web_search", "browser", "send_email"]);
 

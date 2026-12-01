@@ -44,6 +44,8 @@ export type ProjectDTO = {
   label: string;
   color: string;
   eyes: string;
+  shape: string;
+  accessory: string;
   primary: boolean;
   pinned: boolean;
   hidden: boolean;
@@ -92,10 +94,14 @@ export type NoticePart = {
     | 'done'
     | 'wake'
     | 'trigger'
-    | 'thread';
+    | 'thread'
+    | 'botmsg';
   text: string;
   /** For kind "thread": the thread a Bot started from here. */
   threadId?: string;
+  /** For kind "botmsg": a message one Bot (from) wrote directly to another (to). */
+  from?: string;
+  to?: string;
 };
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
 
@@ -188,6 +194,8 @@ export type ThreadDetail = {
   thread: ThreadDTO;
   messages: MessageDTO[];
   job: JobDTO | null;
+  /** Every unfinished job: several Bots can work at once. */
+  jobs?: JobDTO[];
   checkpoints?: CheckpointDTO[];
   files: FileDTO[];
   approvals: ApprovalDTO[];

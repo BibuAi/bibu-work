@@ -219,7 +219,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
     () =>
       [...projects].sort(
         (a, b) =>
-          Number(b.primary) - Number(a.primary) ||
           Number(b.pinned) - Number(a.pinned) ||
           (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9) ||
           a.createdAt.localeCompare(b.createdAt),

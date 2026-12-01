@@ -34,7 +34,7 @@ projectRoutes.post("/", async (c) => {
   const input = await body(c, BotInput);
   const [p] = await db
     .insert(projects)
-    .values({ userId: u.id, name: input.name, instructions: input.instructions, private: input.private, label: input.label, color: input.color, eyes: input.eyes, screen: input.screen })
+    .values({ userId: u.id, name: input.name, instructions: input.instructions, private: input.private, label: input.label, color: input.color, eyes: input.eyes, shape: input.shape, accessory: input.accessory, screen: input.screen })
     .returning();
   if (!p) throw new Error("Bot konnte nicht angelegt werden");
   changed(u.id);
@@ -77,7 +77,6 @@ projectRoutes.delete("/:id", async (c) => {
   const u = c.get("user");
   const p = await own(u.id, c.req.param("id"));
   if (!p) notFound("Bot");
-  if (p.primary) bad("Der Haupt-Bot lässt sich nicht löschen. Mach zuerst einen anderen Bot zum Haupt-Bot.");
   await deleteBot(u.id, p.id, c.req.query("keepFiles") === "1");
   return c.json({ ok: true });
 });

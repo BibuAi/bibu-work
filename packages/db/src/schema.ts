@@ -161,6 +161,8 @@ export const projects = pgTable(
     label: text("label").notNull().default(""),
     color: text("color").notNull().default("blue"),
     eyes: text("eyes").notNull().default("square"),
+    shape: text("shape").notNull().default("ball"),
+    accessory: text("accessory").notNull().default("none"),
     primary: boolean("is_primary").notNull().default(false),
     pinned: boolean("pinned").notNull().default(false),
     hidden: boolean("hidden").notNull().default(false),

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
+import { botAccessory, botShape, type AccessoryPiece } from "@bibu/shared";
 import { eyeShape } from "@/lib/bibu";
 
 // Bibu, the BibuWork character: a flat, single colour ball (like the logo) whose two
@@ -87,9 +88,14 @@ export function Bot({
   lookAt,
   size = 96,
   eyes: eyeShapeId,
+  shape: shapeId,
+  accessory: accessoryId,
   className,
 }: {
   mood?: BotMood;
+  /** Body shape and accessory of a Bot (packages/shared/src/botshapes.ts). */
+  shape?: string;
+  accessory?: string;
   /** Eye shape of a Bot (see EYE_SHAPES), the logo's rounded squares by default. */
   eyes?: string;
   /** Where Bibu should look while typing, in viewport coordinates. */
@@ -313,6 +319,14 @@ export function Bot({
   }, []);
 
   const shape = eyeShape(eyeShapeId);
+  const bodyShape = botShape(shapeId);
+  const acc = botAccessory(accessoryId);
+  const clipId = `bibu-body-${useId().replace(/:/g, "")}`;
+  // The 100 × 100 shapes in the ball's unit frame (radius 1 around the centre).
+  const UNIT = "scale(0.021739) translate(-50 -50)";
+  // With an accessory the body shrinks a little, the same as ACCESSORY_FRAME in 100 × 100.
+  const frame = acc.pieces.length ? "translate(0 0.13) scale(0.84)" : undefined;
+  const pieceStyle = (p: AccessoryPiece) => ({ fill: p.fill === "body" ? "var(--bibu-ball, #17131F)" : (p.fill ?? "none"), stroke: p.stroke === "body" ? "var(--bibu-ball, #17131F)" : p.stroke });
   return (
     <svg
       ref={svg}
@@ -325,14 +339,20 @@ export function Bot({
       onPointerDown={() => (kick.current = { kind: "boop", at: performance.now() })}
       style={{ overflow: "visible", cursor: "pointer", touchAction: "manipulation" }}>
       <defs>
-        <clipPath id="bibu-ball">
-          <circle r="1" />
+        <clipPath id={clipId}>
+          <path d={bodyShape.d} transform={UNIT} />
         </clipPath>
       </defs>
       <g ref={body}>
-        <g clipPath="url(#bibu-ball)">
+        <g transform={frame}>
+        {acc.id === "headphones" && (
+          <g transform={UNIT}>
+            <path d={acc.pieces[0]!.d} fill="none" stroke={acc.pieces[0]!.stroke} strokeWidth={acc.pieces[0]!.width} strokeLinecap="round" />
+          </g>
+        )}
+        <g clipPath={`url(#${clipId})`}>
           {/* Flat, one colour, exactly like the logo. */}
-          <circle r="1" style={{ fill: "var(--bibu-ball, #17131F)" }} />
+          <path d={bodyShape.d} transform={UNIT} style={{ fill: "var(--bibu-ball, #17131F)" }} />
           {([-1, 1] as const).map((side, i) => (
             <g key={side} ref={(el) => void (eyes.current[i] = el)} transform={eyeMatrix(side, REST.yaw, REST.pitch, 1, 0).m}>
               <rect ref={(el) => void (open.current[i] = el)} x={(-EYE * shape.w) / 2} y={(-EYE * shape.h) / 2} width={EYE * shape.w} height={EYE * shape.h} rx={Math.min(EYE * shape.r, (EYE * shape.w) / 2, (EYE * shape.h) / 2)} style={{ fill: "var(--bibu-eye, #FFFFFF)" }} />
@@ -340,6 +360,17 @@ export function Bot({
             </g>
           ))}
         </g>
+        {acc.id === "headphones" && (
+          <g transform={UNIT}>
+            {acc.pieces.slice(1).map((p) => <path key={p.d} d={p.d} style={pieceStyle(p)} />)}
+          </g>
+        )}
+        </g>
+        {acc.id !== "headphones" && (
+          <g transform={UNIT}>
+            {acc.pieces.map((p) => <path key={p.d} d={p.d} style={pieceStyle(p)} strokeWidth={p.width} strokeLinecap="round" />)}
+          </g>
+        )}
       </g>
     </svg>
   );

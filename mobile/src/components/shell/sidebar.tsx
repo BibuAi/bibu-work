@@ -107,7 +107,7 @@ export function Sidebar({ width }: { width: number }) {
       .filter((t) => t.kind === 'chat' && !t.parentThreadId)
       .map<Entry>((t) => ({ key: t.id, kind: 'chat', t, members: t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b) })),
   ];
-  const pinned = (e: Entry) => (e.kind === 'dm' ? e.bot.pinned || e.bot.primary : e.t.pinned);
+  const pinned = (e: Entry) => (e.kind === 'dm' ? e.bot.pinned : e.t.pinned);
   entries.sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || (b.t?.lastActivityAt ?? '').localeCompare(a.t?.lastActivityAt ?? ''));
   const inbox = unread + approvals.length;
   const initial = (me?.user.name || me?.user.email || '?').trim().charAt(0).toUpperCase();
@@ -157,7 +157,7 @@ export function Sidebar({ width }: { width: number }) {
         ? t?.status === 'waiting'
           ? 'wartet auf deine Freigabe'
           : 'pausiert'
-        : t?.preview || (e.kind === 'dm' ? e.bot.label || (e.bot.primary ? 'Haupt-Bot' : 'Schreib eine Nachricht') : e.t.topic || e.members.map((m) => m.name).join(', '));
+        : t?.preview || (e.kind === 'dm' ? e.bot.label || 'Schreib eine Nachricht' : e.t.topic || e.members.map((m) => m.name).join(', '));
     const avatar =
       e.kind === 'dm' ? (
         <BotFace bot={e.bot} size={46} />

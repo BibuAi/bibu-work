@@ -5,7 +5,7 @@ import { db } from "../db";
 import { bus } from "../bus";
 import { threadDTO } from "../services/dto";
 import { createJob } from "../agent/jobs";
-import { ensurePrimaryBot } from "../services/bots";
+import { ensureDefaultBot } from "../services/bots";
 import { addNotice } from "../agent/threads";
 
 export class WorkflowParamError extends Error {}
@@ -20,7 +20,7 @@ export async function startWorkflow(opts: { userId: string; workflowId: string; 
     params[p.key] = v;
   }
   for (const [k, v] of Object.entries(opts.params)) if (!(k in params)) params[k] = v;
-  const home = wf.projectId ?? (await ensurePrimaryBot(opts.userId)).id;
+  const home = wf.projectId ?? (await ensureDefaultBot(opts.userId)).id;
   const [t] = await db
     .insert(threads)
     .values({ userId: opts.userId, projectId: home, botIds: [home], title: wf.name, permissionMode: wf.permissionMode })

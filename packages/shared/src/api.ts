@@ -73,6 +73,8 @@ export const BotInput = ProjectInput.extend({
   label: z.string().trim().max(60).default(""),
   color: BotColorInput.default("blue"),
   eyes: BotEyesInput.default("square"),
+  shape: z.enum(["ball", "cube", "capsule", "blob", "egg"]).default("ball"),
+  accessory: z.enum(["none", "antenna", "cap", "crown", "headphones", "sprout", "bow"]).default("none"),
   screen: z.boolean().default(false),
 });
 
@@ -81,6 +83,8 @@ export const UpdateProjectInput = ProjectInput.omit({ private: true })
     label: z.string().trim().max(60),
     color: BotColorInput,
     eyes: BotEyesInput,
+    shape: z.enum(["ball", "cube", "capsule", "blob", "egg"]),
+    accessory: z.enum(["none", "antenna", "cap", "crown", "headphones", "sprout", "bow"]),
     pinned: z.boolean(),
     hidden: z.boolean(),
     primary: z.literal(true),
