@@ -9,13 +9,12 @@ import { initials, relTime } from "@/lib/format";
 import type { ProjectDTO, ThreadDTO } from "@/lib/types";
 import { useApp, type Wakeup } from "./AppContext";
 import { Icon } from "./Icon";
-import { Menu, useConfirm, type MenuItem } from "./ui";
+import { Menu, useConfirm, useContextMenu, type MenuItem } from "./ui";
+import { DEFAULT_NOTE, useThreadMenu } from "./useThreadMenu";
 import { FormDialog, type FormField } from "./FormDialog";
 import { Resizer } from "./Resizer";
 
 type Form = { title: string; fields: FormField[]; ok: string; submit: (v: Record<string, string>) => Promise<void> };
-
-const DEFAULT_NOTE = "Mach dort weiter, wo du aufgehört hast.";
 
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -36,25 +35,6 @@ function fmtLeft(ms: number): string {
   return `${Math.round(h / 24)} T`;
 }
 
-function sleepTarget(choice: string): Date {
-  const d = new Date();
-  if (choice === "1h") return new Date(Date.now() + 3600_000);
-  if (choice === "4h") return new Date(Date.now() + 4 * 3600_000);
-  if (choice === "abend") {
-    d.setHours(18, 0, 0, 0);
-    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
-    return d;
-  }
-  if (choice === "woche") {
-    d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
-    d.setHours(8, 0, 0, 0);
-    return d;
-  }
-  d.setDate(d.getDate() + 1);
-  d.setHours(8, 0, 0, 0);
-  return d;
-}
-
 type DragProps = {
   dragging: boolean;
   mark: "before" | "after" | null;
@@ -64,12 +44,12 @@ type DragProps = {
   onDragEnd: () => void;
 };
 
-type RowProps = { t: ThreadDTO; free: boolean; active: boolean; unread: boolean; two: boolean; projectName: string; items: MenuItem[]; drag: DragProps };
+type RowProps = { t: ThreadDTO; free: boolean; active: boolean; unread: boolean; two: boolean; projectName: string; items: MenuItem[]; onContext: (e: React.MouseEvent) => void; drag: DragProps };
 
 type Group = "pinned" | "free" | `p:${string}`;
 type DropTarget = { group: Group; id: string | null; after: boolean };
 
-function ThreadRow({ t, free, active, unread, two, projectName, items, drag }: RowProps) {
+function ThreadRow({ t, free, active, unread, two, projectName, items, onContext, drag }: RowProps) {
   const working = t.status === "running";
   const paused = t.status === "paused" || t.status === "waiting";
   const prev = useRef(t.status);
@@ -100,6 +80,7 @@ function ThreadRow({ t, free, active, unread, two, projectName, items, drag }: R
     <div
       className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}${settle ? " settle" : ""}${drag.dragging ? " dragging" : ""}${drag.mark ? ` drop-${drag.mark}` : ""}`}
       draggable
+      onContextMenu={onContext}
       onDragStart={drag.onDragStart}
       onDragOver={drag.onDragOver}
       onDrop={drag.onDrop}
@@ -125,17 +106,18 @@ function ThreadRow({ t, free, active, unread, two, projectName, items, drag }: R
 }
 
 export function Sidebar() {
-  const { me, threads, projects, jobs, setSideOpen, setSearchOpen, openSettings, reloadProjects, toast, prefs, wakeups, reloadWakeups, seen } = useApp();
+  const { me, threads, projects, setSideOpen, setSearchOpen, reloadProjects, toast, prefs, wakeups, seen } = useApp();
   const pathname = usePathname();
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
   const [moreOpen, setMoreOpen] = useState(() => ["/workflows", "/automations", "/extensions", "/monitor"].some((p) => pathname.startsWith(p)));
   const [openProjects, setOpenProjects] = useState<Record<string, boolean>>({});
-  const [wkOpen, setWkOpen] = useState(false);
   const [slOpen, setSlOpen] = useState(false);
   const [bootAt] = useState(() => new Date().toISOString());
   const now = useNow(15_000);
   const { confirm, node: confirmNode } = useConfirm();
+  const tm = useThreadMenu();
+  const ctx = useContextMenu();
 
   const activeId = pathname.startsWith("/t/") ? pathname.slice(3) : null;
   const activeThread = threads.find((t) => t.id === activeId);
@@ -154,8 +136,6 @@ export function Sidebar() {
   }, [wakeups, threads]);
   const pinned = useMemo(() => awake.filter((t) => t.pinned), [awake]);
   const free = useMemo(() => awake.filter((t) => !t.pinned && (flat || !t.projectId)), [awake, flat]);
-  const working = useMemo(() => threads.filter((t) => t.status === "running"), [threads]);
-  const active = useMemo(() => threads.filter((t) => t.status === "running" || t.status === "paused" || t.status === "waiting"), [threads]);
 
   const pName = (t: ThreadDTO) => projects.find((p) => p.id === t.projectId)?.name ?? "Ohne Projekt";
   const isUnread = (t: ThreadDTO) => {
@@ -167,72 +147,6 @@ export function Sidebar() {
   const navTo = (href: string) => {
     router.push(href);
     if (typeof window !== "undefined" && window.innerWidth < 861) setSideOpen(false);
-  };
-
-  const threadMenu = (t: ThreadDTO): MenuItem[] => {
-    const own = wakeups.filter((w) => w.threadId === t.id);
-    const sleepItems: MenuItem[] = own.length
-      ? [
-          {
-            label: "Jetzt aufwecken",
-            icon: "play",
-            onClick: () =>
-              void Promise.all(own.map((w) => post(`/automations/${w.id}/run`))).then(() => {
-                toast(`„${t.title}“ wird geweckt`);
-                setTimeout(() => void reloadWakeups(), 1500);
-              }),
-          },
-          { label: "Nicht mehr schlafen", icon: "x", onClick: () => void Promise.all(own.map((w) => del(`/automations/${w.id}`))).then(() => reloadWakeups()) },
-        ]
-      : [
-          {
-            label: "Schlafen lassen",
-            icon: "moon",
-            onClick: () => {
-              if (t.status === "running") return toast("Dieser Thread arbeitet gerade.");
-              setForm({
-                title: "Schlafen lassen",
-                ok: "Schlafen lassen",
-                fields: [
-                  { key: "when", label: "Wieder melden", type: "select", options: [["1h", "In 1 Stunde"], ["4h", "In 4 Stunden"], ["abend", "Um 18 Uhr"], ["morgen", "Morgen früh um 8 Uhr"], ["woche", "Nächsten Montag um 8 Uhr"]] },
-                  { key: "note", label: "Was dann zu tun ist (optional)", type: "textarea", placeholder: "Zum Beispiel: Prüfe, ob die Antwort vom Vermieter da ist." },
-                ],
-                submit: async (v) => {
-                  const at = sleepTarget(v.when ?? "morgen");
-                  await post("/automations", { kind: "wake", name: `Schläft: ${t.title}`.slice(0, 120), enabled: true, config: { at: at.toISOString(), threadId: t.id, note: v.note?.trim() || DEFAULT_NOTE } });
-                  await reloadWakeups();
-                  toast(`Schläft bis ${at.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`);
-                },
-              });
-            },
-          },
-        ];
-    return [
-      {
-        label: "Umbenennen",
-        icon: "edit",
-        onClick: () => setForm({ title: "Thread umbenennen", ok: "Speichern", fields: [{ key: "title", label: "Titel", value: t.title, required: true }], submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title })) }),
-      },
-      { label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin", onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) },
-      ...sleepItems,
-      { sep: true },
-      { heading: "Verschieben nach" },
-      ...projects.map<MenuItem>((p) => ({ label: p.name, checked: t.projectId === p.id, onClick: () => void patch(`/threads/${t.id}`, { projectId: p.id }).then(() => toast(`Nach „${p.name}“ verschoben`)) })),
-      { label: "Kein Projekt", checked: t.projectId === null, onClick: () => void patch(`/threads/${t.id}`, { projectId: null }) },
-      { sep: true },
-      {
-        label: "Löschen",
-        icon: "trash",
-        danger: true,
-        onClick: () =>
-          confirm("Thread löschen", `„${t.title}“ wird mit allen Nachrichten gelöscht. Dateien in Projekten bleiben erhalten.`, "Löschen", () => {
-            void del(`/threads/${t.id}`).then(() => {
-              void reloadWakeups();
-              if (pathname === `/t/${t.id}`) router.push("/");
-            });
-          }),
-      },
-    ];
   };
 
   const [dragId, setDragId] = useState<string | null>(null);
@@ -305,7 +219,7 @@ export function Sidebar() {
   });
 
   const row = (t: ThreadDTO, inProject: boolean, group: Group) => (
-    <ThreadRow key={t.id} t={t} free={!inProject} active={t.id === activeId} unread={isUnread(t)} two={flat && prefs.pTag} projectName={pName(t)} items={threadMenu(t)} drag={dragFor(t, group)} />
+    <ThreadRow key={t.id} t={t} free={!inProject} active={t.id === activeId} unread={isUnread(t)} two={flat && prefs.pTag} projectName={pName(t)} items={tm.itemsFor(t)} onContext={(e) => ctx.open(e, tm.itemsFor(t))} drag={dragFor(t, group)} />
   );
 
   const projectMenu = (p: ProjectDTO): MenuItem[] => [
@@ -372,8 +286,6 @@ export function Sidebar() {
     location.href = "/login";
   };
 
-  const conn = me?.provider === "chatgpt" ? "ChatGPT verbunden" : me?.provider === "anthropic" ? "Anthropic API" : me?.provider === "openai" ? "OpenAI kompatibel" : "Kein Modell";
-
   return (
     <aside className="side" aria-label="Navigation">
       <Resizer cssVar="--side-w" storageKey="bibu.w.side" defaultWidth={248} min={200} keepFree={720} edge="right" label="Breite der Navigation ändern" />
@@ -410,7 +322,7 @@ export function Sidebar() {
             const isOpen = !flat && (openProjects[p.id] ?? (activeProject === p.id || list.length < 4));
             return (
               <div key={p.id} className={`proj${isOpen ? " open" : ""}${activeProject === p.id ? " current" : ""}`}>
-                <div className="proj-head">
+                <div className="proj-head" onContextMenu={(e) => ctx.open(e, projectMenu(p))}>
                   <button className="proj-row" onClick={() => (flat ? navTo(`/p/${p.id}`) : setOpenProjects((o) => ({ ...o, [p.id]: !isOpen })))}>
                     {flat ? <Icon name="folder" className="pc flat" /> : <Icon name="chev" className="pc" />}
                     <span className="item-text">{p.name}</span>
@@ -460,69 +372,36 @@ export function Sidebar() {
           </div>
         </div>
 
-        <div className={`wk${active.length ? " show" : ""}${wkOpen && active.length ? " open" : ""}`}>
-          <div className="wk-in">
-            <div className="wk-box">
-              <div className="wk-listw">
-                <div className="wk-list" inert={!wkOpen}>
-                  {active.map((t) => {
-                    const job = jobs[t.id];
-                    const paused = t.status === "paused" || t.status === "waiting";
-                    return (
-                      <button key={t.id} className={`wk-row${paused ? " waiting" : ""}${t.id === activeId ? " on" : ""}`} onClick={() => navTo(`/t/${t.id}`)}>
-                        {paused ? <span className="qdot-sm" /> : <span className="spin" />}
-                        <span className="item-col">
-                          <span className="item-text">{t.title}</span>
-                          <span className="sub">{t.status === "waiting" ? "Wartet auf deine Freigabe" : paused && job?.pauseReason ? job.pauseReason : pName(t)}</span>
-                        </span>
-                        <span className="sl-t">{t.status === "waiting" ? "Freigabe" : paused ? "Pausiert" : job && job.step > 0 ? `Schritt ${job.step}` : ""}</span>
-                      </button>
-                    );
-                  })}
-                  <button className="wk-row wk-more" onClick={() => navTo("/monitor")}>
-                    <Icon name="monitor" />
-                    <span className="item-col"><span className="item-text">Im Monitor öffnen</span></span>
-                  </button>
-                </div>
-              </div>
-              <button className="wk-head" aria-expanded={wkOpen} onClick={() => setWkOpen(!wkOpen)}>
-                {working.length ? <span className="spin" /> : <span className="qdot-sm" />}
-                <span className="wk-t">{working.length ? "Arbeitet" : "Pausiert"}</span>
-                <span className="wk-n">{active.length}</span>
-                <Icon name="chev" className="chev" />
-              </button>
-            </div>
-          </div>
-        </div>
-
         <div className="side-foot">
           <Menu
             dir="up"
             align="left"
+            className="account-pop"
             items={[
+              { label: "Einstellungen", icon: "gear", onClick: () => navTo("/settings") },
               { label: "Nutzung", icon: "chart", onClick: () => navTo("/usage") },
               { label: "Memory", icon: "brain", onClick: () => navTo("/memory") },
               { label: "Monitor", icon: "monitor", onClick: () => navTo("/monitor") },
               ...(me?.user.role === "admin" ? [{ label: "Admin", icon: "shield" as const, onClick: () => navTo("/admin") }] : []),
               { sep: true },
-              { label: "Einstellungen", icon: "gear", onClick: () => openSettings() },
-              { label: "Tastenkürzel", icon: "keys", onClick: () => openSettings("keys") },
-              { sep: true },
-              { label: "Abmelden", icon: "logout", onClick: () => void logout() },
+              { label: "Abmelden", icon: "logout", danger: true, onClick: () => void logout() },
             ]}
             trigger={({ onClick, open }) => (
               <button className="account" onClick={onClick} aria-haspopup="menu" aria-expanded={open}>
                 <span className="avatar">{initials(me?.user.name ?? "")}</span>
                 <span className="account-text">
-                  <span className="account-name" style={{ display: "block" }}>{me?.user.name ?? "…"}</span>
-                  <span className="account-sub"><span className={`dot${me?.provider ? " ok" : ""}`} />{conn}</span>
+                  <span className="account-name">{me?.user.name ?? "…"}</span>
+                  <span className="account-sub">{me?.user.email ?? ""}</span>
                 </span>
               </button>
             )}
           />
+          <button className={`icon-btn${pathname.startsWith("/settings") ? " on" : ""}`} onClick={() => navTo("/settings")} aria-label="Einstellungen" title="Einstellungen"><Icon name="gear" /></button>
         </div>
       </div>
       {confirmNode}
+      {tm.node}
+      {ctx.node}
       <FormDialog open={Boolean(form)} title={form?.title ?? ""} fields={form?.fields ?? []} okLabel={form?.ok ?? "OK"} onClose={() => setForm(null)} onSubmit={async (v) => { if (form) await form.submit(v); }} />
     </aside>
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import type { IconName } from "@/lib/icons";
 
@@ -8,6 +9,104 @@ export type MenuItem =
   | { label: string; icon?: IconName; sub?: string; danger?: boolean; checked?: boolean; onClick: () => void }
   | { sep: true }
   | { heading: string };
+
+type Anchor = { left: number; top: number; right: number; bottom: number } | { x: number; y: number };
+
+function MenuItems({ items, onPick }: { items: MenuItem[]; onPick: () => void }) {
+  return (
+    <>
+      {items.map((it, i) =>
+        "sep" in it ? (
+          <div key={i} className="menu-sep" />
+        ) : "heading" in it ? (
+          <div key={i} className="menu-label">{it.heading}</div>
+        ) : (
+          <button
+            key={i}
+            className={`menu-item${it.icon ? " file" : ""}${it.danger ? " danger" : ""}${it.checked ? " on" : ""}`}
+            role={it.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={it.checked === undefined ? undefined : it.checked}
+            onClick={() => {
+              onPick();
+              it.onClick();
+            }}
+          >
+            {it.icon ? <Icon name={it.icon} /> : <Icon name="check" />}
+            <span className="grow">
+              <span>{it.label}</span>
+              {it.sub && <span className="menu-sub">{it.sub}</span>}
+            </span>
+            {it.icon && it.checked && <Icon name="check" className="menu-check" />}
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A menu rendered into document.body with fixed positioning, so no container can clip it.
+ *  It opens below (or above) its anchor, flips when there is no room and stays on screen. */
+export function FloatingMenu({
+  items,
+  anchor,
+  dir = "down",
+  align = "left",
+  onClose,
+  ignore,
+}: {
+  items: MenuItem[];
+  anchor: Anchor;
+  dir?: "up" | "down";
+  align?: "left" | "right";
+  onClose: () => void;
+  ignore?: React.RefObject<HTMLElement | null>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const m = 8;
+    let left: number;
+    let top: number;
+    if ("x" in anchor) {
+      left = anchor.x;
+      top = anchor.y + h > window.innerHeight - m ? anchor.y - h : anchor.y;
+    } else {
+      left = align === "right" ? anchor.right - w : anchor.left;
+      const below = anchor.bottom + 6;
+      const above = anchor.top - h - 6;
+      top = dir === "up" ? (above < m ? below : above) : below + h > window.innerHeight - m && above >= m ? above : below;
+    }
+    setPos({ left: Math.min(Math.max(m, left), window.innerWidth - w - m), top: Math.min(Math.max(m, top), window.innerHeight - h - m) });
+  }, [anchor, dir, align]);
+  useEffect(() => {
+    const inside = (t: EventTarget | null) => t instanceof Node && (ref.current?.contains(t) || ignore?.current?.contains(t));
+    const down = (e: MouseEvent) => !inside(e.target) && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const scroll = (e: Event) => !inside(e.target) && onClose();
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("blur", onClose);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose, ignore]);
+  return createPortal(
+    <div ref={ref} className="menu floating" role="menu" style={pos ?? { left: -9999, top: -9999, visibility: "hidden" }} onContextMenu={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+      <MenuItems items={items} onPick={onClose} />
+    </div>,
+    document.body,
+  );
+}
 
 export function Menu({
   items,
@@ -22,53 +121,36 @@ export function Menu({
   dir?: "up" | "down";
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", key);
-    };
-  }, [open]);
+  const close = useCallback(() => setAnchor(null), []);
   return (
     <div className={`pop${className ? ` ${className}` : ""}`} ref={ref}>
-      <div className={`menu ${dir} ${align}${open ? " open" : ""}`} role="menu" style={align === "left" && dir === "down" ? { left: 0 } : undefined}>
-        {items.map((it, i) =>
-          "sep" in it ? (
-            <div key={i} className="menu-sep" />
-          ) : "heading" in it ? (
-            <div key={i} className="menu-label">{it.heading}</div>
-          ) : (
-            <button
-              key={i}
-              className={`menu-item${it.icon ? " file" : ""}${it.danger ? " danger" : ""}${it.checked ? " on" : ""}`}
-              role={it.checked === undefined ? "menuitem" : "menuitemradio"}
-              aria-checked={it.checked === undefined ? undefined : it.checked}
-              onClick={() => {
-                setOpen(false);
-                it.onClick();
-              }}
-            >
-              {it.icon ? <Icon name={it.icon} /> : <Icon name="check" />}
-              <span className="grow">
-                <span>{it.label}</span>
-                {it.sub && <span className="menu-sub">{it.sub}</span>}
-              </span>
-              {it.icon && it.checked && <Icon name="check" className="menu-check" />}
-            </button>
-          ),
-        )}
-      </div>
-      {trigger({ onClick: (e) => { e.stopPropagation(); setOpen((o) => !o); }, open })}
+      {anchor && <FloatingMenu items={items} anchor={anchor} dir={dir} align={align} onClose={close} ignore={ref} />}
+      {trigger({
+        onClick: (e) => {
+          e.stopPropagation();
+          const r = ref.current?.getBoundingClientRect();
+          setAnchor((a) => (a || !r ? null : { left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+        },
+        open: anchor !== null,
+      })}
     </div>
   );
+}
+
+/** Right click menus: `open(e, items)` in onContextMenu, render `node` somewhere. */
+export function useContextMenu() {
+  const [state, setState] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const close = useCallback(() => setState(null), []);
+  const open = useCallback((e: React.MouseEvent, items: MenuItem[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setState({ x: e.clientX, y: e.clientY, items });
+  }, []);
+  const anchor = useMemo(() => (state ? { x: state.x, y: state.y } : null), [state]);
+  const node = state && anchor ? <FloatingMenu items={state.items} anchor={anchor} onClose={close} /> : null;
+  return { open, node };
 }
 
 export function Dialog({

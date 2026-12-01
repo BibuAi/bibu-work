@@ -12,6 +12,9 @@ import { ScreenView, type ScreenState } from "./ScreenView";
 import { useApp } from "../AppContext";
 import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
+import Link from "next/link";
+import { Menu } from "../ui";
+import { useThreadMenu } from "../useThreadMenu";
 import { Composer, type PendingAttachment } from "./Composer";
 import { MessageList, type OpenTarget } from "./Messages";
 import { EmptyHero } from "./EmptyHero";
@@ -42,6 +45,7 @@ function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" 
 export function ThreadView({ threadId, projectId: initialProject }: { threadId?: string; projectId?: string }) {
   const router = useRouter();
   const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
+  const threadMenu = useThreadMenu();
   const [data, setData] = useState<ThreadData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [files, setFiles] = useState<Map<string, FileDTO>>(new Map());
@@ -353,8 +357,20 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           </button>
         }
       >
-        {project && <><span className="crumb">{project.name}</span><span className="sep">/</span></>}
-        <span className="title">{thread?.title ?? (threadId ? "" : "Neuer Thread")}</span>
+        {project && <><Link className="crumb" href={`/p/${project.id}`}>{project.name}</Link><span className="sep">/</span></>}
+        {thread ? (
+          <Menu
+            items={threadMenu.itemsFor(thread)}
+            trigger={({ onClick, open }) => (
+              <button className={`title-btn${open ? " on" : ""}`} onClick={onClick} onDoubleClick={() => threadMenu.rename(thread)} title="Aktionen, Doppelklick zum Umbenennen" aria-haspopup="menu" aria-expanded={open}>
+                <span className="title">{thread.title}</span>
+                <Icon name="chev" />
+              </button>
+            )}
+          />
+        ) : (
+          <span className="title">{threadId ? "" : "Neuer Thread"}</span>
+        )}
       </MainHead>
       <div
         className="thread"
@@ -498,6 +514,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           </div>,
           root,
         )}
+      {threadMenu.node}
     </main>
   );
 }

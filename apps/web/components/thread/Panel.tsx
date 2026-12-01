@@ -16,11 +16,11 @@ export type BrowserState = { url: string; title: string; screenshotFileId: strin
 
 type Tab = { id: string; title: string; icon: IconName; target?: OpenTarget; closable: boolean };
 
-const BASE: Tab[] = [
-  { id: "files", title: "Dateien", icon: "folder", closable: false },
-  { id: "terminal", title: "Terminal", icon: "terminal", closable: false },
-  { id: "browser", title: "Browser", icon: "globe", closable: false },
-  { id: "job", title: "Prüfpunkte", icon: "check", closable: false },
+const VIEWS: Array<Tab & { sub: string }> = [
+  { id: "files", title: "Dateien", icon: "folder", closable: true, sub: "Dateien des Threads oder Projekts ansehen und hochladen" },
+  { id: "terminal", title: "Terminal", icon: "terminal", closable: true, sub: "Live Ausgabe der Befehle in der Box" },
+  { id: "browser", title: "Browser", icon: "globe", closable: true, sub: "Was der Agent gerade im Browser sieht" },
+  { id: "job", title: "Prüfpunkte", icon: "check", closable: true, sub: "Schritte, Kosten und Prüfpunkte des Jobs" },
 ];
 
 function previewKind(name: string, mediaType?: string): "image" | "pdf" | "html" | "text" | "none" {
@@ -246,16 +246,24 @@ export function ThreadPanel(props: {
   onOpen: (t: OpenTarget) => void;
 }) {
   const { panelMax, setPanelMax } = useApp();
-  const [tabs, setTabs] = useState<Tab[]>(BASE);
-  const [active, setActive] = useState("files");
+  // Nothing is open at first: the panel shows its overview, views open as tabs from there.
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState<string | null>(null);
   const history = useRef<string[]>([]);
   const tabsRef = useRef<HTMLDivElement>(null);
 
-  const activate = (id: string) => {
+  const activate = (id: string | null) => {
     setActive((prev) => {
-      if (prev !== id) history.current = [...history.current.filter((x) => x !== prev && x !== id), prev].slice(-20);
+      if (prev && prev !== id) history.current = [...history.current.filter((x) => x !== prev && x !== id), prev].slice(-20);
       return id;
     });
+  };
+
+  const openView = (id: string) => {
+    const v = VIEWS.find((x) => x.id === id);
+    if (!v) return;
+    setTabs((list) => (list.some((x) => x.id === id) ? list : [...list, { id: v.id, title: v.title, icon: v.icon, closable: true }]));
+    activate(id);
   };
 
   useEffect(() => {
@@ -269,7 +277,7 @@ export function ThreadPanel(props: {
   }, [props.open, props.openSeq]);
 
   useEffect(() => {
-    if (props.focus) activate(props.focus.split(":")[0] ?? "files");
+    if (props.focus) openView(props.focus.split(":")[0] ?? "files");
   }, [props.focus]);
 
   useEffect(() => {
@@ -278,15 +286,20 @@ export function ThreadPanel(props: {
 
   const close = (ids: string[]) => {
     const gone = new Set(ids);
-    const left = tabs.filter((x) => !gone.has(x.id) || !x.closable);
+    const left = tabs.filter((x) => !gone.has(x.id));
     setTabs(left);
     history.current = history.current.filter((x) => !gone.has(x));
-    if (gone.has(active)) setActive([...history.current].reverse().find((h) => left.some((x) => x.id === h)) ?? "files");
-    if (!left.some((x) => x.closable) && panelMax) setPanelMax(false);
+    if (active && gone.has(active)) setActive([...history.current].reverse().find((h) => left.some((x) => x.id === h)) ?? left[left.length - 1]?.id ?? null);
+    if (!left.some((x) => x.target) && panelMax) setPanelMax(false);
   };
 
-  const current = tabs.find((t) => t.id === active) ?? tabs[0];
-  const previews = tabs.filter((t) => t.closable);
+  const current = tabs.find((t) => t.id === active) ?? null;
+  const live = (id: string) => (id === "terminal" ? props.box === "running" : id === "browser" ? Boolean(props.browser) : id === "job" ? props.job?.status === "running" : false);
+  const status = (id: string) =>
+    id === "terminal" ? (props.box === "running" ? "Box läuft" : props.box === "starting" ? "Box startet" : "Box gestoppt")
+    : id === "browser" ? (props.browser ? props.browser.title || props.browser.url : "Kein Browser aktiv")
+    : id === "job" ? (props.job ? `Schritt ${props.job.step} von ${props.job.maxSteps}` : "Noch kein Job")
+    : props.projectName ? `Projekt ${props.projectName}` : "Dieser Thread";
 
   return (
     <>
@@ -295,31 +308,56 @@ export function ThreadPanel(props: {
           {tabs.map((t) => (
             <div
               key={t.id}
-              className={`tab${t.id === active ? " active" : ""}${t.closable ? " doc" : ""}`}
-              title={t.closable ? `${t.title}\nMittelklick schließt, Doppelklick zeigt groß an` : undefined}
-              {...(t.closable ? middleClick(() => close([t.id])) : {})}
-              onDoubleClick={() => t.closable && setPanelMax(!panelMax)}
+              className={`tab${t.id === active ? " active" : ""}${t.target ? " doc" : ""}`}
+              title={`${t.title}
+Mittelklick schließt${t.target ? ", Doppelklick zeigt groß an" : ""}`}
+              {...middleClick(() => close([t.id]))}
+              onDoubleClick={() => t.target && setPanelMax(!panelMax)}
             >
               <button className="tab-main" role="tab" aria-selected={t.id === active} onClick={() => activate(t.id)}>
                 <Icon name={t.icon} />
-                <span className={`tab-title${t.closable ? " mono" : ""}`}>{t.title}</span>
+                <span className={`tab-title${t.target ? " mono" : ""}`}>{t.title}</span>
+                {live(t.id) && <i className="tab-live" aria-label="aktiv" />}
               </button>
-              {t.closable && (
-                <button className="tab-x" aria-label={`${t.title} schließen`} onClick={() => close([t.id])}>
-                  <Icon name="x" />
-                </button>
-              )}
+              <button className="tab-x" aria-label={`${t.title} schließen`} onClick={() => close([t.id])}>
+                <Icon name="x" />
+              </button>
             </div>
           ))}
+          <button className={`tab-add${active === null ? " on" : ""}`} onClick={() => activate(null)} aria-label="Übersicht" title="Übersicht"><Icon name="plus" /></button>
         </div>
         <span className="spacer" />
-        {previews.length > 1 && (
-          <button className="icon-btn sm" onClick={() => close(previews.map((t) => t.id))} aria-label="Alle Vorschauen schließen" title="Alle Vorschauen schließen"><Icon name="x" /></button>
+        {current?.target && (
+          <button className="icon-btn sm" onClick={() => setPanelMax(!panelMax)} aria-label={panelMax ? "Verkleinern" : "Groß anzeigen"} title={panelMax ? "Verkleinern (Esc)" : "Groß anzeigen (Strg Umschalt .)"}><Icon name={panelMax ? "minimize" : "maximize"} /></button>
         )}
-        <button className="icon-btn sm" onClick={() => setPanelMax(!panelMax)} aria-label={panelMax ? "Verkleinern" : "Groß anzeigen"} title={panelMax ? "Verkleinern (Esc)" : "Groß anzeigen (Strg Umschalt .)"}><Icon name={panelMax ? "minimize" : "maximize"} /></button>
-        <button className="icon-btn" onClick={props.onClose} aria-label="Seitenleiste ausblenden" title="Seitenleiste ausblenden (Strg .)"><Icon name="panel" /></button>
+        <button className="icon-btn sm" onClick={props.onClose} aria-label="Seitenleiste ausblenden" title="Seitenleiste ausblenden (Strg .)"><Icon name="x" /></button>
       </div>
-      <div className={`panel-view${current?.target ? " has-preview" : ""}`} key={current?.id}>
+      <div className={`panel-view${current?.target ? " has-preview" : ""}`} key={current?.id ?? "home"}>
+        {current === null && (
+          <div className="pl-home">
+            <div className="pl-head">Öffnen</div>
+            <div className="pl-grid">
+              {VIEWS.map((v) => (
+                <button key={v.id} className={`pl-tile${tabs.some((t) => t.id === v.id) ? " open" : ""}`} onClick={() => openView(v.id)}>
+                  <span className="pl-ic"><Icon name={v.icon} /></span>
+                  <span className="pl-t">{v.title}{live(v.id) && <i className="tab-live" />}</span>
+                  <span className="pl-s">{v.sub}</span>
+                  <span className="pl-st">{status(v.id)}</span>
+                </button>
+              ))}
+            </div>
+            {tabs.some((t) => t.target) && (
+              <>
+                <div className="pl-head">Offene Vorschauen</div>
+                <div className="filelist">
+                  {tabs.filter((t) => t.target).map((t) => (
+                    <button key={t.id} className="filerow" onClick={() => activate(t.id)}><Icon name={t.icon} /><span className="item-text">{t.title}</span></button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
         {current?.id === "files" && <FilesView threadId={props.threadId} version={props.filesVersion} onOpen={props.onOpen} projectName={props.projectName} />}
         {current?.id === "terminal" && <TerminalView lines={props.terminal} threadId={props.threadId} box={props.box} />}
         {current?.id === "browser" && <BrowserView state={props.browser} />}

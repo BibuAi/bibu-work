@@ -112,7 +112,7 @@ export function Bot({
   }, [mood]);
 
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceSystem = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const yaw = new Spring(REST.yaw, 90, 15);
     const pitch = new Spring(REST.pitch, 90, 15);
     const lidL = new Spring(1, 520, 34);
@@ -158,6 +158,8 @@ export function Bot({
       last = now;
       const t = (now - start) / 1000;
       const m = moodRef.current;
+      // Settings › Darstellung can keep Bibu still, like the system's reduced motion.
+      const reduce = reduceSystem || document.documentElement.dataset.bibuStill === "1";
 
       // Where to look.
       let ty = REST.yaw;
@@ -326,11 +328,11 @@ export function Bot({
       <g ref={body}>
         <g clipPath="url(#bibu-ball)">
           {/* Flat, one colour, exactly like the logo. */}
-          <circle r="1" fill="#17131F" />
+          <circle r="1" style={{ fill: "var(--bibu-ball, #17131F)" }} />
           {([-1, 1] as const).map((side, i) => (
             <g key={side} ref={(el) => void (eyes.current[i] = el)} transform={eyeMatrix(side, REST.yaw, REST.pitch, 1, 0).m}>
-              <rect ref={(el) => void (open.current[i] = el)} x={-EYE / 2} y={-EYE / 2} width={EYE} height={EYE} rx={EYE_R} fill="#FFFFFF" />
-              <path ref={(el) => void (happy.current[i] = el)} d="M -0.13 0.06 Q 0 -0.14 0.13 0.06" fill="none" stroke="#FFFFFF" strokeWidth="0.075" strokeLinecap="round" opacity="0" />
+              <rect ref={(el) => void (open.current[i] = el)} x={-EYE / 2} y={-EYE / 2} width={EYE} height={EYE} rx={EYE_R} style={{ fill: "var(--bibu-eye, #FFFFFF)" }} />
+              <path ref={(el) => void (happy.current[i] = el)} d="M -0.13 0.06 Q 0 -0.14 0.13 0.06" fill="none" style={{ stroke: "var(--bibu-eye, #FFFFFF)" }} strokeWidth="0.075" strokeLinecap="round" opacity="0" />
             </g>
           ))}
         </g>

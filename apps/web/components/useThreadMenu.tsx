@@ -1,0 +1,117 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { del, patch, post } from "@/lib/api";
+import type { ThreadDTO } from "@/lib/types";
+import { useApp } from "./AppContext";
+import { FormDialog, type FormField } from "./FormDialog";
+import { useConfirm, type MenuItem } from "./ui";
+
+export const DEFAULT_NOTE = "Mach dort weiter, wo du aufgehört hast.";
+
+type Form = { title: string; fields: FormField[]; ok: string; submit: (v: Record<string, string>) => Promise<void> };
+
+function sleepTarget(choice: string): Date {
+  const d = new Date();
+  if (choice === "1h") return new Date(Date.now() + 3600_000);
+  if (choice === "4h") return new Date(Date.now() + 4 * 3600_000);
+  if (choice === "abend") {
+    d.setHours(18, 0, 0, 0);
+    if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
+    return d;
+  }
+  if (choice === "woche") {
+    d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
+    d.setHours(8, 0, 0, 0);
+    return d;
+  }
+  d.setDate(d.getDate() + 1);
+  d.setHours(8, 0, 0, 0);
+  return d;
+}
+
+/** The actions for a thread (rename, pin, sleep, move, delete), shared by the sidebar's row menu,
+ *  its right click menu and the title menu above a chat. Render `node` once. */
+export function useThreadMenu() {
+  const { projects, wakeups, reloadWakeups, toast } = useApp();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [form, setForm] = useState<Form | null>(null);
+  const { confirm, node: confirmNode } = useConfirm();
+
+  const rename = (t: ThreadDTO) =>
+    setForm({ title: "Thread umbenennen", ok: "Speichern", fields: [{ key: "title", label: "Titel", value: t.title, required: true }], submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title })) });
+
+  const itemsFor = (t: ThreadDTO): MenuItem[] => {
+    const own = wakeups.filter((w) => w.threadId === t.id);
+    const sleepItems: MenuItem[] = own.length
+      ? [
+          {
+            label: "Jetzt aufwecken",
+            icon: "play",
+            onClick: () =>
+              void Promise.all(own.map((w) => post(`/automations/${w.id}/run`))).then(() => {
+                toast(`„${t.title}“ wird geweckt`);
+                setTimeout(() => void reloadWakeups(), 1500);
+              }),
+          },
+          { label: "Nicht mehr schlafen", icon: "x", onClick: () => void Promise.all(own.map((w) => del(`/automations/${w.id}`))).then(() => reloadWakeups()) },
+        ]
+      : [
+          {
+            label: "Schlafen lassen",
+            icon: "moon",
+            onClick: () => {
+              if (t.status === "running") return toast("Dieser Thread arbeitet gerade.");
+              setForm({
+                title: "Schlafen lassen",
+                ok: "Schlafen lassen",
+                fields: [
+                  { key: "when", label: "Wieder melden", type: "select", options: [["1h", "In 1 Stunde"], ["4h", "In 4 Stunden"], ["abend", "Um 18 Uhr"], ["morgen", "Morgen früh um 8 Uhr"], ["woche", "Nächsten Montag um 8 Uhr"]] },
+                  { key: "note", label: "Was dann zu tun ist (optional)", type: "textarea", placeholder: "Zum Beispiel: Prüfe, ob die Antwort vom Vermieter da ist." },
+                ],
+                submit: async (v) => {
+                  const at = sleepTarget(v.when ?? "morgen");
+                  await post("/automations", { kind: "wake", name: `Schläft: ${t.title}`.slice(0, 120), enabled: true, config: { at: at.toISOString(), threadId: t.id, note: v.note?.trim() || DEFAULT_NOTE } });
+                  await reloadWakeups();
+                  toast(`Schläft bis ${at.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`);
+                },
+              });
+            },
+          },
+        ];
+    return [
+      { label: "Umbenennen", icon: "edit", onClick: () => rename(t) },
+      { label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin", onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) },
+      { label: "Link kopieren", icon: "link", onClick: () => void navigator.clipboard?.writeText(`${location.origin}/t/${t.id}`).then(() => toast("Link kopiert")) },
+      ...sleepItems,
+      { sep: true },
+      { heading: "Verschieben nach" },
+      ...projects.map<MenuItem>((p) => ({ label: p.name, checked: t.projectId === p.id, onClick: () => void patch(`/threads/${t.id}`, { projectId: p.id }).then(() => toast(`Nach „${p.name}“ verschoben`)) })),
+      { label: "Kein Projekt", checked: t.projectId === null, onClick: () => void patch(`/threads/${t.id}`, { projectId: null }) },
+      { sep: true },
+      {
+        label: "Löschen",
+        icon: "trash",
+        danger: true,
+        onClick: () =>
+          confirm("Thread löschen", `„${t.title}“ wird mit allen Nachrichten gelöscht. Dateien in Projekten bleiben erhalten.`, "Löschen", () => {
+            void del(`/threads/${t.id}`).then(() => {
+              void reloadWakeups();
+              if (pathname === `/t/${t.id}`) router.push("/");
+            });
+          }),
+      },
+    ];
+  };
+
+  const node = (
+    <>
+      {confirmNode}
+      <FormDialog open={Boolean(form)} title={form?.title ?? ""} fields={form?.fields ?? []} okLabel={form?.ok ?? "OK"} onClose={() => setForm(null)} onSubmit={async (v) => { if (form) await form.submit(v); }} />
+    </>
+  );
+
+  return { itemsFor, rename, node };
+}

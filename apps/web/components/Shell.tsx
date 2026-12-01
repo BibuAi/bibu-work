@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useApp } from "./AppContext";
+import { Icon } from "./Icon";
 import { Sidebar } from "./Sidebar";
-import { SettingsDialog } from "./SettingsDialog";
 import { SearchDialog } from "./SearchDialog";
 import { middleClick, Resizer } from "./Resizer";
 
@@ -70,7 +70,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         ))}
       </div>
-      <SettingsDialog />
       <SearchDialog />
     </div>
   );
@@ -82,7 +81,7 @@ export function MainHead({ children, right }: { children?: ReactNode; right?: Re
     <header className="head">
       {!sideOpen && (
         <button className="icon-btn" onClick={() => setSideOpen(true)} aria-label="Seitenleiste öffnen" title="Seitenleiste öffnen">
-          <svg className="i"><use href="#i-sidebar" /></svg>
+          <Icon name="sidebar" />
         </button>
       )}
       {children}

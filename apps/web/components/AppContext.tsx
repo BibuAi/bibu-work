@@ -1,16 +1,18 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { get, subscribe } from "@/lib/api";
+import { applyBibu } from "@/lib/bibu";
 import { compareThreads } from "@bibu/shared";
 import type { JobDTO, Me, NotificationDTO, ProjectDTO, ThreadDTO, UserEvent } from "@/lib/types";
 
 type Toast = { id: number; text: string; action?: { label: string; fn: () => void } };
 
-export type Prefs = { fs: "Klein" | "Normal" | "Groß"; autoOpen: boolean; sideMode: "projects" | "flat"; pTag: boolean };
+export type Prefs = { fs: "Klein" | "Normal" | "Groß"; autoOpen: boolean; sideMode: "projects" | "flat"; pTag: boolean; bibu: string; bibuMotion: boolean };
 export type Wakeup = { id: string; threadId: string; at: string; note: string; createdBy: "user" | "agent" };
 
-const defaultPrefs: Prefs = { fs: "Normal", autoOpen: false, sideMode: "projects", pTag: true };
+const defaultPrefs: Prefs = { fs: "Normal", autoOpen: false, sideMode: "projects", pTag: true, bibu: "ink", bibuMotion: true };
 const FS: Record<Prefs["fs"], string> = { Klein: "14px", Normal: "15px", Groß: "16.5px" };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -35,9 +37,7 @@ type Ctx = {
   toast: (text: string, action?: Toast["action"]) => void;
   dismissToast: (id: number) => void;
   toasts: Toast[];
-  settingsOpen: string | null;
   openSettings: (tab?: string) => void;
-  closeSettings: () => void;
   searchOpen: boolean;
   setSearchOpen: (v: boolean) => void;
   sideOpen: boolean;
@@ -73,7 +73,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [jobs, setJobs] = useState<Record<string, JobDTO>>({});
   const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [settingsOpen, setSettingsOpen] = useState<string | null>(null);
+  const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(true);
   const [panel, setPanel] = useState<ReactNode>(null);
@@ -96,6 +96,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.style.setProperty("--fs", FS[prefs.fs]);
   }, [prefs.fs]);
+
+  useEffect(() => applyBibu(prefs.bibu, prefs.bibuMotion), [prefs.bibu, prefs.bibuMotion]);
 
   const setPrefs = useCallback((p: Partial<Prefs>) => {
     setPrefsState((cur) => {
@@ -200,9 +202,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast,
       dismissToast,
       toasts,
-      settingsOpen,
-      openSettings: (tab?: string) => setSettingsOpen(tab ?? "model"),
-      closeSettings: () => setSettingsOpen(null),
+      openSettings: (tab?: string) => router.push(tab ? `/settings/${tab}` : "/settings"),
       searchOpen,
       setSearchOpen,
       sideOpen,
@@ -221,7 +221,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       seen,
       markSeen,
     }),
-    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, dismissToast, toasts, settingsOpen, searchOpen, sideOpen, panel, panelOpen, setPanelOpen, panelMax, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
+    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, dismissToast, toasts, router, searchOpen, sideOpen, panel, panelOpen, setPanelOpen, panelMax, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
