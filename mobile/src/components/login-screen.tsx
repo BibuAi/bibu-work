@@ -4,6 +4,7 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import Animated, {
+  Easing,
   FadeIn,
   FadeInDown,
   FadeOut,
@@ -199,8 +200,9 @@ export function LoginScreen() {
       </View>
 
       <Animated.View
-        entering={SlideInDown.springify().damping(18).delay(150)}
-        layout={LinearTransition.springify().damping(20)}
+        // Calm, non-springy motion: a spring here overshoots and makes the sheet bounce.
+        entering={SlideInDown.duration(480).easing(Easing.out(Easing.cubic)).delay(120)}
+        layout={LinearTransition.duration(280).easing(Easing.out(Easing.cubic))}
         style={[s.sheet, { backgroundColor: dark ? '#1C1C1E' : '#F7F7F9', paddingBottom: insets.bottom + 14 }, lift]}>
         {mode === 'start' ? (
           <Animated.View key="start" entering={FadeIn.duration(220)} exiting={FadeOut.duration(120)} style={s.stack}>
