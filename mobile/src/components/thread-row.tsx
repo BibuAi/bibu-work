@@ -14,7 +14,7 @@ export function ThreadRow({ thread, project, last }: { thread: ThreadDTO; projec
 
   return (
     <ChatMenu thread={thread} onOpen={() => openThread(thread.id)}>
-    <PressRow style={s.row} pressedStyle={{ backgroundColor: C.fillStrong }}>
+    <PressRow rowStyle={s.row} pressedStyle={{ backgroundColor: C.fillStrong }}>
       <View style={[s.avatar, status && { backgroundColor: status.color }]}>
         <SymbolView
           name={status?.icon ?? (thread.pinned ? 'pin.fill' : thread.projectId ? 'folder.fill' : 'bubble.left.fill')}

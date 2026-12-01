@@ -102,7 +102,7 @@ export function Sidebar({ width }: { width: number }) {
     const selected = current.id === t.id;
     return (
       <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
-      <PressRow style={[s.item, selected && s.pressed]} pressedStyle={s.pressed}>
+      <PressRow rowStyle={[s.item, selected && s.pressed]} pressedStyle={s.pressed}>
         <View>
           <SymbolView
             name={t.pinned ? 'pin' : t.projectId ? 'folder' : 'bubble.left'}
