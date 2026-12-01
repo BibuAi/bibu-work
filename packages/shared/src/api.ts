@@ -18,11 +18,12 @@ export const CreateInviteInput = z.object({
   expiresInDays: z.number().int().min(1).max(60).default(7),
 });
 
-export const ChatKindInput = z.enum(["dm", "chat", "quick"]);
+export const ChatKindInput = z.enum(["dm", "thread", "quick"]);
 
 export const CreateThreadInput = z.object({
   projectId: z.string().nullable().optional(),
   kind: ChatKindInput.optional(),
+  topic: z.string().trim().max(500).optional(),
   /** Further Bots in the chat besides the home Bot (projectId). */
   botIds: z.array(z.string().min(1)).max(12).optional(),
   title: z.string().trim().max(200).optional(),
@@ -39,8 +40,9 @@ export const UpdateThreadInput = z.object({
   provider: ProviderId.nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
   networkMode: z.enum(["none", "list", "open"]).nullable().optional(),
-  /** Turns a quick chat into a normal chat. */
-  kind: z.literal("chat").optional(),
+  /** Turns a quick chat into a thread. */
+  kind: z.literal("thread").optional(),
+  topic: z.string().trim().max(500).optional(),
 });
 
 export const ThreadBotsInput = z.object({ botIds: z.array(z.string().min(1)).min(1).max(12) });

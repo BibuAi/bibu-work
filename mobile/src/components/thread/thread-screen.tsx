@@ -81,14 +81,14 @@ export function ThreadScreen({
   initialId,
   projectId: initialProject,
   initialDraft,
-  kind: newKind = 'chat',
+  kind: newKind = 'thread',
 }: {
   initialId: string | null;
   projectId?: string;
   /** Text to put into the chat bar right away (used by "Neuer Chat von hier"). */
   initialDraft?: string;
   /** For a new chat: a normal chat or a quick chat. */
-  kind?: 'chat' | 'quick';
+  kind?: 'thread' | 'quick';
 }) {
   const { me } = useAuth();
   const { threads, bots, models, upsertThread, removeThread } = useData();
@@ -183,7 +183,7 @@ export function ThreadScreen({
   };
 
   const rename = () =>
-    Alert.prompt('Umbenennen', undefined, (t) => t?.trim() && patch({ title: t.trim() }), 'plain-text', thread?.title);
+    Alert.prompt(thread?.kind === 'thread' ? 'Thema ändern' : 'Umbenennen', undefined, (t) => t?.trim() && patch({ title: t.trim() }), 'plain-text', thread?.title);
 
   const remove = () =>
     Alert.alert('Chat löschen?', 'Der Verlauf wird gelöscht.', [
@@ -325,11 +325,13 @@ export function ThreadScreen({
   };
 
   const empty = !detail || detail.messages.length === 0;
-  const title = thread ? (thread.kind === 'dm' ? (project?.name ?? thread.title) : thread.title) : chatKind === 'quick' ? 'Schnellchat' : 'Neuer Chat';
+  const title = thread ? (thread.kind === 'dm' ? (project?.name ?? thread.title) : thread.title) : chatKind === 'quick' ? 'Schnellchat' : 'Neuer Thread';
   const subtitle = thread
     ? thread.kind === 'dm'
       ? project?.label || (project?.primary ? 'Haupt-Bot' : 'Privater Chat')
-      : group
+      : thread.kind === 'thread' && thread.topic.trim()
+        ? thread.topic
+        : group
         ? members.map((m) => m.name).join(', ')
         : thread.kind === 'quick'
           ? `Schnellchat mit ${project?.name ?? 'Bot'}`
@@ -357,8 +359,8 @@ export function ThreadScreen({
               ? `${greeting(firstName)}, hier ist ${project?.name ?? 'Bibu'}`
               : chatKind === 'quick'
                 ? `Kurze Frage an ${project?.name ?? 'Bibu'}?`
-                : group
-                  ? 'Gruppenchat'
+                : thread?.kind === 'thread'
+                  ? thread.title
                   : greeting(firstName)}
           </Text>
           <Text style={s.emptyText}>
@@ -366,9 +368,9 @@ export function ThreadScreen({
               ? 'Euer privater Chat läuft einfach weiter. Wichtiges merkt sich der Bot.'
               : chatKind === 'quick'
                 ? 'Schnellchats verschwinden nach 7 Tagen, außer du behältst sie.'
-                : group
-                  ? `Mit ${members.map((m) => m.name).join(', ')}. Sprich einzelne Bots mit @Name an.`
-                  : `Neuer Chat mit ${project?.name ?? 'Bibu'}`}
+                : thread?.kind === 'thread'
+                  ? `${thread.topic.trim() ? `${thread.topic.trim()}. ` : ''}${group ? `Mit ${members.map((m) => m.name).join(', ')}. Sprich einzelne Bots mit @Name an.` : `Mit ${project?.name ?? 'Bibu'}.`}`
+                  : `Neuer Thread mit ${project?.name ?? 'Bibu'}. Schreib, worum es gehen soll.`}
           </Text>
         </Animated.View>
       ) : (
@@ -451,7 +453,7 @@ export function ThreadScreen({
               <Button label="Job abbrechen" systemImage="stop" role="destructive" onPress={() => jobAction('cancel')} />
             )}
             {active && <Divider />}
-            {thread.kind === 'quick' && <Button label="Behalten" systemImage="checkmark" onPress={() => patch({ kind: 'chat' })} />}
+            {thread.kind === 'quick' && <Button label="Als Thread behalten" systemImage="checkmark" onPress={() => patch({ kind: 'thread' })} />}
             {thread.kind === 'dm' && project && (
               <Button label={`${project.name} bearbeiten`} systemImage="pencil" onPress={() => router.push({ pathname: '/project-form', params: { id: project.id } })} />
             )}
@@ -465,8 +467,8 @@ export function ThreadScreen({
                 onPress={() => patch({ pinned: !thread.pinned })}
               />
             )}
-            {thread.kind !== 'dm' && <Button label="Umbenennen" systemImage="pencil" onPress={rename} />}
-            <Button label="Neuer Chat" systemImage="square.and.pencil" onPress={() => newChat(thread.projectId ?? undefined)} />
+            {thread.kind !== 'dm' && <Button label={thread.kind === 'thread' ? 'Thema ändern' : 'Umbenennen'} systemImage="pencil" onPress={rename} />}
+            <Button label="Neuer Thread" systemImage="square.and.pencil" onPress={() => newChat(thread.projectId ?? undefined)} />
             <Divider />
             <Button label={thread.kind === 'dm' ? 'Verlauf löschen' : 'Löschen'} systemImage="trash" role="destructive" onPress={remove} />
           </RoundMenu>

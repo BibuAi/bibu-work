@@ -22,17 +22,19 @@ function BotPick({ bot, on, onToggle, home }: { bot: BotDTO; on: boolean; onTogg
   );
 }
 
-/** A new chat for the Chats tab: a name and the Bots in it. The first chosen Bot is its home. */
+/** A new thread: a topic and the Bots in it. The first chosen Bot is its home. */
 export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClose: () => void; preset?: string[] }) {
   const { bots, toast } = useApp();
   const router = useRouter();
   const [title, setTitle] = useState("");
+  const [topic, setTopic] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setTitle("");
+    setTopic("");
     setPicked(preset?.length ? preset : bots[0] ? [bots[0].id] : []);
   }, [open, preset, bots]);
 
@@ -41,9 +43,10 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
   async function create() {
     const [home, ...rest] = picked;
     if (!home) return toast("Wähl mindestens einen Bot.");
+    if (!title.trim()) return toast("Gib dem Thread ein Thema.");
     setBusy(true);
     try {
-      const t = await post<ThreadDTO>("/threads", { projectId: home, kind: "chat", title: title.trim() || undefined, botIds: rest });
+      const t = await post<ThreadDTO>("/threads", { projectId: home, kind: "thread", title: title.trim(), topic: topic.trim() || undefined, botIds: rest });
       onClose();
       router.push(`/t/${t.id}`);
     } catch (err) {
@@ -56,7 +59,7 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
   return (
     <Dialog
       open={open}
-      title="Neuer Chat"
+      title="Neuer Thread"
       onClose={onClose}
       width={480}
       footer={
@@ -64,8 +67,8 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
           <button className="btn ghost" type="button" onClick={onClose}>
             Abbrechen
           </button>
-          <button className="btn solid" type="button" disabled={busy || !picked.length} onClick={() => void create()}>
-            {picked.length > 1 ? `Gruppe mit ${picked.length} Bots` : "Chat starten"}
+          <button className="btn solid" type="button" disabled={busy || !picked.length || !title.trim()} onClick={() => void create()}>
+            Thread starten
           </button>
         </>
       }>
@@ -76,8 +79,12 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
           void create();
         }}>
         <label className="fld-l">
-          <span>Name (optional)</span>
-          <input className="fld" value={title} autoFocus placeholder="Zum Beispiel Urlaub planen" maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+          <span>Thema</span>
+          <input className="fld" value={title} autoFocus placeholder="Zum Beispiel Sommerurlaub 2027" maxLength={120} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label className="fld-l">
+          <span>Worum geht es? (optional)</span>
+          <input className="fld" value={topic} placeholder="Zum Beispiel Ziel finden, Unterkunft buchen, Budget 3000 €" maxLength={500} onChange={(e) => setTopic(e.target.value)} />
         </label>
         <div className="fld-l">
           <span>Bots im Chat</span>
@@ -88,7 +95,7 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
                 <BotPick key={b.id} bot={b} on={picked.includes(b.id)} home={picked[0] === b.id && picked.length > 1} onToggle={() => toggle(b.id)} />
               ))}
           </div>
-          <span className="muted small">Mit mehreren Bots wird es ein Gruppenchat. Sprich einzelne Bots mit @Name an.</span>
+          <span className="muted small">Mit mehreren Bots sprichst du einzelne mit @Name an. Bots können auch selbst Threads anlegen, wenn ein Thema eigenständig wird.</span>
         </div>
         <button type="submit" hidden />
       </form>

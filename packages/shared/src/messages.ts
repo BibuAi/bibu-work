@@ -22,8 +22,10 @@ export type FilePart = { type: "file"; fileId: string; name: string; mediaType: 
 export type HtmlPart = { type: "html"; id: string; title: string; html: string };
 export type NoticePart = {
   type: "notice";
-  kind: "checkpoint" | "paused" | "resumed" | "cancelled" | "budget" | "error" | "steering" | "done" | "wake" | "trigger";
+  kind: "checkpoint" | "paused" | "resumed" | "cancelled" | "budget" | "error" | "steering" | "done" | "wake" | "trigger" | "thread";
   text: string;
+  /** For kind "thread": the thread a Bot started from here. */
+  threadId?: string;
 };
 
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
@@ -31,8 +33,8 @@ export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | H
 export type MessageRole = "user" | "assistant";
 export type MessageKind = "chat" | "steering" | "reception" | "workflow-step" | "trigger" | "notice" | "summary" | "bot";
 
-/** dm: the one private chat with a Bot. chat: a chat from the Chats tab, with one or more Bots. quick: a short chat that goes away after a few days. */
-export type ChatKind = "dm" | "chat" | "quick";
+/** dm: the one private chat with a Bot. thread: a conversation about one topic with one or more Bots, started by the user or a Bot. quick: a short chat that goes away after a few days. */
+export type ChatKind = "dm" | "thread" | "quick";
 
 export type MessageDTO = {
   id: string;
@@ -89,6 +91,10 @@ export type ThreadDTO = {
   /** All Bots in the chat, the home Bot first. */
   botIds: string[];
   title: string;
+  /** What a thread is about. */
+  topic: string;
+  /** The Bot that started the thread, null when the user did. */
+  createdByBot: string | null;
   permissionMode: "text" | "browser" | "full" | "screen";
   provider: "chatgpt" | "anthropic" | "openai" | null;
   model: string | null;

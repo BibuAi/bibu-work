@@ -20,6 +20,7 @@ import { authHeaders, fileUrl } from '@/lib/api';
 import { openFile, openHtml } from '@/lib/files';
 import { bytes, fmtDuration, toolLabel, toolMeta } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { useNav } from '@/lib/nav';
 import { workOpenDefault } from '@/lib/appearance';
 import { C, MONO } from '@/lib/theme';
 import { buildPieces, plain, type Seg, type Thought, type WorkItem } from '@/lib/timeline';
@@ -173,6 +174,7 @@ const NOTE_ICON: Record<NoticePart['kind'], SFSymbol> = {
   done: 'checkmark',
   wake: 'clock',
   trigger: 'clock',
+  thread: 'number',
 };
 
 type Live = { state: 'running' | 'paused' | 'waiting' } | null;
@@ -324,9 +326,28 @@ const NOTICE_ICON: Record<NoticePart['kind'], { icon: SFSymbol; color?: ColorVal
   done: { icon: 'checkmark.circle' },
   wake: { icon: 'clock' },
   trigger: { icon: 'clock' },
+  thread: { icon: 'number' },
 };
 
 export function NoticeRow({ part }: { part: NoticePart }) {
+  const { openThread } = useNav();
+  if (part.kind === 'thread' && part.threadId) {
+    const id = part.threadId;
+    return (
+      <Pressable onPress={() => openThread(id)} style={({ pressed }) => [s.threadCard, pressed && { opacity: 0.75 }]}>
+        <View style={s.threadMark}>
+          <Text style={s.threadHash}>#</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.threadKicker}>Neuer Thread</Text>
+          <Text style={s.threadTitle} numberOfLines={1}>
+            {part.text}
+          </Text>
+        </View>
+        <SymbolView name="chevron.right" size={14} tintColor={C.tertiary} />
+      </Pressable>
+    );
+  }
   const n = NOTICE_ICON[part.kind];
   return (
     <View style={s.notice}>
@@ -538,6 +559,11 @@ export function PendingWork() {
 }
 
 const s = StyleSheet.create({
+  threadCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, paddingRight: 14, borderRadius: 16, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderColor: C.separator, backgroundColor: C.cell, alignSelf: 'flex-start', maxWidth: '100%' },
+  threadMark: { width: 38, height: 38, borderRadius: 11, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
+  threadHash: { fontSize: 20, fontWeight: '800', color: C.accent },
+  threadKicker: { fontSize: 12, color: C.secondary },
+  threadTitle: { fontSize: 16, fontWeight: '600', color: C.label },
   botHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: -4 },
   botName: { fontSize: 15, fontWeight: '700', color: C.label },
   botNote: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },

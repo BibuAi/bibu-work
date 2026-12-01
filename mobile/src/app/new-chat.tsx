@@ -19,6 +19,7 @@ export default function NewChat() {
   const { openThread } = useNav();
   const editing = threadId ? threads.find((t) => t.id === threadId) : undefined;
   const [title, setTitle] = useState('');
+  const [topic, setTopic] = useState('');
   const [picked, setPicked] = useState<string[]>(editing ? editing.botIds : bots[0] ? [bots[0].id] : []);
   const [busy, setBusy] = useState(false);
 
@@ -31,6 +32,7 @@ export default function NewChat() {
   const save = async () => {
     const [home, ...rest] = picked;
     if (!home) return Alert.alert('Kein Bot', 'Wähl mindestens einen Bot.');
+    if (!editing && !title.trim()) return Alert.alert('Thema fehlt', 'Gib dem Thread ein Thema.');
     setBusy(true);
     try {
       if (editing) {
@@ -38,7 +40,7 @@ export default function NewChat() {
         haptic.success();
         router.back();
       } else {
-        const t = await api<ThreadDTO>('/threads', { body: { projectId: home, kind: 'chat', title: title.trim() || undefined, botIds: rest } });
+        const t = await api<ThreadDTO>('/threads', { body: { projectId: home, kind: 'thread', title: title.trim(), topic: topic.trim() || undefined, botIds: rest } });
         upsertThread(t);
         haptic.success();
         router.back();
@@ -54,15 +56,17 @@ export default function NewChat() {
 
   return (
     <>
-      <Stack.Screen options={{ title: editing ? 'Bots im Chat' : 'Neuer Chat' }} />
+      <Stack.Screen options={{ title: editing ? 'Bots im Thread' : 'Neuer Thread' }} />
       <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         {!editing && (
           <>
-            <Text style={s.head}>Name (optional)</Text>
-            <TextInput style={s.input} value={title} onChangeText={setTitle} placeholder="Zum Beispiel Urlaub planen" placeholderTextColor={C.tertiary} />
+            <Text style={s.head}>Thema</Text>
+            <TextInput style={s.input} value={title} onChangeText={setTitle} placeholder="Zum Beispiel Sommerurlaub 2027" placeholderTextColor={C.tertiary} autoFocus maxLength={120} />
+            <Text style={s.head}>Worum geht es? (optional)</Text>
+            <TextInput style={s.input} value={topic} onChangeText={setTopic} placeholder="Zum Beispiel Ziel finden, Budget 3000 €" placeholderTextColor={C.tertiary} maxLength={500} />
           </>
         )}
-        <Text style={s.head}>Bots im Chat</Text>
+        <Text style={s.head}>Bots im Thread</Text>
         <View style={s.card}>
           {bots
             .filter((b) => !b.hidden || picked.includes(b.id))
@@ -75,7 +79,7 @@ export default function NewChat() {
                   <View style={{ flex: 1 }}>
                     <Text style={s.name}>{b.name}</Text>
                     <Text style={s.sub} numberOfLines={1}>
-                      {home ? 'Zuhause des Chats' : b.label || (b.primary ? 'Haupt-Bot' : 'Bot')}
+                      {home ? 'Zuhause des Threads' : b.label || (b.primary ? 'Haupt-Bot' : 'Bot')}
                     </Text>
                   </View>
                   <SymbolView name={on ? 'checkmark.circle.fill' : 'circle'} size={24} tintColor={on ? C.accent : C.tertiary} />
@@ -84,10 +88,10 @@ export default function NewChat() {
             })}
         </View>
         <Text style={s.foot}>
-          Mit mehreren Bots wird es ein Gruppenchat. Sprich einzelne Bots mit @Name an, ohne Namen antwortet der erste Bot.
+          Mit mehreren Bots sprichst du einzelne mit @Name an, ohne Namen antwortet der erste. Bots legen auch selbst Threads an, wenn ein Thema eigenständig wird.
         </Text>
         <Pressable disabled={busy || !picked.length} onPress={save} style={({ pressed }) => [s.btn, (pressed || busy) && { opacity: 0.7 }]}>
-          <Text style={s.btnText}>{editing ? 'Speichern' : picked.length > 1 ? `Gruppe mit ${picked.length} Bots` : 'Chat starten'}</Text>
+          <Text style={s.btnText}>{editing ? 'Speichern' : 'Thread starten'}</Text>
         </Pressable>
       </ScrollView>
     </>

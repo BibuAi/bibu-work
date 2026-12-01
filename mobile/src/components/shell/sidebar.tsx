@@ -88,7 +88,7 @@ export function threadActions(
   );
 }
 
-type Tab = 'bots' | 'chats';
+type Tab = 'bots' | 'threads';
 let lastTab: Tab = 'bots';
 
 /** Picks a Bot from an action sheet (for quick chats), the main Bot first. */
@@ -117,16 +117,16 @@ export function Sidebar({ width }: { width: number }) {
     setTabState(t);
   };
   const currentThread = threads.find((t) => t.id === current.id);
-  // Follow the open chat: a private chat belongs to Bots, everything else to Chats.
+  // Follow the open chat: a private chat belongs to Bots, everything else to Threads.
   useEffect(() => {
     if (!currentThread) return;
-    const t: Tab = currentThread.kind === 'dm' ? 'bots' : 'chats';
+    const t: Tab = currentThread.kind === 'dm' ? 'bots' : 'threads';
     lastTab = t;
     setTabState(t);
   }, [currentThread?.id, currentThread?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = threads.filter((t) => !t.parentThreadId);
-  const chats = visible.filter((t) => t.kind === 'chat');
+  const chats = visible.filter((t) => t.kind === 'thread');
   const pinned = chats.filter((t) => t.pinned);
   const others = chats.filter((t) => !t.pinned);
   const quick = visible.filter((t) => t.kind === 'quick');
@@ -152,7 +152,7 @@ export function Sidebar({ width }: { width: number }) {
   const botActions = (b: BotDTO) => {
     haptic.firm();
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: b.name, message: b.label || undefined, options: ['Privater Chat', 'Schnellchat', 'Neuer Chat mit Bot', 'Bot ansehen', 'Bearbeiten', 'Abbrechen'], cancelButtonIndex: 5 },
+      { title: b.name, message: b.label || undefined, options: ['Privater Chat', 'Schnellchat', 'Neuer Thread mit Bot', 'Bot ansehen', 'Bearbeiten', 'Abbrechen'], cancelButtonIndex: 5 },
       (i) => {
         if (i === 0) openDM(b).catch(() => {});
         if (i === 1) newChat(b.id, undefined, 'quick');
@@ -167,16 +167,42 @@ export function Sidebar({ width }: { width: number }) {
     const st = STATUS[t.status];
     const selected = current.id === t.id;
     const members = t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
+    const starter = t.createdByBot ? bots.find((b) => b.id === t.createdByBot) : null;
+    const sub = t.topic.trim() || (starter ? `von ${starter.name}` : members.map((m) => m.name).join(', '));
+    if (t.kind === 'quick')
+      return (
+        <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
+          <PressRow rowStyle={[s.item, s.quickItem, selected && s.pressed]} pressedStyle={s.pressed}>
+            <View>
+              <BotFace bot={members[0]} size={22} />
+              {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
+            </View>
+            <Text style={s.quickText} numberOfLines={1}>
+              {t.title}
+            </Text>
+          </PressRow>
+        </ChatMenu>
+      );
     return (
       <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
-        <PressRow rowStyle={[s.item, selected && s.pressed]} pressedStyle={s.pressed}>
-          <View>
-            {members.length > 1 ? <BotStack bots={members} size={22} max={2} /> : <BotFace bot={members[0]} size={26} />}
+        <PressRow rowStyle={[s.item, s.botItem, selected && s.pressed]} pressedStyle={s.pressed}>
+          <View style={s.topic}>
+            <Text style={s.topicHash}>#</Text>
+            <View style={s.topicAv}>
+              {members.length > 1 ? <BotStack bots={members} size={15} max={2} /> : <BotFace bot={members[0]} size={16} />}
+            </View>
             {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
           </View>
-          <Text style={s.itemText} numberOfLines={1}>
-            {t.title}
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={s.botName} numberOfLines={1}>
+              {t.title}
+            </Text>
+            {!!sub && (
+              <Text style={s.botSub} numberOfLines={1}>
+                {sub}
+              </Text>
+            )}
+          </View>
           {t.pinned && <SymbolView name="pin.fill" size={12} tintColor={C.tertiary} />}
         </PressRow>
       </ChatMenu>
@@ -245,9 +271,9 @@ export function Sidebar({ width }: { width: number }) {
       </View>
 
       <View style={s.tabs}>
-        {(['bots', 'chats'] as const).map((t) => (
+        {(['bots', 'threads'] as const).map((t) => (
           <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
-            <Text style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'bots' ? 'Bots' : 'Chats'}</Text>
+            <Text style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'bots' ? 'Bots' : 'Threads'}</Text>
           </Pressable>
         ))}
       </View>
@@ -260,10 +286,10 @@ export function Sidebar({ width }: { width: number }) {
           </>
         ) : (
           <>
-            <NavItem icon="square.and.pencil" label="Neuer Chat" onPress={() => router.push('/new-chat')} />
+            <NavItem icon="square.and.pencil" label="Neuer Thread" onPress={() => router.push('/new-chat')} />
             {pinned.length > 0 && <Text style={s.section}>Angeheftet</Text>}
             {pinned.map(chatRow)}
-            {others.length > 0 && <Text style={s.section}>Chats</Text>}
+            {others.length > 0 && <Text style={s.section}>Threads</Text>}
             {others.slice(0, 60).map(chatRow)}
             {quick.length > 0 && <Text style={s.section}>Schnellchats</Text>}
             {quick.map(chatRow)}
@@ -331,6 +357,11 @@ const s = StyleSheet.create({
   pressed: { backgroundColor: C.fill },
   itemText: { flex: 1, fontSize: 18, fontWeight: '500', color: C.label },
   botItem: { paddingVertical: 9, gap: 14 },
+  quickItem: { paddingVertical: 9 },
+  quickText: { flex: 1, fontSize: 16, color: C.secondary },
+  topic: { width: 38, height: 38, borderRadius: 11, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
+  topicHash: { fontSize: 19, fontWeight: '800', color: C.secondary },
+  topicAv: { position: 'absolute', right: -5, bottom: -5, borderRadius: 12, backgroundColor: C.background, padding: 1.5 },
   botName: { fontSize: 17, fontWeight: '600', color: C.label },
   botSub: { fontSize: 14, color: C.secondary, marginTop: 1 },
   time: { fontSize: 13, color: C.tertiary },

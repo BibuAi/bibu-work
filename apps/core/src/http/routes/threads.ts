@@ -44,8 +44,9 @@ threadRoutes.post("/", async (c) => {
   const t = await createChat({
     userId: u.id,
     bot,
-    kind: input.kind ?? "chat",
+    kind: input.kind ?? "thread",
     title: input.title,
+    topic: input.topic,
     extraBotIds: input.botIds,
     permissionMode: input.permissionMode,
     provider: input.provider ?? null,
@@ -106,7 +107,7 @@ threadRoutes.patch("/:id", async (c) => {
     if (!p) notFound("Bot");
     if (t.kind === "dm" && input.projectId !== t.projectId) bad("Ein privater Chat bleibt bei seinem Bot.");
   }
-  if (input.kind && t.kind !== "quick") bad("Nur Schnellchats lassen sich behalten.");
+  if (input.kind && t.kind !== "quick") bad("Nur Schnellchats lassen sich als Thread behalten.");
   if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
   if (input.permissionMode && !modeAllows(t.permissionMode, input.permissionMode)) {
     await db.insert(auditLog).values({

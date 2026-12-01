@@ -4,7 +4,7 @@ export type PermissionMode = 'text' | 'browser' | 'full' | 'screen';
 export type ProviderId = 'chatgpt' | 'anthropic' | 'openai';
 
 /** dm: the one private chat with a Bot. chat: a chat with one or more Bots. quick: a short chat that goes away after 7 days. */
-export type ChatKind = 'dm' | 'chat' | 'quick';
+export type ChatKind = 'dm' | 'thread' | 'quick';
 
 export type ThreadDTO = {
   id: string;
@@ -14,6 +14,10 @@ export type ThreadDTO = {
   /** All Bots in the chat, the home Bot first. */
   botIds: string[];
   title: string;
+  /** What a thread is about. */
+  topic: string;
+  /** The Bot that started the thread, null when the user did. */
+  createdByBot: string | null;
   permissionMode: PermissionMode;
   provider: ProviderId | null;
   model: string | null;
@@ -83,8 +87,11 @@ export type NoticePart = {
     | 'steering'
     | 'done'
     | 'wake'
-    | 'trigger';
+    | 'trigger'
+    | 'thread';
   text: string;
+  /** For kind "thread": the thread a Bot started from here. */
+  threadId?: string;
 };
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
 

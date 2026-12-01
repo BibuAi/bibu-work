@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StreamText } from "./StreamText";
 import { bytes } from "@/lib/format";
@@ -39,6 +40,7 @@ const toolLabel: Record<string, [string, string]> = {
   list_bots: ["Schaut nach den Bots", "Bots angesehen"],
   message_bot: ["Schreibt einem Bot", "Bot beauftragt"],
   update_bot: ["Ändert sein Profil", "Profil geändert"],
+  create_thread: ["Legt Thread an", "Thread angelegt"],
   remember: ["Merkt sich etwas", "Gemerkt"],
   schedule_wakeup: ["Plant Wake up", "Wake up geplant"],
 };
@@ -316,6 +318,17 @@ const noticeIcon: Partial<Record<NoticePart["kind"], IconName>> = {
 };
 
 function NoticeRow({ part }: { part: NoticePart }) {
+  if (part.kind === "thread" && part.threadId)
+    return (
+      <Link className="thread-card" href={`/t/${part.threadId}`}>
+        <span className="thread-card-mark">#</span>
+        <span className="thread-card-t">
+          <span className="thread-card-k">Neuer Thread</span>
+          <b>{part.text}</b>
+        </span>
+        <Icon name="chev" className="thread-card-go" />
+      </Link>
+    );
   const cls = part.kind === "error" ? " err" : part.kind === "paused" || part.kind === "budget" ? " warn" : part.kind === "resumed" ? " ok" : "";
   return <div className={`notice${cls}`}><Icon name={noticeIcon[part.kind] ?? "check"} />{part.text}</div>;
 }
@@ -356,6 +369,7 @@ const TOOL_MOOD: Record<string, BotMood> = {
   list_bots: "read",
   message_bot: "write",
   update_bot: "write",
+  create_thread: "write",
 };
 
 /** What Bibu should be doing next to a running answer, from the newest part of it. */

@@ -7,6 +7,8 @@ export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   kind: t.kind,
   botIds: t.botIds.length ? t.botIds : t.projectId ? [t.projectId] : [],
   title: t.title,
+  topic: t.topic,
+  createdByBot: t.createdByBot ?? null,
   permissionMode: t.permissionMode,
   provider: t.provider,
   model: t.model,

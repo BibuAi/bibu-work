@@ -45,7 +45,7 @@ function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" 
   });
 }
 
-export function ThreadView({ threadId, projectId: initialProject, kind: newKind = "chat" }: { threadId?: string; projectId?: string; kind?: "chat" | "quick" }) {
+export function ThreadView({ threadId, projectId: initialProject, kind: newKind = "thread" }: { threadId?: string; projectId?: string; kind?: "thread" | "quick" }) {
   const router = useRouter();
   const { me, bots, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
   const [editBot, setEditBot] = useState<BotDTO | null>(null);
@@ -382,7 +382,9 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
                   <span className="title-sub">
                     {thread.kind === "dm"
                       ? project?.label || (project?.primary ? "Haupt-Bot" : "Privater Chat")
-                      : group
+                      : thread.kind === "thread" && thread.topic.trim()
+                        ? thread.topic
+                        : group
                         ? members.map((m) => m.name).join(", ")
                         : thread.kind === "quick"
                           ? `Schnellchat mit ${project?.name ?? "Bot"}`
@@ -398,7 +400,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             <span className="title-btn with-av static">
               <BotAvatar bot={project} size={24} />
               <span className="title-col">
-                <span className="title">{newKind === "quick" ? "Schnellchat" : "Neuer Chat"}</span>
+                <span className="title">{newKind === "quick" ? "Schnellchat" : "Neuer Thread"}</span>
                 <span className="title-sub">mit {project?.name ?? "Bibu"}</span>
               </span>
             </span>
@@ -423,18 +425,18 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
                   ? `Hallo ${me?.user.name.split(" ")[0] ?? ""}, hier ist ${project?.name ?? "Bibu"}`
                   : (thread?.kind ?? newKind) === "quick"
                     ? `Kurze Frage an ${project?.name ?? "Bibu"}?`
-                    : group
-                      ? "Neuer Gruppenchat"
-                      : `Neuer Chat mit ${project?.name ?? "Bibu"}`
+                    : thread?.kind === "thread"
+                      ? thread.title
+                      : `Neuer Thread mit ${project?.name ?? "Bibu"}`
               }
               sub={
                 thread?.kind === "dm"
                   ? `${project?.label ? `${project.label}. ` : ""}Das ist euer privater Chat, er läuft einfach weiter. ${project?.name ?? "Bibu"} merkt sich, was wichtig ist.`
                   : (thread?.kind ?? newKind) === "quick"
                     ? "Ein Schnellchat ist für zwischendurch. Er verschwindet nach 7 Tagen, außer du behältst ihn."
-                    : group
-                      ? `Mit ${members.map((m) => m.name).join(", ")}. Sprich einzelne Bots mit @Name an, ohne Namen antwortet ${members[0]?.name ?? "der erste Bot"}.`
-                      : "Gib eine Aufgabe. Der Bot arbeitet sie Schritt für Schritt ab und meldet sich, wenn er fertig ist."
+                    : thread?.kind === "thread"
+                      ? `${thread.topic.trim() ? `${thread.topic.trim()}. ` : ""}${group ? `Mit ${members.map((m) => m.name).join(", ")}. Sprich einzelne Bots mit @Name an.` : `Mit ${project?.name ?? "Bibu"}.`}`
+                      : "Ein Thread ist eine Unterhaltung zu einem Thema. Schreib, worum es gehen soll."
               }
             />
           ) : (

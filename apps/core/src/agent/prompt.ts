@@ -60,6 +60,8 @@ export async function buildSystemPrompt(opts: {
     "Dein Ordner ist /workspace. Dateipfade für Werkzeuge sind relativ dazu. Er bleibt über alle deine Chats erhalten.",
   ];
   if (project.instructions.trim()) lines.push("", "Deine Aufgabe und Regeln (vom Nutzer festgelegt):", project.instructions.trim());
+  if (thread.kind === "thread") lines.push("", `Das ist ein Thread zum Thema „${thread.title}“${thread.topic.trim() ? `: ${thread.topic.trim()}` : ""}. Bleib beim Thema.`);
+  if (opts.tools.has("create_thread") && thread.kind !== "thread") lines.push("", "Wenn ein eigenständiges Thema entsteht, das länger dauert (eine Planung, ein Projekt, eine Recherche), leg dafür mit create_thread einen Thread an, statt alles hier zu vermischen. Frag kurz, wenn du unsicher bist, ob der Nutzer das möchte.");
   if (opts.tools.has("update_bot")) lines.push("", "Dein Profil (Name, Rolle, Aufgabe und Regeln, Farbe, Augen) änderst du selbst mit update_bot, wenn der Nutzer das möchte oder sich deine Aufgabe dauerhaft ändert. Sag kurz, was du geändert hast.");
   const others = opts.members.filter((m) => m.id !== bot.id);
   if (thread.kind === "quick") lines.push("", "Das ist ein Schnellchat: eine kurze Frage zwischendurch. Antworte direkt und knapp, ohne lange Vorarbeit.");

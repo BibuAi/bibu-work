@@ -17,7 +17,7 @@ import { Resizer } from "./Resizer";
 import { BotDialog } from "./bots/BotDialog";
 import { ChatBotsDialog, NewChatDialog, useBotNav } from "./bots/ChatDialogs";
 
-type Tab = "bots" | "chats";
+type Tab = "bots" | "threads";
 
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -86,6 +86,9 @@ type ChatRowProps = { t: ThreadDTO; bots: BotDTO[]; active: boolean; unread: boo
 function ChatRow({ t, bots, active, unread, items, onContext, drag, quickLeft }: ChatRowProps) {
   const { icon, working, paused, settle } = useStatusIcon(t.status, unread, active, t.pinned);
   const members = t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => Boolean(b));
+  const starter = t.createdByBot ? bots.find((b) => b.id === t.createdByBot) : null;
+  const isThread = t.kind === "thread";
+  const sub = t.topic.trim() || (starter ? `von ${starter.name}` : members.map((m) => m.name).join(", "));
   return (
     <div
       className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}${settle ? " settle" : ""}${drag?.dragging ? " dragging" : ""}${drag?.mark ? ` drop-${drag.mark}` : ""}`}
@@ -95,9 +98,23 @@ function ChatRow({ t, bots, active, unread, items, onContext, drag, quickLeft }:
       onDragOver={drag?.onDragOver}
       onDrop={drag?.onDrop}
       onDragEnd={drag?.onDragEnd}>
-      <Link className="chat with-av" href={`/t/${t.id}`}>
-        <span className="row-av">{members.length > 1 ? <BotStack bots={members} size={18} max={3} /> : <BotAvatar bot={members[0]} size={20} />}</span>
-        <span className="item-text">{t.title}</span>
+      <Link className={`chat with-av${isThread ? " thread-row" : ""}`} href={`/t/${t.id}`}>
+        {isThread ? (
+          <span className="topic-mark" aria-hidden="true">
+            #
+            <span className="topic-av">{members.length > 1 ? <BotStack bots={members} size={13} max={3} /> : <BotAvatar bot={members[0]} size={14} />}</span>
+          </span>
+        ) : (
+          <span className="row-av"><BotAvatar bot={members[0]} size={18} /></span>
+        )}
+        {isThread ? (
+          <span className="item-col">
+            <span className="item-text">{t.title}</span>
+            <span className="sub">{sub}</span>
+          </span>
+        ) : (
+          <span className="item-text">{t.title}</span>
+        )}
         {icon && <span className="st on">{icon}</span>}
       </Link>
       <span className="when">{t.status === "waiting" ? "Freigabe" : paused ? "Pausiert" : working ? "" : (quickLeft ?? relTime(t.lastActivityAt))}</span>
@@ -164,7 +181,7 @@ export function Sidebar() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem("bibu.sideTab");
-      if (saved === "bots" || saved === "chats") setTabState(saved);
+      if (saved === "bots" || saved === "threads") setTabState(saved);
     } catch {
       return;
     }
@@ -177,9 +194,9 @@ export function Sidebar() {
       return;
     }
   };
-  // Follow the open chat: a private chat lives under Bots, everything else under Chats.
+  // Follow the open chat: a private chat lives under Bots, everything else under Threads.
   useEffect(() => {
-    if (activeThread) setTabState(activeThread.kind === "dm" ? "bots" : "chats");
+    if (activeThread) setTabState(activeThread.kind === "dm" ? "bots" : "threads");
   }, [activeThread?.id, activeThread?.kind]);
 
   const sleepingIds = useMemo(() => new Set(wakeups.map((w) => w.threadId)), [wakeups]);
@@ -193,7 +210,7 @@ export function Sidebar() {
     }
     return out;
   }, [wakeups, threads]);
-  const chats = useMemo(() => awake.filter((t) => t.kind === "chat"), [awake]);
+  const chats = useMemo(() => awake.filter((t) => t.kind === "thread"), [awake]);
   const pinned = useMemo(() => chats.filter((t) => t.pinned), [chats]);
   const free = useMemo(() => chats.filter((t) => !t.pinned), [chats]);
   const quick = useMemo(() => awake.filter((t) => t.kind === "quick"), [awake]);
@@ -313,7 +330,7 @@ export function Sidebar() {
   const botMenu = (b: BotDTO): MenuItem[] => [
     { label: "Privater Chat", icon: "chat", onClick: () => void nav.openDM(b) },
     { label: "Schnellchat", icon: "sparkles", onClick: () => nav.quickChat(b) },
-    { label: "Neuer Chat mit Bot", icon: "plus", onClick: () => setNewChat({ preset: [b.id] }) },
+    { label: "Neuer Thread mit Bot", icon: "plus", onClick: () => setNewChat({ preset: [b.id] }) },
     { sep: true },
     { label: "Bearbeiten", icon: "edit", onClick: () => setBotDialog({ bot: b }) },
     ...(!b.primary
@@ -344,7 +361,7 @@ export function Sidebar() {
         </div>
         {inSettings ? (
           <div className="side-scroll set-nav-side">
-            <button className="nav-new" onClick={() => navTo("/")}><Icon name="chev" className="back-chev" />Zurück zu den Chats</button>
+            <button className="nav-new" onClick={() => navTo("/")}><Icon name="chev" className="back-chev" />Zurück</button>
             {SETTINGS_NAV.map((g) => (
               <div key={g.name} className="set-nav-group">
                 <div className="nav-head"><span>{g.name}</span></div>
@@ -368,15 +385,15 @@ export function Sidebar() {
                 )}
               />
               <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label="Suchen" title="Suchen (Strg K)"><Icon name="search" /></button>
-              <button className="icon-btn" onClick={() => setNewChat({})} aria-label="Neuer Chat" title="Neuer Chat (Strg N)"><Icon name="write" /></button>
+              <button className="icon-btn" onClick={() => setNewChat({})} aria-label="Neuer Thread" title="Neuer Thread (Strg N)"><Icon name="write" /></button>
             </div>
 
             <div className="side-tabs" role="tablist" aria-label="Ansicht">
               <button role="tab" aria-selected={tab === "bots"} className={tab === "bots" ? "on" : ""} onClick={() => setTab("bots")}>
                 Bots{unreadBots && tab !== "bots" && <i className="tab-dot" />}
               </button>
-              <button role="tab" aria-selected={tab === "chats"} className={tab === "chats" ? "on" : ""} onClick={() => setTab("chats")}>
-                Chats{unreadChats && tab !== "chats" && <i className="tab-dot" />}
+              <button role="tab" aria-selected={tab === "threads"} className={tab === "threads" ? "on" : ""} onClick={() => setTab("threads")}>
+                Threads{unreadChats && tab !== "threads" && <i className="tab-dot" />}
               </button>
             </div>
 
@@ -415,17 +432,17 @@ export function Sidebar() {
                 </>
               ) : (
                 <>
-                  <button className="nav-new add-row" onClick={() => setNewChat({})}><Icon name="plus" />Neuer Chat</button>
+                  <button className="nav-new add-row" onClick={() => setNewChat({})}><Icon name="plus" />Neuer Thread</button>
                   {pinned.length > 0 && (
                     <>
                       <div className="nav-head"><span>Angepinnt</span></div>
                       <div className={`flat-list sb-drop${drop?.group === "pinned" && drop.id === null ? " over" : ""}`} {...zone("pinned")}>{pinned.map((t) => chatRow(t, "pinned"))}</div>
                     </>
                   )}
-                  <div className="nav-head"><span>Chats</span></div>
+                  <div className="nav-head"><span>Threads</span></div>
                   <div className={`flat-list sb-drop${drop?.group === "free" && drop.id === null ? " over" : ""}`} {...zone("free")}>
                     {free.map((t) => chatRow(t, "free"))}
-                    {free.length === 0 && <div className="side-empty">Noch keine Chats. Leg einen an und hol einen oder mehrere Bots dazu.</div>}
+                    {free.length === 0 && <div className="side-empty">Noch keine Threads. Ein Thread ist eine Unterhaltung zu einem Thema, mit einem oder mehreren Bots. Du oder ein Bot können einen anlegen.</div>}
                   </div>
                   {quick.length > 0 && (
                     <>

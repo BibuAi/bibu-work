@@ -179,7 +179,10 @@ export const threads = pgTable(
     id: id(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
-    kind: text("kind").$type<ChatKind>().notNull().default("chat"),
+    kind: text("kind").$type<ChatKind>().notNull().default("thread"),
+    // Threads are about one topic: a short description, and which Bot started it (null: the user).
+    topic: text("topic").notNull().default(""),
+    createdByBot: text("created_by_bot"),
     // All Bots in the chat, the home Bot (projectId: folder and box) first.
     botIds: jsonb("bot_ids").$type<string[]>().notNull().default([]),
     // Bots that answer next in a group chat, after the one that is working.

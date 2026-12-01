@@ -62,8 +62,11 @@ export function mentionedBots(text: string, bots: BotRow[]): BotRow[] {
 export async function createChat(opts: {
   userId: string;
   bot: BotRow;
-  kind: "dm" | "chat" | "quick";
+  kind: "dm" | "thread" | "quick";
   title?: string;
+  topic?: string;
+  /** The Bot that started the thread, when not the user. */
+  createdByBot?: string | null;
   extraBotIds?: string[];
   permissionMode?: ThreadRow["permissionMode"];
   provider?: ThreadRow["provider"];
@@ -79,6 +82,8 @@ export async function createChat(opts: {
       kind: opts.kind,
       botIds: [opts.bot.id, ...extra],
       title: opts.title || (opts.kind === "dm" ? opts.bot.name : "Neuer Thread"),
+      topic: opts.topic ?? "",
+      createdByBot: opts.createdByBot ?? null,
       permissionMode: opts.permissionMode ?? opts.bot.permissionMode ?? settings.defaultPermissionMode,
       provider: opts.provider ?? opts.bot.provider ?? null,
       model: opts.model ?? opts.bot.model ?? null,

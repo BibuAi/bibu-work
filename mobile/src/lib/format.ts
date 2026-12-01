@@ -34,6 +34,7 @@ const TOOL_LABEL: Record<string, [string, string, SFSymbol]> = {
   list_bots: ['Schaut nach den Bots', 'Bots angesehen', 'person.3'],
   message_bot: ['Schreibt einem Bot', 'Bot beauftragt', 'paperplane'],
   update_bot: ['Ändert sein Profil', 'Profil geändert', 'person.crop.circle.badge.checkmark'],
+  create_thread: ['Legt Thread an', 'Thread angelegt', 'number'],
 };
 
 function prettyTool(name: string): string {

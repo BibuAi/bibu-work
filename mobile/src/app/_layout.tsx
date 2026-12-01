@@ -65,7 +65,7 @@ function Root() {
           />
           <Stack.Screen
             name="new-chat"
-            options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Neuer Chat' }}
+            options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Neuer Thread' }}
           />
           <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', headerShown: false }} />
         </Stack>

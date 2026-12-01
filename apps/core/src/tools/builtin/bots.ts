@@ -5,7 +5,8 @@ import { bus } from "../../bus";
 import { threadDTO } from "../../services/dto";
 import { db } from "../../db";
 import { defineTool } from "../types";
-import { dmFor, getBot, listBots, matchBot } from "../../services/bots";
+import { createChat, dmFor, getBot, listBots, matchBot } from "../../services/bots";
+import { notify } from "../../services/notify";
 import { addMessage } from "../../agent/threads";
 import { activeJob, createJob } from "../../agent/jobs";
 
@@ -132,5 +133,52 @@ export const updateBotTool = defineTool({
       .map((k) => ({ name: "Name", label: "Rolle", instructions: "Aufgabe", color: "Farbe", eyes: "Augen" })[k])
       .join(", ");
     return { output: `Gespeichert für ${updated.name}: ${what}. Gilt ab dem nächsten Schritt.`, summary: what };
+  },
+});
+
+export const createThreadTool = defineTool({
+  name: "create_thread",
+  category: "core",
+  description:
+    "Legt einen neuen Thread an: eine eigene Unterhaltung zu einem Thema, die in der Seitenleiste unter Threads steht. Nutze es, wenn ein Thema eigenständig und länger wird (ein Projekt, eine Planung, eine Recherche), statt es hier zu vermischen, oder wenn der Nutzer es möchte. message ist dein erster Beitrag im Thread (worum es geht, was du vorhast). Mit task arbeitest du dort sofort an einer Aufgabe weiter. Mit bots holst du andere Bots dazu.",
+  schema: z.object({
+    title: z.string().trim().min(2).max(120).describe("Kurzes Thema, zum Beispiel Sommerurlaub 2027"),
+    topic: z.string().trim().max(500).default("").describe("Ein Satz, worum es geht"),
+    message: z.string().trim().min(1).max(20_000),
+    task: z.string().trim().max(20_000).optional().describe("Aufgabe, an der du im Thread gleich weiterarbeitest"),
+    bots: z.array(z.string()).max(8).default([]).describe("Namen weiterer Bots im Thread"),
+  }),
+  label: (i) => i.title,
+  async execute(input, ctx) {
+    const self = ctx.botId ? await getBot(ctx.userId, ctx.botId) : null;
+    if (!self) return { output: "Kein Bot gefunden.", isError: true };
+    const all = await listBots(ctx.userId);
+    const extra = input.bots.map((n) => matchBot(all, n.replace(/^@/, ""))).filter((b): b is NonNullable<typeof b> => Boolean(b) && b?.id !== self.id);
+    const source = await db.select().from(threads).where(eq(threads.id, ctx.threadId)).then((r) => r[0] ?? null);
+    const t = await createChat({
+      userId: ctx.userId,
+      bot: self,
+      kind: "thread",
+      title: input.title,
+      topic: input.topic,
+      createdByBot: self.id,
+      extraBotIds: extra.map((b) => b.id),
+      permissionMode: source?.permissionMode,
+    });
+    await addMessage({ userId: ctx.userId, threadId: t.id, botId: self.id, role: "assistant", kind: "chat", parts: [{ type: "text", text: input.message }] });
+    if (input.task) {
+      await addMessage({ userId: ctx.userId, threadId: t.id, botId: self.id, role: "user", kind: "trigger", parts: [{ type: "text", text: input.task }] });
+      await createJob({ userId: ctx.userId, threadId: t.id, kind: "chat", title: input.title, botId: self.id });
+    }
+    await addMessage({
+      userId: ctx.userId,
+      threadId: ctx.threadId,
+      jobId: ctx.jobId,
+      role: "assistant",
+      kind: "notice",
+      parts: [{ type: "notice", kind: "thread", text: input.title, threadId: t.id }],
+    });
+    void notify({ userId: ctx.userId, kind: "update", title: `Neuer Thread von ${self.name}`, body: input.title, threadId: t.id, jobId: null });
+    return { output: `Thread „${input.title}“ angelegt${input.task ? ", du arbeitest dort an der Aufgabe weiter" : ""}. Der Nutzer sieht ihn unter Threads.`, summary: input.title };
   },
 });

@@ -41,7 +41,17 @@ export function useThreadMenu(opts: { onBots?: (t: ThreadDTO) => void; onEditBot
   const { confirm, node: confirmNode } = useConfirm();
 
   const rename = (t: ThreadDTO) =>
-    setForm({ title: "Chat umbenennen", ok: "Speichern", fields: [{ key: "title", label: "Titel", value: t.title, required: true }], submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title })) });
+    t.kind === "thread"
+      ? setForm({
+          title: "Thema bearbeiten",
+          ok: "Speichern",
+          fields: [
+            { key: "title", label: "Thema", value: t.title, required: true },
+            { key: "topic", label: "Worum geht es?", type: "textarea", value: t.topic },
+          ],
+          submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title, topic: v.topic ?? "" })),
+        })
+      : setForm({ title: "Chat umbenennen", ok: "Speichern", fields: [{ key: "title", label: "Titel", value: t.title, required: true }], submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title })) });
 
   const itemsFor = (t: ThreadDTO): MenuItem[] => {
     const own = wakeups.filter((w) => w.threadId === t.id);
@@ -85,9 +95,9 @@ export function useThreadMenu(opts: { onBots?: (t: ThreadDTO) => void; onEditBot
     const home = bots.find((b) => b.id === t.projectId) ?? null;
     return [
       ...(dm && home && opts.onEditBot ? [{ label: `${home.name} bearbeiten`, icon: "edit" as const, onClick: () => opts.onEditBot?.(home.id) }] : []),
-      ...(!dm ? [{ label: "Umbenennen", icon: "edit" as const, onClick: () => rename(t) }] : []),
+      ...(!dm ? [{ label: t.kind === "thread" ? "Thema bearbeiten" : "Umbenennen", icon: "edit" as const, onClick: () => rename(t) }] : []),
       ...(t.kind === "quick"
-        ? [{ label: "Behalten", icon: "check" as const, onClick: () => void patch(`/threads/${t.id}`, { kind: "chat" }).then(() => toast("Der Chat bleibt jetzt unter Chats")) }]
+        ? [{ label: "Als Thread behalten", icon: "check" as const, onClick: () => void patch(`/threads/${t.id}`, { kind: "thread" }).then(() => toast("Der Chat bleibt jetzt unter Threads")) }]
         : []),
       ...(!dm && opts.onBots ? [{ label: "Bots im Chat…", icon: "users" as const, onClick: () => opts.onBots?.(t) }] : []),
       ...(!dm ? [{ label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin" as const, onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) }] : []),
