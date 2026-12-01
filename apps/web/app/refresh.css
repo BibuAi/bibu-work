@@ -40,7 +40,7 @@
 .chat-row.active .chat { font-weight: 600; }
 .chat { height: 32px; }
 .chat-row.working .chat { color: var(--ink); }
-.st .spin { border-color: var(--accent-bg); border-top-color: var(--accent); }
+.st .spin { border-color: var(--line); border-top-color: var(--ink-2); }
 /* Status words like "Freigabe" used to run into the title. */
 .chat-row.waiting .chat, .chat-row.input .chat { padding-right: 78px; }
 .chat-row.waiting .when, .chat-row.input .when { color: #9A5F0E; background: #FBF1DF; padding: 1px 7px; border-radius: 999px; font-weight: 600; font-size: 10.5px; }
@@ -74,10 +74,10 @@
 .body { gap: 16px; }
 .actions .icon-btn { border-radius: 9px; }
 
-/* Work block: plain shimmering text, Bibu next to it shows what is happening */
+/* Work block: plain grey shimmering text, Bibu next to it shows what is happening */
 .work-head { font-size: 13.5px; color: var(--ink-3); }
-.work:not(.done) .work-label { background-image: linear-gradient(100deg, var(--ink-3) 35%, var(--accent) 50%, var(--ink-3) 65%); }
-.work-spin .spin { border-color: rgba(37, 99, 235, .18); border-top-color: var(--accent); }
+.work:not(.done) .work-label { background-image: linear-gradient(100deg, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%); }
+.work-spin .spin { border-color: var(--line); border-top-color: var(--ink-2); }
 .work-list { margin: 8px 0 2px 14px; border-left-color: var(--line-strong); }
 .step-detail { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .step-out { border: 1px solid var(--line); border-radius: 10px; }
