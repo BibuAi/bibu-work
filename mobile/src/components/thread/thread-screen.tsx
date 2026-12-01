@@ -47,7 +47,7 @@ function appendDelta(m: MessageDTO, kind: 'text' | 'reasoning', delta: string): 
   return { ...m, parts };
 }
 
-function reduce(d: ThreadDetail | null, e: ThreadEvent): ThreadDetail | null {
+export function reduceThread(d: ThreadDetail | null, e: ThreadEvent): ThreadDetail | null {
   if (!d) return d;
   switch (e.type) {
     case 'message.created': {
@@ -128,7 +128,7 @@ export function ThreadScreen({
     return subscribe<ThreadEvent>(
       `/threads/${threadId}/events`,
       (e) => {
-        setDetail((d) => reduce(d, e));
+        setDetail((d) => reduceThread(d, e));
         if (e.type === 'files.changed') load().catch(() => {});
         if (e.type === 'screen.state') {
           const st = e as unknown as { active: boolean; expiresAt: string | null };
@@ -525,11 +525,19 @@ export function ThreadScreen({
         )}
         {active && job && (
           <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.statusWrap}>
-            <GlassView style={s.status}>
+            <Pressable
+              accessibilityHint="Zeigt das Arbeitsprotokoll"
+              onPress={() => {
+                haptic.tap();
+                if (threadId) router.push({ pathname: '/worklog', params: { thread: threadId } });
+              }}>
+            <GlassView isInteractive style={s.status}>
               <BibuLogo size={22} color={workingBot?.color} eyes={workingBot?.eyes} mood="busy" />
               <Text style={s.statusName}>{workingBot?.name ?? 'Bibu'}</Text>
               <ShimmerText text={workStatus((detail?.messages ?? []).filter((m) => m.jobId === job.id), job)} style={s.statusText} />
+              <SymbolView name="chevron.up" size={11} tintColor={C.tertiary} weight="semibold" />
             </GlassView>
+            </Pressable>
           </Animated.View>
         )}
         {group && (

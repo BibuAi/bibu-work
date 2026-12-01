@@ -378,9 +378,10 @@ export function Sidebar() {
                 align="left"
                 items={quickItems}
                 trigger={({ onClick, open }) => (
-                  <button className={`quick-btn${quickBot ? " on" : ""}`} onClick={onClick} aria-haspopup="menu" aria-expanded={open}>
+                  <button className={`quick-btn${quickBot ? " on" : ""}${open ? " open" : ""}`} onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Kurze Frage an einen Bot (Strg J)">
                     <Icon name="sparkles" />
-                    Schnellchat
+                    <span>Schnellchat</span>
+                    <kbd>Strg J</kbd>
                   </button>
                 )}
               />

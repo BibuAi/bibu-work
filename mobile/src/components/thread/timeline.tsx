@@ -18,7 +18,7 @@ import { AnswerActions, copy, NativeMenu, useThreadActions } from '@/components/
 import { SelectableMarkdown } from '@/components/thread/selectable-text';
 import { authHeaders, fileUrl } from '@/lib/api';
 import { openFile, openHtml } from '@/lib/files';
-import { bytes, fmtDuration, toolLabel, toolMeta } from '@/lib/format';
+import { bytes, fmtDuration, toolIcon, toolLabel, toolMeta } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useNav } from '@/lib/nav';
 import { workOpenDefault } from '@/lib/appearance';
@@ -76,7 +76,7 @@ function outputText(c: ToolCallPart): string {
   return raw.length > 6000 ? `${raw.slice(0, 6000)}\n…` : raw;
 }
 
-function StepRow({ c }: { c: ToolCallPart }) {
+export function StepRow({ c }: { c: ToolCallPart }) {
   const [open, setOpen] = useState(false);
   const failed = c.status === 'error' || c.isError === true;
   const input =
@@ -136,7 +136,7 @@ function StepRow({ c }: { c: ToolCallPart }) {
   );
 }
 
-function ThoughtRow({ t, live }: { t: Thought; live: boolean }) {
+export function ThoughtRow({ t, live }: { t: Thought; live: boolean }) {
   const [open, setOpen] = useState(false);
   const expandable = t.body.length > 0;
   return (
@@ -211,6 +211,7 @@ function WorkBlock({ seg, live, doneLabel }: { seg: Seg; live: Live; doneLabel: 
   const [open, setOpen] = useState(workOpenDefault);
   // While the Bot works its status sits above the chat bar; afterwards the work is one line.
   if (live || !seg.work.some((w) => w.kind !== 'note')) return null;
+  const icons = [...new Set(seg.work.filter((w): w is Extract<WorkItem, { kind: 'step' }> => w.kind === 'step').map((w) => toolIcon(w.c)))].slice(0, 3);
   return (
     <Animated.View layout={layout}>
       <Pressable
@@ -220,10 +221,23 @@ function WorkBlock({ seg, live, doneLabel }: { seg: Seg; live: Live; doneLabel: 
           haptic.select();
           setOpen((v) => !v);
         }}>
+        <View style={s.workIcons}>
+          {icons.length ? (
+            icons.map((icon, i) => (
+              <View key={icon} style={[s.workIcon, i > 0 && { marginLeft: -6 }]}>
+                <SymbolView name={icon} size={10} tintColor={C.secondary} weight="semibold" />
+              </View>
+            ))
+          ) : (
+            <View style={s.workIcon}>
+              <SymbolView name="sparkles" size={10} tintColor={C.secondary} weight="semibold" />
+            </View>
+          )}
+        </View>
         <Text style={s.workLabel} numberOfLines={1}>
           {doneLabel}
         </Text>
-        {seg.work.length > 0 && <Chevron open={open} size={12} />}
+        {seg.work.length > 0 && <Chevron open={open} size={11} />}
       </Pressable>
       <Collapse open={open}>
         <View style={s.workList}>
@@ -578,7 +592,21 @@ const s = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.separator,
   },
-  workPill: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 28, paddingHorizontal: 11, borderRadius: 14, backgroundColor: C.fill },
+  workPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    alignSelf: 'flex-start',
+    height: 30,
+    paddingLeft: 5,
+    paddingRight: 11,
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.separator,
+    backgroundColor: C.cell,
+  },
+  workIcons: { flexDirection: 'row', alignItems: 'center' },
+  workIcon: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fill, borderWidth: 1.5, borderColor: C.cell },
   threadCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, paddingRight: 14, borderRadius: 16, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderColor: C.separator, backgroundColor: C.cell, alignSelf: 'flex-start', maxWidth: '100%' },
   threadMark: { width: 38, height: 38, borderRadius: 11, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
   threadHash: { fontSize: 20, fontWeight: '800', color: C.accent },

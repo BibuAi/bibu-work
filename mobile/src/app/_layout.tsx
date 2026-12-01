@@ -64,6 +64,10 @@ function Root() {
             options={{ presentation: 'formSheet', sheetAllowedDetents: [1], sheetGrabberVisible: true, title: 'Bot' }}
           />
           <Stack.Screen
+            name="worklog"
+            options={{ presentation: 'formSheet', sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, title: 'Arbeitsprotokoll' }}
+          />
+          <Stack.Screen
             name="new-chat"
             options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Neuer Thread' }}
           />

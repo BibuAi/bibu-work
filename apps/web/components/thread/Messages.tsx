@@ -227,6 +227,7 @@ function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, o
   const [open, setOpen] = useState(autoOpen);
   // While the Bot works, its status sits above the chat bar; afterwards the work is one line.
   const showHead = live === null && seg.work.some((w) => w.kind !== "note");
+  const tools = [...new Set(seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step").map((w) => w.c.toolName))].slice(0, 3);
   const browserCalls = seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
   const lastBrowser = browserCalls[browserCalls.length - 1];
   return (
@@ -234,7 +235,13 @@ function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, o
       {showHead && (
         <div className={`work done${open ? "" : " closed"}`}>
           <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)} disabled={seg.work.length === 0}>
-            <span className="work-spin" />
+            <span className="work-tools">
+              {(tools.length ? tools : ["think"]).map((name) => (
+                <span className="work-tool" key={name}>
+                  {name === "think" ? <Glyph kind="idea" active={false} /> : <ToolGlyph toolName={name} active={false} />}
+                </span>
+              ))}
+            </span>
             <span className="work-label">{doneLabel}</span>
             {seg.work.length > 0 && <Icon name="chev" className="chev" />}
           </button>

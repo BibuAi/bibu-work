@@ -429,3 +429,24 @@ button.chat { width: 100%; background: none; border: 0; cursor: pointer; font: i
 .bot-status-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: transparent; background: linear-gradient(100deg, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%) 100% 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 2.4s linear infinite; }
 .bot-status { width: fit-content; }
 .title-btn.with-av .title-col { flex: none; width: max-content; max-width: min(46vw, 460px); }
+
+/* Quick chat: a quiet field like a search box */
+.side-actions { gap: 2px; }
+.quick-btn { gap: 8px; height: 34px; padding: 0 8px 0 10px; border-radius: 10px; background: var(--sunken); border: 1px solid transparent; box-shadow: none; font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.quick-btn:hover, .quick-btn.open { border-color: var(--line); background: var(--surface); color: var(--ink-2); }
+.quick-btn.on { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.quick-btn .i { width: 15px; height: 15px; color: var(--ink-3); }
+.quick-btn:hover .i, .quick-btn.on .i { color: var(--accent); }
+.quick-btn span { flex: 1; text-align: left; }
+.quick-btn kbd { font: 500 10.5px var(--ui); color: var(--ink-3); padding: 2px 5px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); }
+
+/* Finished work between bubbles: the tools used, the time, a chevron */
+.msg.bot .work.done .work-head { height: 28px; gap: 7px; padding: 0 10px 0 4px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1); color: var(--ink-3); }
+.msg.bot .work.done .work-head:hover { border-color: var(--line-strong); color: var(--ink); }
+.work-tools { display: inline-flex; align-items: center; }
+.work-tool { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--sunken); box-shadow: 0 0 0 1.5px var(--surface); color: var(--ink-2); }
+.work-tool + .work-tool { margin-left: -5px; }
+.work-tool svg, .work-tool .i { width: 11px; height: 11px; }
+.quick-btn { min-width: 0; }
+.quick-btn span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-btn kbd { flex: none; }
