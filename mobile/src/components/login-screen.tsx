@@ -123,7 +123,7 @@ export function LoginScreen() {
       scrollEnabled={false}>
       <Animated.View style={[s.inner, lift]}>
         <Animated.View entering={ZoomIn.springify().damping(12).delay(80)} style={s.logo}>
-          <BibuLogo size={112} mood={mood} shadow />
+          <BibuLogo size={112} mood={mood} />
         </Animated.View>
 
         <Animated.Text entering={FadeInDown.delay(220).duration(420)} style={s.title}>

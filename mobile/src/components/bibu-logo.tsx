@@ -12,7 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-// Bibu, the BibuWork character: a cel shaded ball with two rounded square eyes on its surface.
+// Bibu, the BibuWork character: a flat ball with two rounded square eyes on its surface.
 // The head turns in 3D (yaw/pitch), so the eyes slide over the sphere and foreshorten towards the
 // edge. Same geometry as the flat logo (scripts/make-logo.mjs) and the web bot
 // (apps/web/components/auth/Bot.tsx).
@@ -80,22 +80,20 @@ function eyeMatrix(side: number, yaw: number, pitch: number, lid: number, r: num
   return [rx(ux, uz), ry(ux, uy, uz), 0, 0, rx(vx, vz) * lid, ry(vx, vy, vz) * lid, 0, 0, 0, 0, 1, 0, rx(x, z) * r, ry(x, y, z) * r, 0, 1];
 }
 
+// Flat, one colour, like the logo. In dark mode the ball is light so it stays visible on black.
 const PALETTE = {
-  light: { shadow: '#0E0B14', mid: '#1C1727', top: '#241E33', eye: '#FFFFFF' },
-  dark: { shadow: '#C9BEF3', mid: '#E6E0FD', top: '#F4F1FF', eye: '#17131F' },
+  light: { ball: '#17131F', eye: '#FFFFFF' },
+  dark: { ball: '#EDE9FE', eye: '#17131F' },
 };
 
 export function BibuLogo({
   size = 72,
   animate = true,
   mood = 'idle',
-  shadow = false,
 }: {
   size?: number;
   animate?: boolean;
   mood?: BibuMood;
-  /** A soft shadow on the ground below, for the login screen. */
-  shadow?: boolean;
 }) {
   const c = PALETTE[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const r = size / 2;
@@ -170,10 +168,6 @@ export function BibuLogo({
     const squash = 0.012 * (float.value * 2 - 1);
     return { transform: [{ translateY: lift * r }, { scaleX: 1 + squash }, { scaleY: 1 - squash }] };
   });
-  const ground = useAnimatedStyle(() => {
-    const f = 1 - 0.045 * (float.value * 2 - 1) * 0.9 + hop.value * 0.25;
-    return { opacity: 0.16 * f, transform: [{ scaleX: f }] };
-  });
   const left = useAnimatedStyle(() => {
     const h = Math.max(0.15, lidL.value * blink.value) * (1 - 0.25 * smile.value);
     return { transform: [{ matrix: eyeMatrix(-1, yaw.value, pitch.value, h, r) }] };
@@ -187,23 +181,11 @@ export function BibuLogo({
 
   const e = EYE * r;
   const eyeBox = { width: e, height: e, left: r - e / 2, top: r - e / 2 };
-  const circle = (cx: number, cy: number, rad: number, color: string) => ({
-    position: 'absolute' as const,
-    width: rad * 2 * r,
-    height: rad * 2 * r,
-    borderRadius: rad * r,
-    left: (1 + cx - rad) * r,
-    top: (1 + cy - rad) * r,
-    backgroundColor: color,
-  });
 
   return (
-    <View style={{ width: size, height: shadow ? size * 1.28 : size, alignItems: 'center' }}>
+    <View style={{ width: size, height: size }}>
       <Animated.View style={[{ width: size, height: size }, body]}>
-        <View style={[s.ball, { width: size, height: size, borderRadius: r, backgroundColor: c.shadow }]}>
-          {/* Cel shading: shadow tone, mid tone shifted towards the light, a soft top light. */}
-          <View style={circle(-0.11, -0.13, 0.97, c.mid)} />
-          <View style={circle(-0.3, -0.36, 0.62, c.top)} />
+        <View style={[s.ball, { width: size, height: size, borderRadius: r, backgroundColor: c.ball }]}>
           {[
             { side: -1, style: left },
             { side: 1, style: right },
@@ -220,10 +202,7 @@ export function BibuLogo({
             </Animated.View>
           ))}
         </View>
-        {/* Glossy highlight. */}
-        <View style={[s.spec, { width: 0.34 * r, height: 0.17 * r, borderRadius: 0.085 * r, left: (1 - 0.5 - 0.17) * r, top: (1 - 0.56 - 0.085) * r }]} />
       </Animated.View>
-      {shadow && <Animated.View style={[s.ground, { width: 1.44 * r, height: 0.2 * r, borderRadius: r, marginTop: 0.32 * r }, ground]} />}
     </View>
   );
 }
@@ -232,6 +211,4 @@ const s = StyleSheet.create({
   ball: { overflow: 'hidden' },
   eye: { position: 'absolute' },
   arc: { position: 'absolute', borderBottomWidth: 0, backgroundColor: 'transparent' },
-  spec: { position: 'absolute', backgroundColor: '#FFFFFF', opacity: 0.8, transform: [{ rotate: '-38deg' }] },
-  ground: { backgroundColor: '#17131F' },
 });

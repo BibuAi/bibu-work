@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-// Bibu, the BibuWork character, as a small 3D scene drawn in flat SVG: a cel shaded ball whose two
+// Bibu, the BibuWork character: a flat, single colour ball (like the logo) whose two
 // rounded square eyes sit on its surface. The head turns (yaw/pitch), so the eyes slide over the
 // sphere and foreshorten towards the edge. Every motion runs on springs in one requestAnimationFrame
 // loop that writes straight to the SVG, so React does not re-render per frame.
@@ -93,7 +93,6 @@ export function Bot({
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const body = useRef<SVGGElement>(null);
-  const shadow = useRef<SVGEllipseElement>(null);
   const eyes = useRef<Array<SVGGElement | null>>([]);
   const happy = useRef<Array<SVGPathElement | null>>([]);
   const open = useRef<Array<SVGRectElement | null>>([]);
@@ -243,12 +242,6 @@ export function Bot({
       const sq = squash.step(0, dt) * 0.02 + (reduce ? 0 : 0.012 * Math.cos(t * 1.7));
       const lift = float + Math.min(0, h * 0.35);
       if (body.current) body.current.setAttribute("transform", `translate(0 ${lift}) translate(0 1) scale(${1 + sq} ${1 - sq}) translate(0 -1)`);
-      if (shadow.current) {
-        const f = 1 + lift * 0.9;
-        shadow.current.setAttribute("rx", String(0.72 * f));
-        shadow.current.setAttribute("ry", String(0.1 * f));
-        shadow.current.setAttribute("opacity", String(0.16 * f));
-      }
 
       ([-1, 1] as const).forEach((side, i) => {
         const lid = side === -1 ? lL : lR;
@@ -281,8 +274,8 @@ export function Bot({
       ref={svg}
       className={className}
       width={size}
-      height={size * 1.22}
-      viewBox="-1.25 -1.3 2.5 3.05"
+      height={size}
+      viewBox="-1.25 -1.25 2.5 2.5"
       role="img"
       aria-label="Bibu"
       onPointerDown={() => (kick.current = { kind: "boop", at: performance.now() })}
@@ -291,20 +284,11 @@ export function Bot({
         <clipPath id="bibu-ball">
           <circle r="1" />
         </clipPath>
-        <radialGradient id="bibu-shadow">
-          <stop offset="0" stopColor="#17131F" />
-          <stop offset="1" stopColor="#17131F" stopOpacity="0" />
-        </radialGradient>
       </defs>
-      <ellipse ref={shadow} cx="0" cy="1.42" rx="0.72" ry="0.1" fill="url(#bibu-shadow)" opacity="0.16" />
       <g ref={body}>
         <g clipPath="url(#bibu-ball)">
-          {/* Cel shading: shadow tone, mid tone shifted towards the light, a soft top light. */}
-          <circle r="1" fill="#0E0B14" />
-          <circle cx="-0.11" cy="-0.13" r="0.97" fill="#1C1727" />
-          <circle cx="-0.3" cy="-0.36" r="0.62" fill="#241E33" />
-          {/* Violet rim light on the shadow side. */}
-          <circle cx="0" cy="0" r="1" fill="none" stroke="#A78BFA" strokeWidth="0.07" strokeOpacity="0.5" strokeDasharray="1.35 4.95" strokeDashoffset="-0.35" strokeLinecap="round" />
+          {/* Flat, one colour, exactly like the logo. */}
+          <circle r="1" fill="#17131F" />
           {([-1, 1] as const).map((side, i) => (
             <g key={side} ref={(el) => void (eyes.current[i] = el)} transform={eyeMatrix(side, REST.yaw, REST.pitch, 1, 0).m}>
               <rect ref={(el) => void (open.current[i] = el)} x={-EYE / 2} y={-EYE / 2} width={EYE} height={EYE} rx={EYE_R} fill="#FFFFFF" />
@@ -312,9 +296,6 @@ export function Bot({
             </g>
           ))}
         </g>
-        {/* Glossy highlight. */}
-        <ellipse cx="-0.5" cy="-0.56" rx="0.17" ry="0.085" transform="rotate(-38 -0.5 -0.56)" fill="#FFFFFF" opacity="0.8" />
-        <circle cx="-0.27" cy="-0.73" r="0.035" fill="#FFFFFF" opacity="0.65" />
       </g>
     </svg>
   );
