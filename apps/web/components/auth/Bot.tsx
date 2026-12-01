@@ -8,7 +8,10 @@ import { useEffect, useRef } from "react";
 // loop that writes straight to the SVG, so React does not re-render per frame.
 // The resting pose matches the flat logo (scripts/make-logo.mjs).
 
-export type BotMood = "idle" | "email" | "password" | "peek" | "busy" | "error" | "success";
+export type BotMood =
+  | "idle" | "email" | "password" | "peek" | "busy" | "error" | "success"
+  // What Bibu does while an answer is being worked on:
+  | "search" | "read" | "write" | "shell" | "browse" | "wait" | "talk";
 
 type Point = { x: number; y: number };
 
@@ -162,6 +165,7 @@ export function Bot({
       let openL = 1;
       let openR = 1;
       let tSmile = 0;
+      let extraLift = 0;
       if (m === "email" || m === "peek") {
         const p = lookRef.current?.();
         const a = p ? aim(p) : null;
@@ -180,6 +184,40 @@ export function Bot({
       } else if (m === "busy") {
         ty = 0.25 + 0.32 * Math.sin(t * 2.4);
         tp = 0.5 + 0.18 * Math.cos(t * 2.4);
+      } else if (m === "search") {
+        // Scans results: quick sweeps left and right, a line further down each time.
+        ty = 0.05 + 0.42 * Math.sin(t * 4.2);
+        tp = 0.25 - 0.12 * (Math.floor(t * 0.67) % 3);
+        openL = openR = 0.85;
+      } else if (m === "read") {
+        // Reads line by line: the eyes travel right, jump back and drop to the next line.
+        const line = t * 0.55;
+        ty = -0.38 + 0.8 * (line % 1);
+        tp = 0.18 - 0.11 * (Math.floor(line) % 4);
+      } else if (m === "write") {
+        // Looks down at its work and writes along, with small nods.
+        ty = -0.2 + 0.4 * ((t * 0.4) % 1);
+        tp = -0.42;
+        openL = openR = 0.8;
+        extraLift = -0.025 * Math.abs(Math.sin(t * 7));
+      } else if (m === "shell") {
+        // Concentrates on the terminal: narrowed eyes, a tiny focused jitter.
+        ty = 0.08 + 0.03 * Math.sin(t * 17);
+        tp = -0.12;
+        openL = openR = 0.5;
+      } else if (m === "browse") {
+        // Looks all around the page.
+        ty = 0.62 * Math.sin(t * 1.25);
+        tp = 0.1 + 0.3 * Math.sin(t * 0.83 + 1);
+      } else if (m === "wait") {
+        // Waits for you: looks straight at you and tilts its head curiously.
+        ty = 0.18 * Math.sin(t * 1.4);
+        tp = 0.05;
+      } else if (m === "talk") {
+        // Tells you the answer: faces you with a lively bob.
+        ty = 0.12 * Math.sin(t * 0.9);
+        tp = 0.08 + 0.05 * Math.sin(t * 2.1);
+        extraLift = -0.03 * Math.abs(Math.sin(t * 5.2));
       } else if (m === "success") {
         ty = 0;
         tp = 0.12;
@@ -240,7 +278,7 @@ export function Bot({
       const float = reduce ? 0 : 0.045 * Math.sin(t * 1.7);
       const h = hop.step(0, dt);
       const sq = squash.step(0, dt) * 0.02 + (reduce ? 0 : 0.012 * Math.cos(t * 1.7));
-      const lift = float + Math.min(0, h * 0.35);
+      const lift = float + Math.min(0, h * 0.35) + extraLift;
       if (body.current) body.current.setAttribute("transform", `translate(0 ${lift}) translate(0 1) scale(${1 + sq} ${1 - sq}) translate(0 -1)`);
 
       ([-1, 1] as const).forEach((side, i) => {

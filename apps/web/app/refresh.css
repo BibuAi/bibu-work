@@ -1,6 +1,6 @@
 /* BibuWork design refresh: the app in the style of the new login. Loaded after prototype.css,
    so it only refines tokens and components there. Calm white and grey surfaces, the ink of the
-   Bibu mark for primary actions, violet as the one accent (focus, active, working), Bricolage
+   Bibu mark for primary actions, blue as the one accent (focus, active, working), Bricolage
    for headings, softer radii and shadows. */
 
 :root {
@@ -13,16 +13,16 @@
   --ink: #16141D;
   --ink-2: #4A4857;
   --ink-3: #7D7B8A;
-  --accent: #7C3AED;
-  --accent-2: #A78BFA;
-  --accent-bg: #F4F0FF;
-  --ring: 0 0 0 4px rgba(124, 58, 237, .13);
+  --accent: #2563EB;
+  --accent-2: #93B4F8;
+  --accent-bg: #EEF3FF;
+  --ring: 0 0 0 4px rgba(37, 99, 235, .13);
   --display: "Bricolage Grotesque", var(--ui);
   --shadow-1: 0 1px 2px rgba(22, 20, 29, .05);
   --shadow-2: 0 1px 2px rgba(22, 20, 29, .04), 0 12px 32px -16px rgba(22, 20, 29, .18);
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-::selection { background: rgba(124, 58, 237, .16); }
+::selection { background: rgba(37, 99, 235, .16); }
 
 /* Sidebar */
 .side { background: var(--bg); border-right-color: var(--line); }
@@ -71,12 +71,10 @@
 .body { gap: 16px; }
 .actions .icon-btn { border-radius: 9px; }
 
-/* Work block: a calm chip that opens into the step list */
-.work-head { height: 30px; padding: 0 10px 0 10px; margin-left: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--ink-2); box-shadow: var(--shadow-1); transition: border-color .15s var(--ease), color .15s var(--ease); }
-.work-head:hover { border-color: var(--line-strong); color: var(--ink); }
-.work:not(.done) .work-head { border-color: rgba(124, 58, 237, .28); background: var(--accent-bg); }
-.work:not(.done) .work-label { background-image: linear-gradient(100deg, #8B7FB8 35%, var(--accent) 50%, #8B7FB8 65%); }
-.work-spin .spin { border-color: rgba(124, 58, 237, .18); border-top-color: var(--accent); }
+/* Work block: plain shimmering text, Bibu next to it shows what is happening */
+.work-head { font-size: 13.5px; color: var(--ink-3); }
+.work:not(.done) .work-label { background-image: linear-gradient(100deg, var(--ink-3) 35%, var(--accent) 50%, var(--ink-3) 65%); }
+.work-spin .spin { border-color: rgba(37, 99, 235, .18); border-top-color: var(--accent); }
 .work-list { margin: 8px 0 2px 14px; border-left-color: var(--line-strong); }
 .step-detail { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .step-out { border: 1px solid var(--line); border-radius: 10px; }
@@ -84,7 +82,7 @@
 /* Markdown */
 .md h1, .md h2, .md h3 { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; }
 .md h1 { font-size: 22px; } .md h2 { font-size: 19px; margin-top: 10px; } .md h3 { font-size: 16.5px; }
-.md a { color: var(--accent); text-decoration-color: rgba(124, 58, 237, .35); }
+.md a { color: var(--accent); text-decoration-color: rgba(37, 99, 235, .35); }
 .md a:hover { text-decoration-color: var(--accent); }
 .md code { background: var(--sunken); border-radius: 6px; font-size: 12.5px; }
 .md blockquote { border-left: 3px solid var(--accent-2); color: var(--ink-2); }

@@ -1,13 +1,13 @@
 "use client";
 
-import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StreamText } from "./StreamText";
 import { bytes } from "@/lib/format";
 import { onCodeClick, renderMarkdown } from "@/lib/markdown";
 import type { FileDTO, JobDTO, MessageDTO, MessagePart, NoticePart, ToolCallPart } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
-import { Bot } from "../auth/Bot";
+import { Bot, type BotMood } from "../auth/Bot";
 import { BrandMark } from "../BrandMark";
 import { Menu } from "../ui";
 import { HtmlCard } from "./HtmlCard";
@@ -324,6 +324,63 @@ type JobProps = {
   onShowBrowser: () => void;
 };
 
+const TOOL_MOOD: Record<string, BotMood> = {
+  web_search: "search",
+  web_fetch: "search",
+  read_file: "read",
+  list_files: "read",
+  use_skill: "read",
+  read_skill_file: "read",
+  write_file: "write",
+  share_file: "write",
+  render_html: "write",
+  export_docx: "write",
+  send_email: "write",
+  remember: "write",
+  schedule_wakeup: "write",
+  shell: "shell",
+  browser: "browse",
+  screen: "browse",
+  request_mode: "wait",
+};
+
+/** What Bibu should be doing next to a running answer, from the newest part of it. */
+function botMood(ms: MessageDTO[], job: JobDTO | null, streamingId: string | null): BotMood {
+  if (job?.status === "waiting") return "wait";
+  const last = ms[ms.length - 1];
+  for (const part of [...(last?.parts ?? [])].reverse()) {
+    if (part.type === "tool-call") {
+      if (part.status === "waiting" || part.status === "pending") return "wait";
+      if (part.status === "running") return TOOL_MOOD[part.toolName] ?? "busy";
+      break;
+    }
+    if (part.type === "text") return last?.id === streamingId ? "talk" : "busy";
+    if (part.type === "reasoning") return "busy";
+  }
+  return "busy";
+}
+
+/** Bibu next to an answer: animated by what it does while the job runs, a short cheer when it
+ *  finishes, then the calm logo mark. */
+function AnswerMark({ active, mood }: { active: boolean; mood: BotMood }) {
+  const [cheer, setCheer] = useState(false);
+  const was = useRef(active);
+  useEffect(() => {
+    if (was.current && !active) {
+      setCheer(true);
+      const t = setTimeout(() => setCheer(false), 1700);
+      was.current = active;
+      return () => clearTimeout(t);
+    }
+    was.current = active;
+  }, [active]);
+  return (
+    <div className="bot-mark" aria-hidden="true">
+      {active || cheer ? <Bot size={34} mood={active ? mood : "success"} /> : <BrandMark size={26} />}
+    </div>
+  );
+}
+
 function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser }: JobProps) {
   const own = job !== null && jobId !== null && job.id === jobId ? job : null;
   const active = own !== null && (own.status === "running" || own.status === "queued" || own.status === "paused" || own.status === "waiting");
@@ -358,7 +415,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   return (
     <div className={`msg bot${active ? " active" : ""}`}>
       {/* Bibu next to each answer; while the job runs it thinks along. */}
-      <div className="bot-mark" aria-hidden="true">{active ? <Bot size={34} mood="busy" /> : <BrandMark size={26} />}</div>
+      <AnswerMark active={active} mood={botMood(ms, own, streamingId)} />
       <div className="body">
         {pieces.map((p) =>
           p.kind === "seg" ? (

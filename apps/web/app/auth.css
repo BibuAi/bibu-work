@@ -32,7 +32,7 @@ body:has(.auth) { overflow: auto; background: var(--surface); }
 .auth-input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface); font: inherit; font-size: 15px; color: var(--ink); outline: 0; transition: border-color .18s var(--ease), box-shadow .18s var(--ease); }
 .auth-input::placeholder { color: #A3AAAF; }
 .auth-input:hover { border-color: #BCC3C7; }
-.auth-input:focus { border-color: #7C3AED; box-shadow: 0 0 0 4px rgba(124, 58, 237, .12); }
+.auth-input:focus { border-color: #2563EB; box-shadow: 0 0 0 4px rgba(37, 99, 235, .12); }
 .auth-input[readonly] { background: var(--bg); }
 .auth-input.has-eye { padding-right: 46px; }
 .auth-eye { position: absolute; top: 0; right: 0; width: 46px; height: 46px; display: grid; place-items: center; color: var(--ink-3); border-radius: 11px; transition: color .15s var(--ease); }
