@@ -46,7 +46,7 @@ export default function Projects() {
         ListHeaderComponent={
           <Pressable onPress={create} style={({ pressed }) => [s.newBtn, pressed && { opacity: 0.85 }]}>
             <SymbolView name="folder.badge.plus" size={19} tintColor="#fff" />
-            <Text style={s.newText}>Neues Projekt</Text>
+            <Text style={s.newText}>Neuer Bot</Text>
           </Pressable>
         }
         ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
@@ -80,9 +80,9 @@ export default function Projects() {
           loading ? undefined : (
             <View style={s.empty}>
               <SymbolView name="folder" size={44} tintColor={C.tertiary} />
-              <Text style={s.emptyTitle}>Noch keine Projekte</Text>
+              <Text style={s.emptyTitle}>Noch keine Bots</Text>
               <Text style={s.emptyText}>
-                Projekte bündeln Chats mit gemeinsamen Anweisungen und Dateien.
+                Bots haben eine Aufgabe, ein Gedächtnis und einen eigenen Ordner.
               </Text>
             </View>
           )

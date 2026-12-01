@@ -22,7 +22,7 @@ export default function Search() {
 
   return (
     <>
-      <Stack.SearchBar placeholder="Chats und Projekte" onChangeText={(e) => setQuery(e.nativeEvent.text)} />
+      <Stack.SearchBar placeholder="Chats und Bots" onChangeText={(e) => setQuery(e.nativeEvent.text)} />
       <FlatList
         data={results}
         keyExtractor={(t) => t.id}

@@ -2,7 +2,8 @@ import { Button, Divider } from '@expo/ui/swift-ui';
 import { GlassView } from 'expo-glass-effect';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import Animated, { FadeInDown, FadeOut, useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +15,8 @@ import { setAskHandler } from '@/lib/viewer';
 import { Composer, type Attachment, type ComposerHandle } from '@/components/thread/composer';
 import { SelectionContext } from '@/components/thread/selectable-text';
 import { ScreenCard, type ScreenState } from '@/components/thread/screen-card';
-import { JobGroup, NoticeRow, PendingWork, UserBubble } from '@/components/thread/timeline';
+import { BotNote, JobGroup, NoticeRow, PendingWork, SummaryRow, UserBubble } from '@/components/thread/timeline';
+import { BotFace, BotStack } from '@/components/bot-face';
 import { api, subscribe } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useData } from '@/lib/data';
@@ -25,6 +27,7 @@ import { C } from '@/lib/theme';
 import { groupMessages, type Group } from '@/lib/timeline';
 import type {
   ApprovalDTO,
+  BotDTO,
   FileDTO,
   JobDTO,
   MessageDTO,
@@ -78,14 +81,17 @@ export function ThreadScreen({
   initialId,
   projectId: initialProject,
   initialDraft,
+  kind: newKind = 'chat',
 }: {
   initialId: string | null;
   projectId?: string;
   /** Text to put into the chat bar right away (used by "Neuer Chat von hier"). */
   initialDraft?: string;
+  /** For a new chat: a normal chat or a quick chat. */
+  kind?: 'chat' | 'quick';
 }) {
   const { me } = useAuth();
-  const { threads, projects, models, upsertThread, removeThread } = useData();
+  const { threads, bots, models, upsertThread, removeThread } = useData();
   const { openDrawer, openPanel, adopt, newChat, openThread } = useNav();
   const insets = useSafeAreaInsets();
   const keyboard = useAnimatedKeyboard();
@@ -99,8 +105,12 @@ export function ThreadScreen({
   });
 
   const thread = detail?.thread ?? threads.find((t) => t.id === threadId) ?? null;
-  const projectId = thread?.projectId ?? initialProject ?? null;
-  const project = projects.find((p) => p.id === projectId);
+  const mainBot = bots.find((b) => b.primary) ?? null;
+  const projectId = thread?.projectId ?? initialProject ?? mainBot?.id ?? null;
+  const project = bots.find((p) => p.id === projectId);
+  const members = (thread ? thread.botIds : projectId ? [projectId] : []).map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
+  const group = members.length > 1;
+  const chatKind = thread?.kind ?? newKind;
 
   const load = useCallback(async () => {
     if (!threadId) return;
@@ -194,7 +204,7 @@ export function ThreadScreen({
     let tid = threadId;
     if (!tid) {
       const t = await api<ThreadDTO>('/threads', {
-        body: { projectId, permissionMode: draft.mode, provider: draft.provider, model: draft.model },
+        body: { projectId, kind: newKind, permissionMode: draft.mode, provider: draft.provider, model: draft.model },
       });
       upsertThread(t);
       tid = t.id;
@@ -294,18 +304,39 @@ export function ThreadScreen({
   const lastJobKey = [...groups].reverse().find((g) => g.type === 'job')?.key;
 
   const renderGroup = ({ item }: { item: Group }) => {
+    if (item.type === 'user' && item.m.kind === 'summary') return <SummaryRow m={item.m} />;
+    if (item.type === 'user' && item.m.kind === 'bot') return <BotNote m={item.m} bot={bots.find((b) => b.id === item.m.botId) ?? null} />;
     if (item.type === 'user') return <UserBubble m={item.m} files={files} />;
     if (item.type === 'notice') {
       const p = item.m.parts[0];
       return p?.type === 'notice' ? <NoticeRow part={p} /> : null;
     }
-    return <JobGroup jobId={item.jobId} ms={item.ms} job={job} files={files} isLast={item.key === lastJobKey} />;
+    const answeredBy = item.ms.find((m) => m.role === 'assistant' && m.botId)?.botId ?? (job && job.id === item.jobId ? job.botId : null);
+    return (
+      <JobGroup
+        jobId={item.jobId}
+        ms={item.ms}
+        job={job}
+        files={files}
+        isLast={item.key === lastJobKey}
+        bot={group ? (bots.find((b) => b.id === answeredBy) ?? null) : null}
+      />
+    );
   };
 
   const empty = !detail || detail.messages.length === 0;
-  const title = thread?.title ?? (project ? project.name : '');
+  const title = thread ? (thread.kind === 'dm' ? (project?.name ?? thread.title) : thread.title) : chatKind === 'quick' ? 'Schnellchat' : 'Neuer Chat';
+  const subtitle = thread
+    ? thread.kind === 'dm'
+      ? project?.label || (project?.primary ? 'Haupt-Bot' : 'Privater Chat')
+      : group
+        ? members.map((m) => m.name).join(', ')
+        : thread.kind === 'quick'
+          ? `Schnellchat mit ${project?.name ?? 'Bot'}`
+          : (project?.name ?? '')
+    : `mit ${project?.name ?? 'Bibu'}`;
   const firstName = (me?.user.name ?? '').trim().split(/\s+/)[0] ?? '';
-  const recent = !threadId && !project ? threads.find((t) => !t.parentThreadId) : undefined;
+  const recent = undefined as ThreadDTO | undefined;
   const topPad = insets.top + ROUND + 18;
 
   return (
@@ -319,10 +350,26 @@ export function ThreadScreen({
       ) : empty && !thinking ? (
         <Animated.View style={[s.center, centerShift]}>
           <View style={s.logoWrap}>
-            <BibuLogo size={76} />
+            <BibuLogo size={76} color={project?.color} eyes={project?.eyes} />
           </View>
-          <Text style={s.emptyTitle}>{greeting(firstName)}</Text>
-          {project && <Text style={s.emptyText}>Neuer Chat in „{project.name}“</Text>}
+          <Text style={s.emptyTitle}>
+            {chatKind === 'dm'
+              ? `${greeting(firstName)}, hier ist ${project?.name ?? 'Bibu'}`
+              : chatKind === 'quick'
+                ? `Kurze Frage an ${project?.name ?? 'Bibu'}?`
+                : group
+                  ? 'Gruppenchat'
+                  : greeting(firstName)}
+          </Text>
+          <Text style={s.emptyText}>
+            {chatKind === 'dm'
+              ? 'Euer privater Chat läuft einfach weiter. Wichtiges merkt sich der Bot.'
+              : chatKind === 'quick'
+                ? 'Schnellchats verschwinden nach 7 Tagen, außer du behältst sie.'
+                : group
+                  ? `Mit ${members.map((m) => m.name).join(', ')}. Sprich einzelne Bots mit @Name an.`
+                  : `Neuer Chat mit ${project?.name ?? 'Bibu'}`}
+          </Text>
         </Animated.View>
       ) : (
         <FlatList
@@ -368,9 +415,27 @@ export function ThreadScreen({
       <EdgeFade height={insets.top + ROUND + 34} />
       <View style={[s.top, { paddingTop: insets.top + 4 }]} pointerEvents="box-none">
         <RoundButton icon="line.3.horizontal" label="Seitenleiste" onPress={openDrawer} />
-        <Text style={s.topTitle} numberOfLines={1}>
-          {title}
-        </Text>
+        <Pressable
+          style={s.topCenter}
+          disabled={!project}
+          onPress={() => {
+            if (!project) return;
+            haptic.tap();
+            if (group && thread) router.push({ pathname: '/new-chat', params: { thread: thread.id } });
+            else router.push({ pathname: '/project/[id]', params: { id: project.id } });
+          }}>
+          {group ? <BotStack bots={members} size={24} /> : <BotFace bot={project} size={28} />}
+          <View style={{ flexShrink: 1 }}>
+            <Text style={s.topTitle} numberOfLines={1}>
+              {title}
+            </Text>
+            {!!subtitle && (
+              <Text style={s.topSub} numberOfLines={1}>
+                {subtitle}
+              </Text>
+            )}
+          </View>
+        </Pressable>
         {thread ? (
           <RoundMenu icon="ellipsis" label="Mehr">
             <Button label="Arbeitsbereich" systemImage="sidebar.right" onPress={openPanel} />
@@ -386,19 +451,24 @@ export function ThreadScreen({
               <Button label="Job abbrechen" systemImage="stop" role="destructive" onPress={() => jobAction('cancel')} />
             )}
             {active && <Divider />}
-            <Button
-              label={thread.pinned ? 'Loslösen' : 'Anheften'}
-              systemImage={thread.pinned ? 'pin.slash' : 'pin'}
-              onPress={() => patch({ pinned: !thread.pinned })}
-            />
-            <Button label="Umbenennen" systemImage="pencil" onPress={rename} />
-            <Button
-              label="Neuer Chat"
-              systemImage="square.and.pencil"
-              onPress={() => newChat(thread.projectId ?? undefined)}
-            />
+            {thread.kind === 'quick' && <Button label="Behalten" systemImage="checkmark" onPress={() => patch({ kind: 'chat' })} />}
+            {thread.kind === 'dm' && project && (
+              <Button label={`${project.name} bearbeiten`} systemImage="pencil" onPress={() => router.push({ pathname: '/project-form', params: { id: project.id } })} />
+            )}
+            {thread.kind !== 'dm' && (
+              <Button label="Bots im Chat" systemImage="person.2" onPress={() => router.push({ pathname: '/new-chat', params: { thread: thread.id } })} />
+            )}
+            {thread.kind !== 'dm' && (
+              <Button
+                label={thread.pinned ? 'Loslösen' : 'Anheften'}
+                systemImage={thread.pinned ? 'pin.slash' : 'pin'}
+                onPress={() => patch({ pinned: !thread.pinned })}
+              />
+            )}
+            {thread.kind !== 'dm' && <Button label="Umbenennen" systemImage="pencil" onPress={rename} />}
+            <Button label="Neuer Chat" systemImage="square.and.pencil" onPress={() => newChat(thread.projectId ?? undefined)} />
             <Divider />
-            <Button label="Löschen" systemImage="trash" role="destructive" onPress={remove} />
+            <Button label={thread.kind === 'dm' ? 'Verlauf löschen' : 'Löschen'} systemImage="trash" role="destructive" onPress={remove} />
           </RoundMenu>
         ) : (
           <View style={{ width: ROUND }} />
@@ -450,12 +520,29 @@ export function ThreadScreen({
             </Pressable>
           </Animated.View>
         )}
+        {group && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.mentions}>
+            {members.map((b) => (
+              <Pressable
+                key={b.id}
+                onPress={() => {
+                  haptic.select();
+                  composerRef.current?.insert(`@${b.name} `);
+                }}>
+                <GlassView isInteractive style={s.mention}>
+                  <BotFace bot={b} size={18} />
+                  <Text style={s.mentionText}>@{b.name}</Text>
+                </GlassView>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
         <Composer
           ref={composerRef}
           onSend={send}
           onStop={() => jobAction('cancel')}
           working={working}
-          placeholder={working ? 'Nachreichen, während er arbeitet …' : 'Nachricht an BibuWork'}
+          placeholder={working ? 'Nachreichen, während er arbeitet …' : group ? 'An alle, oder @Name' : `Nachricht an ${project?.name ?? 'Bibu'}`}
           mode={mode}
           screenAllowed={!!me?.settings.screenAllowed}
           onMode={setMode}
@@ -494,7 +581,12 @@ const s = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 14,
   },
-  topTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: C.label },
+  topCenter: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  topTitle: { fontSize: 17, fontWeight: '600', color: C.label },
+  topSub: { fontSize: 12.5, color: C.secondary },
+  mentions: { paddingHorizontal: 12, gap: 8, paddingBottom: 8 },
+  mention: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingLeft: 8, paddingRight: 12, borderRadius: 17 },
+  mentionText: { fontSize: 14.5, fontWeight: '600', color: C.label },
   recentWrap: { alignSelf: 'flex-start', marginHorizontal: 12, maxWidth: '88%', marginBottom: 4 },
   recent: {
     flexDirection: 'row',

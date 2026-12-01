@@ -13,6 +13,7 @@ import {
   type JobDTO,
   type ModelOptions,
   type NotificationDTO,
+  type BotDTO,
   type ProjectDTO,
   type ThreadDetail,
   type ThreadDTO,
@@ -22,6 +23,9 @@ import {
 type DataState = {
   threads: ThreadDTO[];
   projects: ProjectDTO[];
+  /** The same as projects (every project is a Bot), in sidebar order: main Bot, pinned, rest. */
+  bots: BotDTO[];
+  botById: (id: string | null | undefined) => BotDTO | null;
   notifications: NotificationDTO[];
   unread: number;
   approvals: ApprovalDTO[];
@@ -151,6 +155,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               break;
             }
             case 'projects.changed':
+            case 'bots.changed':
               loadProjects().catch(() => {});
               break;
             case 'job.updated': {
@@ -210,10 +215,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const shown = notifications.map((n) => (n.readAt || !localRead[n.id] ? n : { ...n, readAt: localRead[n.id] }));
   const unread = shown.filter((n) => !n.readAt).length;
 
+  const bots = useMemo(
+    () =>
+      [...projects].sort(
+        (a, b) =>
+          Number(b.primary) - Number(a.primary) ||
+          Number(b.pinned) - Number(a.pinned) ||
+          (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9) ||
+          a.createdAt.localeCompare(b.createdAt),
+      ),
+    [projects],
+  );
+  const botById = useCallback((id: string | null | undefined) => (id ? (projects.find((p) => p.id === id) ?? null) : null), [projects]);
+
   const value = useMemo(
     () => ({
       threads,
       projects,
+      bots,
+      botById,
       notifications: shown,
       unread,
       approvals,
@@ -226,7 +246,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       markRead,
       markOneRead,
     }),
-    [threads, projects, shown, unread, approvals, models, loading, jobTick, reload, upsertThread, removeThread, markRead, markOneRead],
+    [threads, projects, bots, botById, shown, unread, approvals, models, loading, jobTick, reload, upsertThread, removeThread, markRead, markOneRead],
   );
   return <DataContext value={value}>{children}</DataContext>;
 }

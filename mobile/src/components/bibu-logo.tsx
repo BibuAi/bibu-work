@@ -12,6 +12,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { botColor, eyeShape } from '@/lib/bots';
+
 // Bibu, the BibuWork character: a flat ball with two rounded square eyes on its surface.
 // The head turns in 3D (yaw/pitch), so the eyes slide over the sphere and foreshorten towards the
 // edge. Same geometry as the flat logo (scripts/make-logo.mjs) and the web bot
@@ -24,7 +26,6 @@ const REST_PITCH = 0.41;
 const EYE_GAP = 0.227;
 const PAIR_ROLL = 0.3;
 const EYE = 0.28;
-const EYE_R = 0.073;
 const TILT = (-8 * Math.PI) / 180;
 
 const SPRING = { damping: 15, stiffness: 120, mass: 1 };
@@ -90,12 +91,20 @@ export function BibuLogo({
   size = 72,
   animate = true,
   mood = 'idle',
+  color,
+  eyes,
 }: {
   size?: number;
   animate?: boolean;
   mood?: BibuMood;
+  /** A Bot's colour id (lib/bots.ts); the logo's colours by default. */
+  color?: string | null;
+  /** A Bot's eye shape id; the logo's rounded squares by default. */
+  eyes?: string | null;
 }) {
-  const c = PALETTE[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const dark = useColorScheme() === 'dark';
+  const c = color ? botColor(color, dark) : PALETTE[dark ? 'dark' : 'light'];
+  const shape = eyeShape(eyes);
   const r = size / 2;
   const yaw = useSharedValue(REST_YAW);
   const pitch = useSharedValue(REST_PITCH);
@@ -180,7 +189,10 @@ export function BibuLogo({
   const arc = useAnimatedStyle(() => ({ opacity: smile.value }));
 
   const e = EYE * r;
-  const eyeBox = { width: e, height: e, left: r - e / 2, top: r - e / 2 };
+  const ew = e * shape.w;
+  const eh = e * shape.h;
+  const eyeBox = { width: ew, height: eh, left: r - ew / 2, top: r - eh / 2 };
+  const eyeRadius = Math.min(EYE * shape.r * r, ew / 2, eh / 2);
 
   return (
     <View style={{ width: size, height: size }}>
@@ -191,7 +203,7 @@ export function BibuLogo({
             { side: 1, style: right },
           ].map(({ side, style }) => (
             <Animated.View key={side} style={[s.eye, eyeBox, style]}>
-              <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: EYE_R * r, backgroundColor: c.eye }, square]} />
+              <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: eyeRadius, backgroundColor: c.eye }, square]} />
               <Animated.View
                 style={[
                   s.arc,

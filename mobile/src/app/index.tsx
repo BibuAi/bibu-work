@@ -114,7 +114,7 @@ export default function Home() {
           {side === 'right' && current.id && <WorkspacePanel threadId={current.id} width={PW} />}
         </Animated.View>
         <Animated.View style={[s.main, main]}>
-          <ThreadScreen key={current.nonce} initialId={current.id} projectId={current.projectId} initialDraft={current.draft} />
+          <ThreadScreen key={current.nonce} initialId={current.id} projectId={current.projectId} initialDraft={current.draft} kind={current.kind} />
           <Animated.View pointerEvents={side ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, s.dim, dim]}>
             <Pressable style={{ flex: 1 }} onPress={closeDrawer} />
           </Animated.View>

@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { BibuLogo } from '@/components/bibu-logo';
 import { Markdown } from '@/components/markdown';
 import { ThreadRow } from '@/components/thread-row';
 import { api } from '@/lib/api';
@@ -9,13 +10,33 @@ import { useData } from '@/lib/data';
 import { haptic } from '@/lib/haptics';
 import { useNav } from '@/lib/nav';
 import { C } from '@/lib/theme';
+import type { ThreadDTO } from '@/lib/types';
 
 export default function ProjectPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { projects, threads, reload } = useData();
-  const { newChat } = useNav();
+  const { newChat, openThread } = useNav();
   const project = projects.find((p) => p.id === id);
-  const chats = threads.filter((t) => t.projectId === id && !t.parentThreadId);
+  const chats = threads.filter((t) => t.botIds.includes(id) && t.kind !== 'dm' && !t.parentThreadId);
+
+  const openDM = async () => {
+    try {
+      const t = await api<ThreadDTO>(`/bots/${id}/dm`, { body: {} });
+      openThread(t.id);
+    } catch (e) {
+      Alert.alert('Fehler', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const makePrimary = async () => {
+    try {
+      await api(`/bots/${id}`, { method: 'PATCH', body: { primary: true } });
+      haptic.success();
+      await reload().catch(() => {});
+    } catch (e) {
+      Alert.alert('Fehler', e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const edit = () => {
     haptic.tap();
@@ -25,12 +46,12 @@ export default function ProjectPage() {
   const remove = () => {
     haptic.firm();
     Alert.alert(
-      'Projekt löschen?',
-      `„${project?.name}“ wird gelöscht. Die Chats darin bleiben als Chats ohne Projekt erhalten.`,
+      'Bot löschen?',
+      `„${project?.name}“ wird mit seinem privaten Chat und Memory gelöscht. Andere Chats mit ihm gehen an den Haupt-Bot.`,
       [
         { text: 'Abbrechen', style: 'cancel' },
         {
-          text: 'Nur Projekt löschen, Dateien behalten',
+          text: 'Löschen, Dateien behalten',
           onPress: () => doDelete(true),
         },
         { text: 'Löschen', style: 'destructive', onPress: () => doDelete(false) },
@@ -40,7 +61,7 @@ export default function ProjectPage() {
 
   const doDelete = async (keepFiles: boolean) => {
     try {
-      await api(`/projects/${id}${keepFiles ? '?keepFiles=1' : ''}`, { method: 'DELETE' });
+      await api(`/bots/${id}${keepFiles ? '?keepFiles=1' : ''}`, { method: 'DELETE' });
       haptic.success();
       await reload().catch(() => {});
       router.back();
@@ -53,7 +74,7 @@ export default function ProjectPage() {
   if (!project)
     return (
       <View style={s.missing}>
-        <Text style={s.muted}>Projekt nicht gefunden.</Text>
+        <Text style={s.muted}>Bot nicht gefunden.</Text>
       </View>
     );
 
@@ -64,6 +85,11 @@ export default function ProjectPage() {
         contentInsetAdjustmentBehavior="automatic"
         style={{ backgroundColor: C.grouped }}
         contentContainerStyle={s.content}>
+        <View style={s.hero}>
+          <BibuLogo size={84} color={project.color} eyes={project.eyes} />
+          <Text style={s.heroName}>{project.name}</Text>
+          <Text style={s.muted}>{project.label || (project.primary ? 'Haupt-Bot' : 'Bot')}</Text>
+        </View>
         {project.private && (
           <View style={s.privateRow}>
             <SymbolView name="lock.fill" size={13} tintColor={C.secondary} />
@@ -71,26 +97,34 @@ export default function ProjectPage() {
           </View>
         )}
 
-        <Pressable
-          onPress={() => newChat(project.id)}
-          style={({ pressed }) => [s.newChat, pressed && { opacity: 0.85 }]}>
-          <SymbolView name="square.and.pencil" size={18} tintColor="#fff" weight="semibold" />
-          <Text style={s.newChatText}>Neuer Chat in diesem Projekt</Text>
+        <Pressable onPress={() => openDM().catch(() => {})} style={({ pressed }) => [s.newChat, pressed && { opacity: 0.85 }]}>
+          <SymbolView name="bubble.left.fill" size={18} tintColor="#fff" weight="semibold" />
+          <Text style={s.newChatText}>Privater Chat</Text>
         </Pressable>
+        <View style={s.twoBtns}>
+          <Pressable onPress={() => newChat(project.id, undefined, 'quick')} style={({ pressed }) => [s.smallBtn, pressed && { opacity: 0.8 }]}>
+            <SymbolView name="sparkles" size={16} tintColor={C.accent} />
+            <Text style={s.smallBtnText}>Schnellchat</Text>
+          </Pressable>
+          <Pressable onPress={() => newChat(project.id)} style={({ pressed }) => [s.smallBtn, pressed && { opacity: 0.8 }]}>
+            <SymbolView name="square.and.pencil" size={16} tintColor={C.accent} />
+            <Text style={s.smallBtnText}>Neuer Chat</Text>
+          </Pressable>
+        </View>
 
-        <Text style={s.section}>Anweisungen</Text>
+        <Text style={s.section}>Aufgabe und Regeln</Text>
         <Pressable onPress={edit} style={({ pressed }) => [s.card, pressed && { opacity: 0.8 }]}>
           {project.instructions.trim() ? (
             <Markdown text={project.instructions} muted />
           ) : (
-            <Text style={s.muted}>Keine Anweisungen. Tippe, um festzulegen, was der Agent hier immer beachten soll.</Text>
+            <Text style={s.muted}>Noch keine Aufgabe. Tippe, um festzulegen, was der Bot macht und was er beachten soll.</Text>
           )}
         </Pressable>
 
         <Text style={s.section}>{chats.length ? `Chats · ${chats.length}` : 'Chats'}</Text>
         {chats.length === 0 ? (
           <View style={s.card}>
-            <Text style={s.muted}>Noch keine Chats in diesem Projekt.</Text>
+            <Text style={s.muted}>Noch keine Chats mit diesem Bot außer dem privaten.</Text>
           </View>
         ) : (
           <View style={s.group}>
@@ -100,17 +134,26 @@ export default function ProjectPage() {
           </View>
         )}
 
-        <Text style={s.section}>Projekt</Text>
+        <Text style={s.section}>Bot</Text>
         <View style={s.group}>
           <Pressable onPress={edit} style={({ pressed }) => [s.action, pressed && { backgroundColor: C.fillStrong }]}>
             <SymbolView name="pencil" size={18} tintColor={C.accent} />
-            <Text style={[s.actionText, { color: C.accent }]}>Name und Anweisungen bearbeiten</Text>
+            <Text style={[s.actionText, { color: C.accent }]}>Aussehen, Name und Aufgabe bearbeiten</Text>
           </Pressable>
-          <View style={s.sep} />
-          <Pressable onPress={remove} style={({ pressed }) => [s.action, pressed && { backgroundColor: C.fillStrong }]}>
-            <SymbolView name="trash" size={18} tintColor={C.red} />
-            <Text style={[s.actionText, { color: C.red }]}>Projekt löschen</Text>
-          </Pressable>
+          {!project.primary && (
+            <>
+              <View style={s.sep} />
+              <Pressable onPress={makePrimary} style={({ pressed }) => [s.action, pressed && { backgroundColor: C.fillStrong }]}>
+                <SymbolView name="star" size={18} tintColor={C.accent} />
+                <Text style={[s.actionText, { color: C.accent }]}>Zum Haupt-Bot machen</Text>
+              </Pressable>
+              <View style={s.sep} />
+              <Pressable onPress={remove} style={({ pressed }) => [s.action, pressed && { backgroundColor: C.fillStrong }]}>
+                <SymbolView name="trash" size={18} tintColor={C.red} />
+                <Text style={[s.actionText, { color: C.red }]}>Bot löschen</Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </ScrollView>
     </>
@@ -133,6 +176,11 @@ const s = StyleSheet.create({
     marginTop: 4,
   },
   newChatText: { color: '#fff', fontSize: 17, fontWeight: '600' },
+  hero: { alignItems: 'center', gap: 4, paddingVertical: 8 },
+  heroName: { fontSize: 26, fontWeight: '700', color: C.label, marginTop: 8 },
+  twoBtns: { flexDirection: 'row', gap: 10 },
+  smallBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, borderRadius: 23, backgroundColor: C.cell },
+  smallBtnText: { fontSize: 16, fontWeight: '600', color: C.accent },
   section: { fontSize: 15, fontWeight: '600', color: C.secondary, marginTop: 14, marginLeft: 4 },
   card: { backgroundColor: C.cell, borderRadius: 22, borderCurve: 'continuous', padding: 16 },
   group: { backgroundColor: C.cell, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden' },

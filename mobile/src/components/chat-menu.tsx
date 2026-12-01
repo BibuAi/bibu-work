@@ -23,7 +23,8 @@ export function ChatMenu({
   onRemoved?: () => void;
   children: ReactElement;
 }) {
-  const { projects, upsertThread, removeThread } = useData();
+  const { bots, upsertThread, removeThread } = useData();
+  const dm = thread.kind === 'dm';
 
   const patch = async (body: Partial<ThreadDTO>) => {
     try {
@@ -40,7 +41,7 @@ export function ChatMenu({
 
   const remove = () => {
     haptic.firm();
-    Alert.alert('Chat löschen?', `„${thread.title}“ und sein Verlauf werden gelöscht.`, [
+    Alert.alert(dm ? 'Verlauf löschen?' : 'Chat löschen?', dm ? 'Der private Chat wird geleert. Memory und Dateien des Bots bleiben.' : `„${thread.title}“ und sein Verlauf werden gelöscht.`, [
       { text: 'Abbrechen', style: 'cancel' },
       {
         text: 'Löschen',
@@ -65,28 +66,32 @@ export function ChatMenu({
       }}>
       <Link.Trigger>{children}</Link.Trigger>
       <Link.Menu title={thread.title}>
-        <Link.MenuAction icon={thread.pinned ? 'pin.slash' : 'pin'} onPress={() => patch({ pinned: !thread.pinned })}>
-          {thread.pinned ? 'Loslösen' : 'Anheften'}
-        </Link.MenuAction>
-        <Link.MenuAction icon="pencil" onPress={rename}>
-          Umbenennen
-        </Link.MenuAction>
-        <Link.Menu title="In Projekt verschieben" icon="folder">
-          <Link.MenuAction icon="tray" isOn={thread.projectId === null} onPress={() => patch({ projectId: null })}>
-            Kein Projekt
+        {thread.kind === 'quick' ? (
+          <Link.MenuAction icon="checkmark" onPress={() => patch({ kind: 'chat' })}>
+            Behalten
           </Link.MenuAction>
-          {projects.map((p) => (
-            <Link.MenuAction
-              key={p.id}
-              icon={p.private ? 'lock' : 'folder'}
-              isOn={thread.projectId === p.id}
-              onPress={() => patch({ projectId: p.id })}>
-              {p.name}
-            </Link.MenuAction>
-          ))}
-        </Link.Menu>
+        ) : null}
+        {!dm ? (
+          <Link.MenuAction icon={thread.pinned ? 'pin.slash' : 'pin'} onPress={() => patch({ pinned: !thread.pinned })}>
+            {thread.pinned ? 'Loslösen' : 'Anheften'}
+          </Link.MenuAction>
+        ) : null}
+        {!dm ? (
+          <Link.MenuAction icon="pencil" onPress={rename}>
+            Umbenennen
+          </Link.MenuAction>
+        ) : null}
+        {!dm && thread.botIds.length <= 1 && bots.length > 1 ? (
+          <Link.Menu title="Bot wechseln" icon="person.crop.circle">
+            {bots.map((b) => (
+              <Link.MenuAction key={b.id} isOn={thread.projectId === b.id} onPress={() => patch({ projectId: b.id })}>
+                {b.name}
+              </Link.MenuAction>
+            ))}
+          </Link.Menu>
+        ) : null}
         <Link.MenuAction icon="trash" destructive onPress={remove}>
-          Löschen
+          {dm ? 'Verlauf löschen' : 'Löschen'}
         </Link.MenuAction>
       </Link.Menu>
     </Link>

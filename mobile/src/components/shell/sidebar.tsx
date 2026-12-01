@@ -1,19 +1,21 @@
 import { router } from 'expo-router';
 import { GlassView } from 'expo-glass-effect';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ChatMenu } from '@/components/chat-menu';
+import { BotFace, BotStack } from '@/components/bot-face';
 import { PressRow } from '@/components/press-row';
 import { useData } from '@/lib/data';
 import { haptic } from '@/lib/haptics';
-import { STATUS } from '@/lib/format';
+import { relTime, STATUS } from '@/lib/format';
 import { useNav } from '@/lib/nav';
 import { C } from '@/lib/theme';
-import type { ThreadDTO } from '@/lib/types';
+import type { BotDTO, ThreadDTO } from '@/lib/types';
 
 function NavItem({
   icon,
@@ -86,36 +88,126 @@ export function threadActions(
   );
 }
 
+type Tab = 'bots' | 'chats';
+let lastTab: Tab = 'bots';
+
+/** Picks a Bot from an action sheet (for quick chats), the main Bot first. */
+export function pickBot(bots: BotDTO[], title: string, onPick: (b: BotDTO) => void) {
+  const shown = bots.filter((b) => !b.hidden);
+  if (shown.length === 1 && shown[0]) return onPick(shown[0]);
+  haptic.tap();
+  ActionSheetIOS.showActionSheetWithOptions(
+    { title, options: [...shown.map((b) => (b.primary ? `${b.name} (Haupt-Bot)` : b.name)), 'Abbrechen'], cancelButtonIndex: shown.length },
+    (i) => {
+      const b = shown[i];
+      if (b) onPick(b);
+    },
+  );
+}
+
 export function Sidebar({ width }: { width: number }) {
   const insets = useSafeAreaInsets();
   const { me } = useAuth();
-  const { threads, unread, approvals, upsertThread, removeThread } = useData();
+  const { threads, bots, unread, approvals } = useData();
   const { current, openThread, newChat } = useNav();
-  const recent = threads.filter((t) => !t.parentThreadId);
-  const pinned = recent.filter((t) => t.pinned);
-  const others = recent.filter((t) => !t.pinned);
+  const [tab, setTabState] = useState<Tab>(lastTab);
+  const setTab = (t: Tab) => {
+    haptic.select();
+    lastTab = t;
+    setTabState(t);
+  };
+  const currentThread = threads.find((t) => t.id === current.id);
+  // Follow the open chat: a private chat belongs to Bots, everything else to Chats.
+  useEffect(() => {
+    if (!currentThread) return;
+    const t: Tab = currentThread.kind === 'dm' ? 'bots' : 'chats';
+    lastTab = t;
+    setTabState(t);
+  }, [currentThread?.id, currentThread?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visible = threads.filter((t) => !t.parentThreadId);
+  const chats = visible.filter((t) => t.kind === 'chat');
+  const pinned = chats.filter((t) => t.pinned);
+  const others = chats.filter((t) => !t.pinned);
+  const quick = visible.filter((t) => t.kind === 'quick');
+  const dmOf = new Map<string, ThreadDTO>();
+  for (const t of threads) if (t.kind === 'dm' && t.projectId && !dmOf.has(t.projectId)) dmOf.set(t.projectId, t);
+  const busy = new Set(threads.filter((t) => t.status === 'running' && t.projectId).map((t) => t.projectId as string));
+  const shownBots = bots.filter((b) => !b.hidden);
   const inbox = unread + approvals.length;
   const initial = (me?.user.name || me?.user.email || '?').trim().charAt(0).toUpperCase();
 
-  const row = (t: ThreadDTO) => {
+  const openDM = async (b: BotDTO) => {
+    haptic.tap();
+    const known = dmOf.get(b.id);
+    if (known) return openThread(known.id);
+    try {
+      const t = await api<ThreadDTO>(`/bots/${b.id}/dm`, { body: {} });
+      openThread(t.id);
+    } catch (e) {
+      Alert.alert('Fehler', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const botActions = (b: BotDTO) => {
+    haptic.firm();
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: b.name, message: b.label || undefined, options: ['Privater Chat', 'Schnellchat', 'Neuer Chat mit Bot', 'Bot ansehen', 'Bearbeiten', 'Abbrechen'], cancelButtonIndex: 5 },
+      (i) => {
+        if (i === 0) openDM(b).catch(() => {});
+        if (i === 1) newChat(b.id, undefined, 'quick');
+        if (i === 2) newChat(b.id);
+        if (i === 3) router.push({ pathname: '/project/[id]', params: { id: b.id } });
+        if (i === 4) router.push({ pathname: '/project-form', params: { id: b.id } });
+      },
+    );
+  };
+
+  const chatRow = (t: ThreadDTO) => {
     const st = STATUS[t.status];
     const selected = current.id === t.id;
+    const members = t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
     return (
       <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
-      <PressRow rowStyle={[s.item, selected && s.pressed]} pressedStyle={s.pressed}>
+        <PressRow rowStyle={[s.item, selected && s.pressed]} pressedStyle={s.pressed}>
+          <View>
+            {members.length > 1 ? <BotStack bots={members} size={22} max={2} /> : <BotFace bot={members[0]} size={26} />}
+            {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
+          </View>
+          <Text style={s.itemText} numberOfLines={1}>
+            {t.title}
+          </Text>
+          {t.pinned && <SymbolView name="pin.fill" size={12} tintColor={C.tertiary} />}
+        </PressRow>
+      </ChatMenu>
+    );
+  };
+
+  const botRow = (b: BotDTO) => {
+    const dm = dmOf.get(b.id);
+    const selected = !!dm && current.id === dm.id;
+    const working = busy.has(b.id);
+    const st = dm ? STATUS[dm.status] : undefined;
+    return (
+      <Pressable
+        key={b.id}
+        onPress={() => openDM(b).catch(() => {})}
+        onLongPress={() => botActions(b)}
+        style={({ pressed }) => [s.item, s.botItem, (pressed || selected) && s.pressed]}>
         <View>
-          <SymbolView
-            name={t.pinned ? 'pin' : t.projectId ? 'folder' : 'bubble.left'}
-            size={19}
-            tintColor={C.label}
-          />
+          <BotFace bot={b} size={38} />
           {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
         </View>
-        <Text style={s.itemText} numberOfLines={1}>
-          {t.title}
-        </Text>
-      </PressRow>
-      </ChatMenu>
+        <View style={{ flex: 1 }}>
+          <Text style={s.botName} numberOfLines={1}>
+            {b.name}
+          </Text>
+          <Text style={[s.botSub, working && { color: C.accent }]} numberOfLines={1}>
+            {working ? 'arbeitet …' : b.label || (b.primary ? 'Haupt-Bot' : 'Bot')}
+          </Text>
+        </View>
+        {dm && !working && <Text style={s.time}>{relTime(dm.lastActivityAt)}</Text>}
+      </Pressable>
     );
   };
 
@@ -152,16 +244,35 @@ export function Sidebar({ width }: { width: number }) {
         </View>
       </View>
 
+      <View style={s.tabs}>
+        {(['bots', 'chats'] as const).map((t) => (
+          <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
+            <Text style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'bots' ? 'Bots' : 'Chats'}</Text>
+          </Pressable>
+        ))}
+      </View>
+
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 110 }} showsVerticalScrollIndicator={false}>
-        <NavItem icon="folder" label="Projekte" onPress={() => router.push('/projects')} />
+        {tab === 'bots' ? (
+          <>
+            {shownBots.map(botRow)}
+            <NavItem icon="plus" label="Neuer Bot" onPress={() => router.push('/project-form')} />
+          </>
+        ) : (
+          <>
+            <NavItem icon="square.and.pencil" label="Neuer Chat" onPress={() => router.push('/new-chat')} />
+            {pinned.length > 0 && <Text style={s.section}>Angeheftet</Text>}
+            {pinned.map(chatRow)}
+            {others.length > 0 && <Text style={s.section}>Chats</Text>}
+            {others.slice(0, 60).map(chatRow)}
+            {quick.length > 0 && <Text style={s.section}>Schnellchats</Text>}
+            {quick.map(chatRow)}
+          </>
+        )}
+        <Text style={s.section}>Mehr</Text>
         <NavItem icon="point.3.connected.trianglepath.dotted" label="Workflows" onPress={() => router.push('/workflows')} />
         <NavItem icon="clock.arrow.circlepath" label="Automatisierungen" onPress={() => router.push('/automations')} />
         <NavItem icon="puzzlepiece.extension" label="Erweiterungen" onPress={() => router.push('/extensions')} />
-
-        {pinned.length > 0 && <Text style={s.section}>Angeheftet</Text>}
-        {pinned.map(row)}
-        {others.length > 0 && <Text style={s.section}>Zuletzt verwendet</Text>}
-        {others.slice(0, 60).map(row)}
       </ScrollView>
 
       <View style={[s.footer, { paddingBottom: insets.bottom + 8 }]}>
@@ -174,9 +285,15 @@ export function Sidebar({ width }: { width: number }) {
             <Text style={s.avatarText}>{initial}</Text>
           </GlassView>
         </Pressable>
-        <Pressable onPress={() => newChat()} style={({ pressed }) => [s.newBtn, pressed && { opacity: 0.85 }]}>
-          <SymbolView name="plus" size={17} tintColor={C.background} weight="semibold" />
-          <Text style={s.newText}>Neuer Chat</Text>
+        <Pressable
+          onPress={() => pickBot(bots, 'Schnellchat mit', (b) => newChat(b.id, undefined, 'quick'))}
+          onLongPress={() => {
+            const main = bots.find((b) => b.primary);
+            if (main) newChat(main.id, undefined, 'quick');
+          }}
+          style={({ pressed }) => [s.newBtn, pressed && { opacity: 0.85 }]}>
+          <SymbolView name="sparkles" size={17} tintColor={C.background} weight="semibold" />
+          <Text style={s.newText}>Schnellchat</Text>
         </Pressable>
       </View>
     </View>
@@ -213,6 +330,15 @@ const s = StyleSheet.create({
   },
   pressed: { backgroundColor: C.fill },
   itemText: { flex: 1, fontSize: 18, fontWeight: '500', color: C.label },
+  botItem: { paddingVertical: 9, gap: 14 },
+  botName: { fontSize: 17, fontWeight: '600', color: C.label },
+  botSub: { fontSize: 14, color: C.secondary, marginTop: 1 },
+  time: { fontSize: 13, color: C.tertiary },
+  tabs: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 8, padding: 3, borderRadius: 13, borderCurve: 'continuous', backgroundColor: C.fill },
+  tab: { flex: 1, height: 34, borderRadius: 10, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  tabOn: { backgroundColor: C.background, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
+  tabText: { fontSize: 15, fontWeight: '500', color: C.secondary },
+  tabTextOn: { color: C.label, fontWeight: '600' },
   badge: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   dot: { position: 'absolute', right: -3, top: -2, width: 9, height: 9, borderRadius: 5, borderWidth: 1.5, borderColor: C.background },

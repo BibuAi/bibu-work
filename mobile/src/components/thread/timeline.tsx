@@ -23,7 +23,8 @@ import { haptic } from '@/lib/haptics';
 import { workOpenDefault } from '@/lib/appearance';
 import { C, MONO } from '@/lib/theme';
 import { buildPieces, plain, type Seg, type Thought, type WorkItem } from '@/lib/timeline';
-import type { FileDTO, HtmlPart, JobDTO, MessageDTO, NoticePart, ToolCallPart } from '@/lib/types';
+import type { BotDTO, FileDTO, HtmlPart, JobDTO, MessageDTO, NoticePart, ToolCallPart } from '@/lib/types';
+import { BotFace } from '@/components/bot-face';
 
 import { Glyph, ShimmerText, ToolGlyph } from './glyph';
 
@@ -413,6 +414,7 @@ export function JobGroup({
   job,
   files,
   isLast = false,
+  bot = null,
 }: {
   jobId: string | null;
   ms: MessageDTO[];
@@ -420,6 +422,8 @@ export function JobGroup({
   files: Map<string, FileDTO>;
   /** The newest job of the chat: its answer can be regenerated. */
   isLast?: boolean;
+  /** In a group chat: the Bot that answered, shown above the answer. */
+  bot?: BotDTO | null;
 }) {
   const own = job && jobId && job.id === jobId ? job : null;
   const active = !!own && ['running', 'queued', 'paused', 'waiting'].includes(own.status);
@@ -452,6 +456,12 @@ export function JobGroup({
       : null;
   return (
     <View style={{ gap: 14 }}>
+      {bot && (
+        <View style={s.botHead}>
+          <BotFace bot={bot} size={22} />
+          <Text style={s.botName}>{bot.name}</Text>
+        </View>
+      )}
       {pieces.map((p) => {
         switch (p.kind) {
           case 'seg':
@@ -477,6 +487,44 @@ export function JobGroup({
   );
 }
 
+/** A message another Bot sent (message_bot), or its answer coming back. */
+export function BotNote({ m, bot }: { m: MessageDTO; bot: BotDTO | null }) {
+  const text = m.parts.map((x) => (x.type === 'text' ? x.text : '')).join('\n').trim();
+  return (
+    <View style={s.botNote}>
+      <BotFace bot={bot} size={24} />
+      <View style={s.noteBody}>
+        <Text style={s.noteHead}>
+          <Text style={s.noteName}>{bot?.name ?? 'Ein Bot'}</Text> schreibt
+        </Text>
+        {!!text && <Markdown text={text} />}
+      </View>
+    </View>
+  );
+}
+
+/** Older messages were summarized for the model; they stay visible above. */
+export function SummaryRow({ m }: { m: MessageDTO }) {
+  const [open, setOpen] = useState(false);
+  const text = m.parts.map((x) => (x.type === 'text' ? x.text : '')).join('\n');
+  return (
+    <View>
+      <Pressable onPress={() => setOpen(!open)} style={s.summaryLine}>
+        <View style={s.summaryRule} />
+        <SymbolView name="brain" size={13} tintColor={C.tertiary} />
+        <Text style={s.summaryText}>Ältere Nachrichten zusammengefasst</Text>
+        <SymbolView name={open ? 'chevron.up' : 'chevron.down'} size={11} tintColor={C.tertiary} />
+        <View style={s.summaryRule} />
+      </Pressable>
+      {open && (
+        <View style={s.summaryBody}>
+          <Markdown text={text} muted />
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** Shown while a freshly started job has not produced a message yet. */
 export function PendingWork() {
   return (
@@ -490,6 +538,16 @@ export function PendingWork() {
 }
 
 const s = StyleSheet.create({
+  botHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: -4 },
+  botName: { fontSize: 15, fontWeight: '700', color: C.label },
+  botNote: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  noteBody: { flex: 1, padding: 12, borderRadius: 16, borderCurve: 'continuous', borderWidth: 1, borderStyle: 'dashed', borderColor: C.separator },
+  noteHead: { fontSize: 13, color: C.secondary, marginBottom: 4 },
+  noteName: { fontWeight: '700', color: C.label },
+  summaryLine: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 },
+  summaryRule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.separator },
+  summaryText: { fontSize: 13, color: C.tertiary },
+  summaryBody: { marginTop: 8, padding: 14, borderRadius: 14, borderCurve: 'continuous', backgroundColor: C.fill },
   workHead: { flexDirection: 'row', alignItems: 'center', gap: 9, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 30 },
   workSpin: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
   workLabel: { fontSize: 14.5, color: C.secondary },

@@ -104,9 +104,9 @@ export default function UsageSettings() {
               )}
 
               {u.byProject.length > 0 && (
-                <Section title="Nach Projekt">
+                <Section title="Nach Bot">
                   {u.byProject.map((p) => (
-                    <Value key={p.projectId ?? 'none'} label={p.name ?? 'Ohne Projekt'} value={`${pct(p.tokens, projTotal)} · ${usd(p.cost)}`} />
+                    <Value key={p.projectId ?? 'none'} label={p.name ?? 'Ohne Bot'} value={`${pct(p.tokens, projTotal)} · ${usd(p.cost)}`} />
                   ))}
                 </Section>
               )}

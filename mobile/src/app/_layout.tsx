@@ -34,7 +34,7 @@ function Root() {
       <NavProvider>
         <Stack>
           <Stack.Screen name="index" options={{ headerShown: false }} />
-          <Stack.Screen name="projects" options={{ ...page, title: 'Projekte' }} />
+          <Stack.Screen name="projects" options={{ ...page, title: 'Bots' }} />
           <Stack.Screen name="inbox" options={{ ...page, title: 'Mitteilungen' }} />
           <Stack.Screen name="account" options={{ ...page, title: 'Einstellungen', headerTransparent: false }} />
           <Stack.Screen name="search" options={{ ...page, title: 'Suche' }} />
@@ -61,7 +61,11 @@ function Root() {
           />
           <Stack.Screen
             name="project-form"
-            options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Projekt' }}
+            options={{ presentation: 'formSheet', sheetAllowedDetents: [1], sheetGrabberVisible: true, title: 'Bot' }}
+          />
+          <Stack.Screen
+            name="new-chat"
+            options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Neuer Chat' }}
           />
           <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', headerShown: false }} />
         </Stack>

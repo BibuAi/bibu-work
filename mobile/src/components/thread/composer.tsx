@@ -26,6 +26,8 @@ export type Attachment = { uri: string; name: string; mimeType: string; size: nu
 export type ComposerHandle = {
   setText: (text: string) => void;
   quote: (text: string) => void;
+  /** Adds text at the end, for example "@Name " in a group chat. */
+  insert: (text: string) => void;
   focus: () => void;
 };
 
@@ -67,6 +69,10 @@ export function Composer({
   useImperativeHandle(ref, () => ({
     setText: (t: string) => {
       setText(t);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    },
+    insert: (t: string) => {
+      setText((prev) => `${prev && !/\s$/.test(prev) ? `${prev} ` : prev}${t}`);
       setTimeout(() => inputRef.current?.focus(), 50);
     },
     quote: (t: string) => {

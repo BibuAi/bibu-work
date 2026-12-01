@@ -200,7 +200,7 @@ export default function Account() {
         <Section title="Server">
           <Value label="Adresse" value={server} />
           <Value label="Chats" value={String(threads.length)} />
-          <Value label="Projekte" value={String(projects.length)} />
+          <Value label="Bots" value={String(projects.length)} />
           <Button label="Im Browser öffnen" systemImage="safari" onPress={() => WebBrowser.openBrowserAsync(server)} />
         </Section>
 

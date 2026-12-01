@@ -3,9 +3,16 @@
 export type PermissionMode = 'text' | 'browser' | 'full' | 'screen';
 export type ProviderId = 'chatgpt' | 'anthropic' | 'openai';
 
+/** dm: the one private chat with a Bot. chat: a chat with one or more Bots. quick: a short chat that goes away after 7 days. */
+export type ChatKind = 'dm' | 'chat' | 'quick';
+
 export type ThreadDTO = {
   id: string;
+  /** The home Bot of the chat (its folder and box). */
   projectId: string | null;
+  kind: ChatKind;
+  /** All Bots in the chat, the home Bot first. */
+  botIds: string[];
   title: string;
   permissionMode: PermissionMode;
   provider: ProviderId | null;
@@ -28,8 +35,21 @@ export type ProjectDTO = {
   instructions: string;
   private: boolean;
   runnerId: string | null;
+  label: string;
+  color: string;
+  eyes: string;
+  primary: boolean;
+  pinned: boolean;
+  hidden: boolean;
+  sortOrder: number | null;
+  permissionMode: PermissionMode | null;
+  provider: ProviderId | null;
+  model: string | null;
   createdAt: string;
 };
+
+/** A Bot is stored as a project: name, job (instructions), face, folder and memory. */
+export type BotDTO = ProjectDTO;
 
 export type ToolPreview = { kind: 'browser'; url: string; title: string; fileId: string | null };
 
@@ -72,8 +92,10 @@ export type MessageDTO = {
   id: string;
   threadId: string;
   jobId: string | null;
+  /** Which Bot wrote this answer, or for kind "bot" which Bot sent the message. */
+  botId?: string | null;
   role: 'user' | 'assistant';
-  kind: 'chat' | 'steering' | 'reception' | 'workflow-step' | 'trigger' | 'notice';
+  kind: 'chat' | 'steering' | 'reception' | 'workflow-step' | 'trigger' | 'notice' | 'summary' | 'bot';
   parts: MessagePart[];
   model: string | null;
   createdAt: string;
@@ -82,6 +104,7 @@ export type MessageDTO = {
 export type JobDTO = {
   id: string;
   threadId: string;
+  botId?: string | null;
   kind: string;
   status: 'queued' | 'running' | 'paused' | 'waiting' | 'cancelled' | 'done' | 'failed';
   title: string;
@@ -175,6 +198,7 @@ export type UserEvent =
   | { type: 'job.updated'; job: JobDTO }
   | { type: 'notification'; notification: NotificationDTO }
   | { type: 'projects.changed' }
+  | { type: 'bots.changed' }
   | { type: 'approval'; approval: ApprovalDTO }
   | { type: 'killswitch'; active: boolean; reason: string | null }
   | { type: string };

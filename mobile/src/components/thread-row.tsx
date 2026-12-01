@@ -30,7 +30,7 @@ export function ThreadRow({ thread, project, last }: { thread: ThreadDTO; projec
           <Text style={s.time}>{relTime(thread.lastActivityAt)}</Text>
         </View>
         <Text style={[s.sub, status && { color: status.color }]} numberOfLines={1}>
-          {status?.label ?? project ?? 'Ohne Projekt'}
+          {status?.label ?? project ?? 'Bot'}
         </Text>
       </View>
     </PressRow>

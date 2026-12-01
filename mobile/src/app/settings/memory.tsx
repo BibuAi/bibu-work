@@ -18,12 +18,12 @@ export default function MemorySettings() {
   const { run } = useRun();
   const on = me?.settings.memoryEnabled ?? true;
 
-  const scopeName = (id: string | null) => (id ? (projects.find((p) => p.id === id)?.name ?? 'Projekt') : 'Alle Chats');
+  const scopeName = (id: string | null) => (id ? (projects.find((p) => p.id === id)?.name ?? 'Bot') : 'Alle Bots');
 
   // Ask where the entry applies: all chats or one project.
   const pickScope = (current: string | null, done: (projectId: string | null) => void) => {
     if (projects.length === 0) return done(null);
-    const options = ['Alle Chats', ...projects.map((p) => `Projekt ${p.name}`), 'Abbrechen'];
+    const options = ['Alle Bots', ...projects.map((p) => `Nur ${p.name}`), 'Abbrechen'];
     ActionSheetIOS.showActionSheetWithOptions(
       { title: 'Gilt für', options, cancelButtonIndex: options.length - 1 },
       (i) => {
