@@ -22,14 +22,14 @@ export default function MemoryPage() {
   const on = me?.settings.memoryEnabled ?? true;
   const fields = useMemo<FormField[]>(
     () => [
-      { key: "text", label: "Was soll sich BibuWork merken?", type: "textarea", value: edit && edit !== "new" ? edit.text : "", required: true },
-      { key: "projectId", label: "Gilt für", type: "select", value: edit && edit !== "new" ? (edit.projectId ?? "") : "", options: [["", "Alle Threads"], ...projects.map((p) => [p.id, `Projekt ${p.name}`] as [string, string])] },
+      { key: "text", label: "Was sollen sich deine Bots merken?", type: "textarea", value: edit && edit !== "new" ? edit.text : "", required: true },
+      { key: "projectId", label: "Gilt für", type: "select", value: edit && edit !== "new" ? (edit.projectId ?? "") : "", options: [["", "Alle Bots"], ...projects.map((p) => [p.id, `Nur ${p.name}`] as [string, string])] },
     ],
     [edit, projects],
   );
   return (
     <PageShell title="Memory">
-      <PageHead title="Memory" sub="Das merkt sich BibuWork über dich und deine Projekte. Einträge fließen in jeden Schritt ein." actions={<button className="btn solid" onClick={() => setEdit("new")}>Hinzufügen</button>} />
+      <PageHead title="Memory" sub="Das merken sich deine Bots über dich. Globale Einträge gelten für alle Bots, andere nur für einen." actions={<button className="btn solid" onClick={() => setEdit("new")}>Hinzufügen</button>} />
       <div className="pg-list">
         <Row main="Memory nutzen" sub="BibuWork berücksichtigt gespeicherte Einträge und darf selbst neue anlegen." right={<Switch on={on} label="Memory nutzen" onChange={async (v) => { await patch("/settings", { memoryEnabled: v }); await reloadMe(); }} />} />
       </div>
@@ -42,7 +42,7 @@ export default function MemoryPage() {
               <Row
                 key={m.id}
                 main={m.text}
-                sub={<><span className="tag soft">{m.projectId ? (projects.find((p) => p.id === m.projectId)?.name ?? "Projekt") : "Global"}</span>{m.source === "agent" && <> <span className="tag soft">Von Bibu erstellt</span></>}</>}
+                sub={<><span className="tag soft">{m.projectId ? (projects.find((p) => p.id === m.projectId)?.name ?? "Bot") : "Alle Bots"}</span>{m.source === "agent" && <> <span className="tag soft">Von Bibu erstellt</span></>}</>}
                 right={
                   <>
                     <button className="icon-btn sm" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => setEdit(m)}><Icon name="edit" /></button>

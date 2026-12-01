@@ -12,7 +12,6 @@ import { ScreenView, type ScreenState } from "./ScreenView";
 import { useApp } from "../AppContext";
 import { Icon } from "../Icon";
 import { MainHead } from "../Shell";
-import Link from "next/link";
 import { Menu } from "../ui";
 import { useThreadMenu } from "../useThreadMenu";
 import { Composer, type PendingAttachment } from "./Composer";
@@ -20,6 +19,10 @@ import { MessageList, type OpenTarget } from "./Messages";
 import { EmptyHero } from "./EmptyHero";
 import { Glyph } from "./ToolGlyph";
 import { ThreadPanel, type BrowserState, type TermLine } from "./Panel";
+import { BotAvatar, BotStack } from "../BotAvatar";
+import { BotDialog } from "../bots/BotDialog";
+import { ChatBotsDialog } from "../bots/ChatDialogs";
+import type { BotDTO } from "@/lib/types";
 
 type ModelOptions = { defaultProvider: ProviderId | null; providers: Array<{ id: ProviderId; label: string; defaultModel: string | null; models: Array<{ id: string; name: string }> }> };
 
@@ -42,10 +45,12 @@ function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" 
   });
 }
 
-export function ThreadView({ threadId, projectId: initialProject }: { threadId?: string; projectId?: string }) {
+export function ThreadView({ threadId, projectId: initialProject, kind: newKind = "chat" }: { threadId?: string; projectId?: string; kind?: "chat" | "quick" }) {
   const router = useRouter();
-  const { me, projects, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
-  const threadMenu = useThreadMenu();
+  const { me, bots, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
+  const [editBot, setEditBot] = useState<BotDTO | null>(null);
+  const [botsFor, setBotsFor] = useState<ThreadDTO | null>(null);
+  const threadMenu = useThreadMenu({ onBots: setBotsFor, onEditBot: (id) => setEditBot(bots.find((b) => b.id === id) ?? null) });
   const [data, setData] = useState<ThreadData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [files, setFiles] = useState<Map<string, FileDTO>>(new Map());
@@ -203,7 +208,10 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
   useEffect(() => {
     if (threadId && thread) markSeen(threadId);
   }, [threadId, thread?.lastActivityAt, thread?.status, data?.messages.length, markSeen]);
-  const project = useMemo(() => projects.find((p) => p.id === (thread ? thread.projectId : newProject)) ?? null, [projects, thread, newProject]);
+  const mainBot = bots.find((b) => b.primary) ?? null;
+  const project = useMemo(() => bots.find((p) => p.id === (thread ? thread.projectId : (newProject ?? mainBot?.id))) ?? null, [bots, thread, newProject, mainBot]);
+  const members = useMemo(() => (thread ? thread.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => Boolean(b)) : project ? [project] : []), [thread, bots, project]);
+  const group = members.length > 1;
   const mode: PermissionMode = thread?.permissionMode ?? newMode ?? me?.settings.defaultPermissionMode ?? "text";
   const selProvider: ProviderId | null = (thread ? thread.provider : newModel?.provider) ?? modelOptions?.defaultProvider ?? null;
   const selProviderInfo = modelOptions?.providers.find((p) => p.id === selProvider) ?? null;
@@ -278,7 +286,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
         void reloadWakeups();
       }
       if (!id) {
-        const t = await post<ThreadDTO>("/threads", { projectId: newProject, permissionMode: mode, provider: newModel?.provider ?? null, model: newModel?.model ?? null });
+        const t = await post<ThreadDTO>("/threads", { projectId: project?.id ?? null, kind: newKind, permissionMode: newMode ?? undefined, provider: newModel?.provider ?? null, model: newModel?.model ?? null });
         id = t.id;
         const pending = attachments.filter((a) => a.file).map((a) => a.file as File);
         if (pending.length) fileIds = (await upload<FileDTO[]>(`/threads/${id}/uploads`, pending)).map((f) => f.id);
@@ -357,19 +365,44 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           </button>
         }
       >
-        {project && <><Link className="crumb" href={`/p/${project.id}`}>{project.name}</Link><span className="sep">/</span></>}
         {thread ? (
           <Menu
             items={threadMenu.itemsFor(thread)}
             trigger={({ onClick, open }) => (
-              <button className={`title-btn${open ? " on" : ""}`} onClick={onClick} onDoubleClick={() => threadMenu.rename(thread)} title="Aktionen, Doppelklick zum Umbenennen" aria-haspopup="menu" aria-expanded={open}>
-                <span className="title">{thread.title}</span>
+              <button
+                className={`title-btn with-av${open ? " on" : ""}`}
+                onClick={onClick}
+                onDoubleClick={() => (thread.kind === "dm" ? project && setEditBot(project) : threadMenu.rename(thread))}
+                title={thread.kind === "dm" ? "Aktionen, Doppelklick zum Bearbeiten des Bots" : "Aktionen, Doppelklick zum Umbenennen"}
+                aria-haspopup="menu"
+                aria-expanded={open}>
+                {group ? <BotStack bots={members} size={22} /> : <BotAvatar bot={project} size={24} />}
+                <span className="title-col">
+                  <span className="title">{thread.kind === "dm" ? (project?.name ?? thread.title) : thread.title}</span>
+                  <span className="title-sub">
+                    {thread.kind === "dm"
+                      ? project?.label || (project?.primary ? "Haupt-Bot" : "Privater Chat")
+                      : group
+                        ? members.map((m) => m.name).join(", ")
+                        : thread.kind === "quick"
+                          ? `Schnellchat mit ${project?.name ?? "Bot"}`
+                          : (project?.name ?? "")}
+                  </span>
+                </span>
                 <Icon name="chev" />
               </button>
             )}
           />
         ) : (
-          <span className="title">{threadId ? "" : "Neuer Thread"}</span>
+          !threadId && (
+            <span className="title-btn with-av static">
+              <BotAvatar bot={project} size={24} />
+              <span className="title-col">
+                <span className="title">{newKind === "quick" ? "Schnellchat" : "Neuer Chat"}</span>
+                <span className="title-sub">mit {project?.name ?? "Bibu"}</span>
+              </span>
+            </span>
+          )
         )}
       </MainHead>
       <div
@@ -384,12 +417,31 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           {loadError && <div className="banner err"><Icon name="alert" />{loadError}</div>}
           {empty ? (
             <EmptyHero
-              title={project ? project.name : `Hallo ${me?.user.name.split(" ")[0] ?? ""}`}
-              sub={project ? "Neuer Thread in diesem Projekt. Dateien und Anweisungen des Projekts stehen dem Agenten zur Verfügung." : "Gib BibuWork eine Aufgabe. Er arbeitet sie Schritt für Schritt ab und meldet sich, wenn er fertig ist."}
+              bot={project}
+              title={
+                thread?.kind === "dm"
+                  ? `Hallo ${me?.user.name.split(" ")[0] ?? ""}, hier ist ${project?.name ?? "Bibu"}`
+                  : (thread?.kind ?? newKind) === "quick"
+                    ? `Kurze Frage an ${project?.name ?? "Bibu"}?`
+                    : group
+                      ? "Neuer Gruppenchat"
+                      : `Neuer Chat mit ${project?.name ?? "Bibu"}`
+              }
+              sub={
+                thread?.kind === "dm"
+                  ? `${project?.label ? `${project.label}. ` : ""}Das ist euer privater Chat, er läuft einfach weiter. ${project?.name ?? "Bibu"} merkt sich, was wichtig ist.`
+                  : (thread?.kind ?? newKind) === "quick"
+                    ? "Ein Schnellchat ist für zwischendurch. Er verschwindet nach 7 Tagen, außer du behältst ihn."
+                    : group
+                      ? `Mit ${members.map((m) => m.name).join(", ")}. Sprich einzelne Bots mit @Name an, ohne Namen antwortet ${members[0]?.name ?? "der erste Bot"}.`
+                      : "Gib eine Aufgabe. Der Bot arbeitet sie Schritt für Schritt ab und meldet sich, wenn er fertig ist."
+              }
             />
           ) : (
             data && threadId && (
               <MessageList
+                bots={bots}
+                group={group}
                 messages={data.messages}
                 job={job}
                 files={files}
@@ -453,7 +505,9 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             permission={<PermissionPicker mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} threadId={threadId ?? null} />}
             modelItems={modelItems}
             project={project}
-            projects={threadId ? null : projects}
+            projects={threadId ? null : bots}
+            mentionBots={group ? members : undefined}
+            placeholder={job && ["running", "queued", "waiting", "paused"].includes(job.status) ? undefined : group ? "Schreib an alle, oder @Name für einen Bot" : project ? `Nachricht an ${project.name}` : undefined}
             onProject={threadId ? undefined : setNewProject}
             projectFileItems={
               wsFiles.length
@@ -484,7 +538,7 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
             onSend={send}
             onControl={(a) => void control(a)}
           />
-          <p className={`hint${job?.status === "waiting" ? " show" : ""}`}>BibuWork wartet auf deine Freigabe.</p>
+          <p className={`hint${job?.status === "waiting" ? " show" : ""}`}>{(job?.botId ? bots.find((b) => b.id === job.botId)?.name : project?.name) ?? "BibuWork"} wartet auf deine Freigabe.</p>
         </div>
       </div>
       <div className={`drop-ov${dragging ? " show" : ""}`}><span><Icon name="clip" />Dateien hier ablegen</span></div>
@@ -515,6 +569,8 @@ export function ThreadView({ threadId, projectId: initialProject }: { threadId?:
           root,
         )}
       {threadMenu.node}
+      <BotDialog open={Boolean(editBot)} bot={editBot} onClose={() => setEditBot(null)} />
+      <ChatBotsDialog open={Boolean(botsFor)} thread={botsFor} onClose={() => setBotsFor(null)} />
     </main>
   );
 }

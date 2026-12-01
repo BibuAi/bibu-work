@@ -49,6 +49,7 @@ export function createApp() {
   authed.use("*", requireUser);
   authed.route("/threads", threadRoutes);
   authed.route("/projects", projectRoutes);
+  authed.route("/bots", projectRoutes);
   authed.route("/files", fileRoutes);
   authed.route("/workflows", workflowRoutes);
   authed.route("/automations", automationRoutes);

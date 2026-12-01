@@ -3,14 +3,14 @@ import { streamSSE } from "hono/streaming";
 import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
-import { CreateThreadInput, JobControlInput, SendMessageInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
+import { CreateThreadInput, JobControlInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
+import { createChat, dmFor, ensurePrimaryBot, getBot, getBots, pruneQuickChats } from "../../services/bots";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
 import { checkpointDTO, jobDTO, messageDTO, threadDTO } from "../../services/dto";
 import { activeJob, BudgetBlockedError, cancelJob, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
 import { getThread } from "../../agent/threads";
-import { getUserSettings } from "../../services/settings";
 import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
 import { runnerHub } from "../../runner/hub";
 import { closeBrowserSession } from "../../services/browser";
@@ -28,6 +28,8 @@ export const threadRoutes = router();
 
 threadRoutes.get("/", async (c) => {
   const u = c.get("user");
+  await ensurePrimaryBot(u.id);
+  await pruneQuickChats(u.id);
   const rows = await db.select().from(threads).where(eq(threads.userId, u.id)).orderBy(desc(threads.lastActivityAt));
   return c.json(rows.map(threadDTO));
 });
@@ -35,19 +37,40 @@ threadRoutes.get("/", async (c) => {
 threadRoutes.post("/", async (c) => {
   const u = c.get("user");
   const input = await body(c, CreateThreadInput);
-  if (input.projectId) {
-    const [p] = await db.select().from(projects).where(and(eq(projects.id, input.projectId), eq(projects.userId, u.id)));
-    if (!p) notFound("Projekt");
-  }
-  const settings = await getUserSettings(u.id);
+  const bot = input.projectId ? await getBot(u.id, input.projectId) : await ensurePrimaryBot(u.id);
+  if (!bot) notFound("Bot");
   if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
-  const [t] = await db
-    .insert(threads)
-    .values({ userId: u.id, projectId: input.projectId ?? null, title: input.title || "Neuer Thread", permissionMode: input.permissionMode ?? settings.defaultPermissionMode, provider: input.provider ?? null, model: input.model ?? null })
-    .returning();
-  if (!t) throw new Error("Thread konnte nicht angelegt werden");
-  bus.user(u.id, { type: "thread.updated", thread: threadDTO(t) });
+  if (input.kind === "dm") return c.json(threadDTO(await dmFor(u.id, bot)), 201);
+  const t = await createChat({
+    userId: u.id,
+    bot,
+    kind: input.kind ?? "chat",
+    title: input.title,
+    extraBotIds: input.botIds,
+    permissionMode: input.permissionMode,
+    provider: input.provider ?? null,
+    model: input.model ?? null,
+  });
   return c.json(threadDTO(t), 201);
+});
+
+threadRoutes.put("/:id/bots", async (c) => {
+  const u = c.get("user");
+  const { botIds } = await body(c, ThreadBotsInput);
+  const t = await getThread(u.id, c.req.param("id"));
+  if (!t) notFound("Thread");
+  if (t.kind === "dm") bad("Ein privater Chat gehört genau einem Bot. Leg für mehrere Bots einen Chat an.");
+  const found = await getBots(u.id, botIds);
+  const ids = [...new Set([...(t.projectId ? [t.projectId] : []), ...found.map((b) => b.id)])];
+  const [updated] = await db
+    .update(threads)
+    .set({ botIds: ids, turnQueue: t.turnQueue.filter((id) => ids.includes(id)), updatedAt: new Date() })
+    .where(and(eq(threads.id, t.id), eq(threads.userId, u.id)))
+    .returning();
+  if (!updated) notFound("Thread");
+  bus.thread(t.id, { type: "thread.updated", thread: threadDTO(updated) });
+  bus.user(u.id, { type: "thread.updated", thread: threadDTO(updated) });
+  return c.json(threadDTO(updated));
 });
 
 threadRoutes.get("/:id", async (c) => {
@@ -77,10 +100,13 @@ threadRoutes.patch("/:id", async (c) => {
   const input = await body(c, UpdateThreadInput);
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
+  if (input.projectId === null) bad("Jeder Chat gehört zu einem Bot.");
   if (input.projectId) {
     const [p] = await db.select().from(projects).where(and(eq(projects.id, input.projectId), eq(projects.userId, u.id)));
-    if (!p) notFound("Projekt");
+    if (!p) notFound("Bot");
+    if (t.kind === "dm" && input.projectId !== t.projectId) bad("Ein privater Chat bleibt bei seinem Bot.");
   }
+  if (input.kind && t.kind !== "quick") bad("Nur Schnellchats lassen sich behalten.");
   if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
   if (input.permissionMode && !modeAllows(t.permissionMode, input.permissionMode)) {
     await db.insert(auditLog).values({
@@ -110,7 +136,12 @@ threadRoutes.patch("/:id", async (c) => {
   if (projectChanged && t.runnerId) await runnerHub.get(t.runnerId)?.stopBox(t.id).catch(() => undefined);
   const [updated] = await db
     .update(threads)
-    .set({ ...input, ...(projectChanged ? { runnerId: null } : {}), updatedAt: new Date() })
+    .set({
+      ...input,
+      projectId: input.projectId ?? undefined,
+      ...(projectChanged && input.projectId ? { runnerId: null, botIds: [input.projectId, ...t.botIds.filter((id) => id !== input.projectId && id !== t.projectId)] } : {}),
+      updatedAt: new Date(),
+    })
     .where(and(eq(threads.id, t.id), eq(threads.userId, u.id)))
     .returning();
   if (!updated) notFound("Thread");

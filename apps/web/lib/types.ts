@@ -3,6 +3,8 @@ export type {
   MessagePart,
   ThreadDTO,
   ProjectDTO,
+  BotDTO,
+  ChatKind,
   JobDTO,
   CheckpointDTO,
   FileDTO,

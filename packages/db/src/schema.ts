@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type {
   AutomationTarget,
+  ChatKind,
   MessageKind,
   MessagePart,
   MessageRole,
@@ -155,6 +156,17 @@ export const projects = pgTable(
     instructions: text("instructions").notNull().default(""),
     private: boolean("private").notNull().default(false),
     runnerId: text("runner_id"),
+    // Bots: a project is a Bot with a face, a job and its own folder.
+    label: text("label").notNull().default(""),
+    color: text("color").notNull().default("blue"),
+    eyes: text("eyes").notNull().default("square"),
+    primary: boolean("is_primary").notNull().default(false),
+    pinned: boolean("pinned").notNull().default(false),
+    hidden: boolean("hidden").notNull().default(false),
+    sortOrder: doublePrecision("sort_order"),
+    permissionMode: text("permission_mode").$type<"text" | "browser" | "full" | "screen">(),
+    provider: text("provider").$type<"chatgpt" | "anthropic" | "openai">(),
+    model: text("model"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -167,6 +179,11 @@ export const threads = pgTable(
     id: id(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    kind: text("kind").$type<ChatKind>().notNull().default("chat"),
+    // All Bots in the chat, the home Bot (projectId: folder and box) first.
+    botIds: jsonb("bot_ids").$type<string[]>().notNull().default([]),
+    // Bots that answer next in a group chat, after the one that is working.
+    turnQueue: jsonb("turn_queue").$type<string[]>().notNull().default([]),
     title: text("title").notNull().default("Neuer Thread"),
     permissionMode: text("permission_mode").$type<"text" | "browser" | "full" | "screen">().notNull().default("text"),
     provider: text("provider").$type<"chatgpt" | "anthropic" | "openai">(),
@@ -187,6 +204,7 @@ export const threads = pgTable(
   (t) => [index("threads_user_idx").on(t.userId, t.lastActivityAt)],
 );
 
+
 export const jobs = pgTable(
   "jobs",
   {
@@ -194,6 +212,9 @@ export const jobs = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     threadId: text("thread_id").notNull().references(() => threads.id, { onDelete: "cascade" }),
     kind: text("kind").$type<JobKind>().notNull().default("chat"),
+    botId: text("bot_id"),
+    // Set when another Bot asked (message_bot): "<threadId>:<botId>" gets the answer.
+    replyTo: text("reply_to"),
     status: text("status").$type<JobStatus>().notNull().default("queued"),
     title: text("title").notNull().default(""),
     step: integer("step").notNull().default(0),
@@ -233,6 +254,7 @@ export const messages = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     threadId: text("thread_id").notNull().references(() => threads.id, { onDelete: "cascade" }),
     jobId: text("job_id"),
+    botId: text("bot_id"),
     role: text("role").$type<MessageRole>().notNull(),
     kind: text("kind").$type<MessageKind>().notNull().default("chat"),
     parts: jsonb("parts").$type<MessagePart[]>().notNull(),

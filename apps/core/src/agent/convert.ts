@@ -5,6 +5,10 @@ import type { MessagePart, ProviderId } from "@bibu/shared";
 import { db } from "../db";
 import { isTextType } from "../services/files";
 import { storeForRoot } from "../services/store";
+import { sinceSummary, summaryText } from "./compact";
+
+/** Whose eyes the history is seen through: the Bot that answers now, and the names of the others. */
+export type PromptView = { botId: string; names: Map<string, string> };
 
 type Row = typeof messages.$inferSelect;
 
@@ -14,8 +18,9 @@ const INLINE_TEXT_MAX = 60_000;
 
 const providerMetaKey: Record<ProviderId, string> = { anthropic: "anthropic", chatgpt: "chatgpt", openai: "openai-compatible" };
 
-export async function toModelPrompt(system: string, rows: Row[], userId: string, provider: ProviderId, excludeIds: Set<string>): Promise<LanguageModelV4Prompt> {
+export async function toModelPrompt(system: string, allRows: Row[], userId: string, provider: ProviderId, excludeIds: Set<string>, view?: PromptView): Promise<LanguageModelV4Prompt> {
   const prompt: LanguageModelV4Prompt = [{ role: "system", content: system }];
+  const rows = sinceSummary(allRows);
   const screenParts = rows.flatMap((r) => r.parts.filter((p): p is Extract<MessagePart, { type: "tool-call" }> => p.type === "tool-call" && p.toolName === "screen" && Boolean(p.fileIds?.length)));
   const latestScreen = screenParts[screenParts.length - 1];
   const latestScreenFile = latestScreen?.fileIds?.[latestScreen.fileIds.length - 1] ?? null;
@@ -29,11 +34,26 @@ export async function toModelPrompt(system: string, rows: Row[], userId: string,
 
   for (const row of rows) {
     if (row.kind === "reception" || row.kind === "notice" || excludeIds.has(row.id)) continue;
+    if (row.kind === "summary") {
+      prompt.push({ role: "user", content: [{ type: "text", text: `[Zusammenfassung des bisherigen Verlaufs. Ältere Nachrichten sind nur noch hier enthalten.]\n${summaryText(row)}` }] });
+      continue;
+    }
+    // In a group chat, what other Bots wrote reaches this Bot as a message, not as its own words.
+    if (row.role === "assistant" && view && row.botId && row.botId !== view.botId) {
+      const name = view.names.get(row.botId) ?? "ein anderer Bot";
+      const said = row.parts
+        .map((p) => (p.type === "text" ? p.text.trim() : p.type === "tool-call" ? `(nutzt ${p.toolName}${p.summary ? `: ${p.summary}` : ""})` : p.type === "html" ? `(zeigt „${p.title}“)` : ""))
+        .filter(Boolean)
+        .join("\n");
+      if (said) prompt.push({ role: "user", content: [{ type: "text", text: `[${name} schreibt im Chat]\n${said}` }] });
+      continue;
+    }
     if (row.role === "user") {
       const content: Extract<LanguageModelV4Message, { role: "user" }>["content"] = [];
       for (const p of row.parts) {
         if (p.type === "text" && p.text.trim()) {
-          content.push({ type: "text", text: row.kind === "steering" ? `[Neue Nachricht während der Arbeit] ${p.text}` : p.text });
+          const from = row.kind === "bot" ? `[Nachricht von ${(row.botId && view?.names.get(row.botId)) || "einem anderen Bot"}] ` : "";
+          content.push({ type: "text", text: row.kind === "steering" ? `[Neue Nachricht während der Arbeit] ${p.text}` : `${from}${p.text}` });
         } else if (p.type === "file") {
           const f = fileMap.get(p.fileId);
           if (!f) continue;

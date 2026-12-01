@@ -24,6 +24,9 @@ import { recordUsage } from "./usage";
 import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, updateMessageParts } from "./threads";
 import { workflowStepText } from "./workflow-text";
 import { isDelegated, runDelegatedStep, type DelegatedResult } from "./delegate";
+import { ensurePrimaryBot, getBot, listBots } from "../services/bots";
+import { compactIfNeeded } from "./compact";
+import { afterTurn } from "./turns";
 
 type Control = "pause" | "cancel";
 const controls = new Map<string, Control>();
@@ -76,6 +79,16 @@ export async function runJob(jobId: string): Promise<void> {
   controls.delete(jobId);
   const userId = job.userId;
   const threadId = job.threadId;
+  // The Bot that answers: the one of the job, else the home Bot of the chat.
+  const bot = (job.botId ? await getBot(userId, job.botId) : null) ?? (thread.projectId ? await getBot(userId, thread.projectId) : null) ?? (await ensurePrimaryBot(userId));
+  const allBots = await listBots(userId);
+  const botNames = new Map(allBots.map((b) => [b.id, b.name]));
+  const membersOf = (t: typeof thread) => {
+    const ids = t.botIds.length ? t.botIds : [bot.id];
+    const list = allBots.filter((b) => ids.includes(b.id));
+    return list.some((b) => b.id === bot.id) ? list : [bot, ...list];
+  };
+  if (!job.botId) await db.update(jobs).set({ botId: bot.id }).where(eq(jobs.id, jobId));
   let current = (await updateJob(jobId, { status: "running", startedAt: job.startedAt ?? new Date(), pauseReason: null, error: null })) ?? job;
   await setThreadStatus(userId, threadId, "running");
   const settings = await getModelSettings();
@@ -88,7 +101,9 @@ export async function runJob(jobId: string): Promise<void> {
   try {
     let resolved;
     try {
-      resolved = await resolveModel(userId, threadId, { provider: thread.provider, model: thread.model });
+      // In a group each Bot can bring its own model; otherwise the chat decides.
+      const pref = thread.botIds.length > 1 && bot.provider ? { provider: bot.provider, model: bot.model } : { provider: thread.provider, model: thread.model };
+      resolved = await resolveModel(userId, threadId, pref);
     } catch (err) {
       if (err instanceof ModelConfigError) throw new StopLoop("failed", err.message);
       throw err;
@@ -105,6 +120,7 @@ export async function runJob(jobId: string): Promise<void> {
       threadId,
       jobId,
       projectId: thread.projectId,
+      botId: bot.id,
       mode,
       workspace,
       toolCallId,
@@ -250,13 +266,18 @@ export async function runJob(jobId: string): Promise<void> {
       if (current.step >= current.maxSteps) throw new StopLoop("paused", `Maximal ${current.maxSteps} Schritte erreicht. Fortsetzen erlaubt weitere Schritte.`);
 
       const stepNo = current.step + 1;
-      const system = await buildSystemPrompt({ userId, userName: owner?.name ?? "den Nutzer", thread: liveThread, tools });
-      const history = await threadHistory(threadId);
+      const system = await buildSystemPrompt({ userId, userName: owner?.name ?? "den Nutzer", thread: liveThread, tools, bot, members: membersOf(liveThread), allBots });
+      let history = await threadHistory(threadId);
+      const compacted = await compactIfNeeded({ userId, threadId, jobId, rows: history, model: resolved.model, modelId: resolved.modelId, userName: owner?.name ?? "Nutzer", botNames, signal: abort.signal });
+      if (compacted) {
+        await recordUsage({ userId, threadId, jobId, projectId: bot.id, provider, model: resolved.modelId, usage: compacted });
+        history = await threadHistory(threadId);
+      }
       const pending = await db.select({ messageId: inbox.messageId }).from(inbox).where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)));
       const exclude = new Set(pending.map((p) => p.messageId).filter((x): x is string => Boolean(x)));
-      const prompt = await toModelPrompt(system, history, userId, provider, exclude);
+      const prompt = await toModelPrompt(system, history, userId, provider, exclude, { botId: bot.id, names: botNames });
 
-      const msg = await addMessage({ userId, threadId, jobId, role: "assistant", kind: "chat", parts: [], model: resolved.modelId });
+      const msg = await addMessage({ userId, threadId, jobId, botId: bot.id, role: "assistant", kind: "chat", parts: [], model: resolved.modelId });
       let lastFlush = 0;
       const step = await runModelStep({
         model: resolved.model,
@@ -274,7 +295,7 @@ export async function runJob(jobId: string): Promise<void> {
       });
       const parts: MessagePart[] = step.parts;
       await updateMessageParts(threadId, msg.id, parts);
-      const stepCost = await recordUsage({ userId, threadId, jobId, projectId: thread.projectId, provider, model: resolved.modelId, usage: step.usage });
+      const stepCost = await recordUsage({ userId, threadId, jobId, projectId: bot.id, provider, model: resolved.modelId, usage: step.usage });
       current =
         (await updateJob(jobId, {
           step: stepNo,
@@ -377,6 +398,7 @@ export async function runJob(jobId: string): Promise<void> {
   } else {
     await setThreadStatus(userId, threadId, "idle");
     const secs = finished?.startedAt ? Math.round((Date.now() - finished.startedAt.getTime()) / 1000) : 0;
-    await notify({ userId, kind: "done", title: `Fertig: ${title}`, body: `In ${secs} s und ${finished?.step ?? 0} Schritten erledigt.`, threadId, jobId });
+    await notify({ userId, kind: "done", title: `Fertig: ${title}`, body: `${bot.name} hat es in ${secs} s und ${finished?.step ?? 0} Schritten erledigt.`, threadId, jobId });
   }
+  await afterTurn(userId, jobId, finalStatus);
 }

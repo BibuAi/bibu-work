@@ -7,6 +7,8 @@ export type ToolContext = {
   threadId: string;
   jobId: string | null;
   projectId: string | null;
+  /** The Bot that is working. */
+  botId: string | null;
   mode: PermissionMode;
   workspace: string;
   toolCallId: string;

@@ -1,5 +1,5 @@
 import { and, eq, isNull, or } from "drizzle-orm";
-import { memories, projects, type threads } from "@bibu/db";
+import { memories, type projects, type threads } from "@bibu/db";
 import { permissionModeLabels, type PermissionMode } from "@bibu/shared";
 import { db } from "../db";
 import { getUserSettings } from "../services/settings";
@@ -12,11 +12,17 @@ export async function buildSystemPrompt(opts: {
   userName: string;
   thread: typeof threads.$inferSelect;
   tools: Map<string, ToolDef>;
+  /** The Bot that answers. */
+  bot: typeof projects.$inferSelect;
+  /** All Bots in this chat, including the one that answers. */
+  members: Array<typeof projects.$inferSelect>;
+  /** All Bots of the user, for the main Bot. */
+  allBots: Array<typeof projects.$inferSelect>;
 }): Promise<string> {
-  const { thread } = opts;
-  const [settings, project, plugins, skillList] = await Promise.all([
+  const { thread, bot } = opts;
+  const project = bot;
+  const [settings, plugins, skillList] = await Promise.all([
     getUserSettings(opts.userId),
-    thread.projectId ? db.select().from(projects).where(and(eq(projects.id, thread.projectId), eq(projects.userId, opts.userId))).then((r) => r[0] ?? null) : null,
     enabledPlugins(opts.userId),
     opts.tools.has("use_skill") ? enabledSkills(opts.userId) : Promise.resolve([]),
   ]);
@@ -24,12 +30,12 @@ export async function buildSystemPrompt(opts: {
     ? await db
         .select()
         .from(memories)
-        .where(and(eq(memories.userId, opts.userId), thread.projectId ? or(isNull(memories.projectId), eq(memories.projectId, thread.projectId)) : isNull(memories.projectId)))
+        .where(and(eq(memories.userId, opts.userId), or(isNull(memories.projectId), eq(memories.projectId, bot.id))))
     : [];
   const mode = thread.permissionMode as PermissionMode;
   const now = new Date();
   const lines: string[] = [
-    "Du bist BibuWork, ein selbst gehosteter Arbeitsagent für eine Familie. Du erledigst Aufgaben selbstständig Schritt für Schritt mit den verfügbaren Werkzeugen und berichtest knapp und klar.",
+    `Du bist ${bot.name}, ein Bot in BibuWork, einem selbst gehosteten Arbeitsagenten für eine Familie.${bot.label.trim() ? ` Deine Rolle: ${bot.label.trim()}.` : ""} Du erledigst Aufgaben selbstständig Schritt für Schritt mit den verfügbaren Werkzeugen und berichtest knapp und klar.`,
     `Du arbeitest für ${opts.userName}. Heute ist ${now.toLocaleDateString("de-DE", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}, ${now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr (Europe/Berlin).`,
     "Antworte in der Sprache des Nutzers, standardmäßig Deutsch. Nutze Markdown sparsam.",
     "",
@@ -51,11 +57,30 @@ export async function buildSystemPrompt(opts: {
     "",
     `Permission Mode dieses Threads: ${permissionModeLabels[mode].label} (${permissionModeLabels[mode].description}). Andere Werkzeuge gibt es hier nicht. Wenn du für die Aufgabe ein nicht verfügbares Werkzeug bräuchtest, sag dem Nutzer, welchen Mode er einschalten soll.`,
     `Verfügbare Werkzeuge: ${[...opts.tools.keys()].join(", ")}.`,
-    "Der Projektordner ist /workspace. Dateipfade für Werkzeuge sind relativ dazu.",
+    "Dein Ordner ist /workspace. Dateipfade für Werkzeuge sind relativ dazu. Er bleibt über alle deine Chats erhalten.",
   ];
-  if (project) {
-    lines.push("", `Projekt: ${project.name}`);
-    if (project.instructions.trim()) lines.push("Anweisungen für dieses Projekt:", project.instructions.trim());
+  if (project.instructions.trim()) lines.push("", "Deine Aufgabe und Regeln (vom Nutzer festgelegt):", project.instructions.trim());
+  const others = opts.members.filter((m) => m.id !== bot.id);
+  if (thread.kind === "quick") lines.push("", "Das ist ein Schnellchat: eine kurze Frage zwischendurch. Antworte direkt und knapp, ohne lange Vorarbeit.");
+  if (others.length) {
+    lines.push(
+      "",
+      "Gruppenchat. Außer dir sind diese Bots im Chat:",
+      ...others.map((m) => `- ${m.name}${m.label.trim() ? ` (${m.label.trim()})` : ""}`),
+      "Der Nutzer spricht einzelne Bots mit @Name an. Nachrichten der anderen Bots siehst du als „[Name schreibt im Chat]“. Antworte nur für dich selbst und wiederhole nicht, was andere schon gesagt haben.",
+      "Wenn ein anderer Bot etwas übernehmen oder ergänzen soll, schreib @Name in deine Antwort, mit dem, was er tun soll. Er antwortet dann nach dir. Nutze das nur, wenn es wirklich weiterhilft.",
+    );
+  }
+  const team = opts.allBots.filter((b) => b.id !== bot.id && !b.hidden);
+  if (bot.primary && team.length) {
+    lines.push(
+      "",
+      "Du bist der Haupt-Bot des Nutzers: seine erste Anlaufstelle. Du kennst die anderen Bots und koordinierst sie. Mit message_bot gibst du einem Bot eine Aufgabe, seine Antwort kommt hier zu dir zurück. Mit list_bots siehst du, woran sie gerade arbeiten.",
+      "Die anderen Bots:",
+      ...team.map((b) => `- ${b.name}${b.label.trim() ? ` (${b.label.trim()})` : ""}${b.instructions.trim() ? `: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 160)}` : ""}`),
+    );
+  } else if (team.length && opts.tools.has("message_bot")) {
+    lines.push("", `Andere Bots des Nutzers: ${team.map((b) => b.name).join(", ")}. Mit message_bot kannst du einem von ihnen eine Aufgabe oder Frage schicken, wenn sie besser zu ihm passt.`);
   }
   if (mems.length) {
     lines.push("", "Memory, das du über den Nutzer weißt:");

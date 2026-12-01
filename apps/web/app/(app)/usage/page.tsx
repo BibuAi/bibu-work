@@ -89,7 +89,7 @@ export default function UsagePage() {
             </svg>
           </div>
           <div className="pg-two">
-            <Split title="Nach Projekt" items={u.byProject.map((p) => ({ name: p.name ?? "Ohne Projekt", tokens: p.tokens }))} />
+            <Split title="Nach Bot" items={u.byProject.map((p) => ({ name: p.name ?? "Ohne Bot", tokens: p.tokens }))} />
             <Split title="Nach Modell" items={u.byModel.map((p) => ({ name: p.model, tokens: p.tokens }))} />
           </div>
           <p className="pg-foot">Kosten werden aus den Listenpreisen der Modelle berechnet. Der Admin kann Preise anpassen und monatliche Limits setzen.</p>

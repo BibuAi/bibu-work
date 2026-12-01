@@ -33,15 +33,15 @@ function sleepTarget(choice: string): Date {
 
 /** The actions for a thread (rename, pin, sleep, move, delete), shared by the sidebar's row menu,
  *  its right click menu and the title menu above a chat. Render `node` once. */
-export function useThreadMenu() {
-  const { projects, wakeups, reloadWakeups, toast } = useApp();
+export function useThreadMenu(opts: { onBots?: (t: ThreadDTO) => void; onEditBot?: (botId: string) => void } = {}) {
+  const { bots, wakeups, reloadWakeups, toast } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [form, setForm] = useState<Form | null>(null);
   const { confirm, node: confirmNode } = useConfirm();
 
   const rename = (t: ThreadDTO) =>
-    setForm({ title: "Thread umbenennen", ok: "Speichern", fields: [{ key: "title", label: "Titel", value: t.title, required: true }], submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title })) });
+    setForm({ title: "Chat umbenennen", ok: "Speichern", fields: [{ key: "title", label: "Titel", value: t.title, required: true }], submit: async (v) => void (await patch(`/threads/${t.id}`, { title: v.title })) });
 
   const itemsFor = (t: ThreadDTO): MenuItem[] => {
     const own = wakeups.filter((w) => w.threadId === t.id);
@@ -63,7 +63,7 @@ export function useThreadMenu() {
             label: "Schlafen lassen",
             icon: "moon",
             onClick: () => {
-              if (t.status === "running") return toast("Dieser Thread arbeitet gerade.");
+              if (t.status === "running") return toast("In diesem Chat wird gerade gearbeitet.");
               setForm({
                 title: "Schlafen lassen",
                 ok: "Schlafen lassen",
@@ -81,27 +81,42 @@ export function useThreadMenu() {
             },
           },
         ];
+    const dm = t.kind === "dm";
+    const home = bots.find((b) => b.id === t.projectId) ?? null;
     return [
-      { label: "Umbenennen", icon: "edit", onClick: () => rename(t) },
-      { label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin", onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) },
+      ...(dm && home && opts.onEditBot ? [{ label: `${home.name} bearbeiten`, icon: "edit" as const, onClick: () => opts.onEditBot?.(home.id) }] : []),
+      ...(!dm ? [{ label: "Umbenennen", icon: "edit" as const, onClick: () => rename(t) }] : []),
+      ...(t.kind === "quick"
+        ? [{ label: "Behalten", icon: "check" as const, onClick: () => void patch(`/threads/${t.id}`, { kind: "chat" }).then(() => toast("Der Chat bleibt jetzt unter Chats")) }]
+        : []),
+      ...(!dm && opts.onBots ? [{ label: "Bots im Chat…", icon: "users" as const, onClick: () => opts.onBots?.(t) }] : []),
+      ...(!dm ? [{ label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin" as const, onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) }] : []),
       { label: "Link kopieren", icon: "link", onClick: () => void navigator.clipboard?.writeText(`${location.origin}/t/${t.id}`).then(() => toast("Link kopiert")) },
       ...sleepItems,
-      { sep: true },
-      { heading: "Verschieben nach" },
-      ...projects.map<MenuItem>((p) => ({ label: p.name, checked: t.projectId === p.id, onClick: () => void patch(`/threads/${t.id}`, { projectId: p.id }).then(() => toast(`Nach „${p.name}“ verschoben`)) })),
-      { label: "Kein Projekt", checked: t.projectId === null, onClick: () => void patch(`/threads/${t.id}`, { projectId: null }) },
+      ...(!dm && t.botIds.length <= 1 && bots.length > 1
+        ? [
+            { sep: true as const },
+            { heading: "Bot wechseln" },
+            ...bots.map<MenuItem>((b) => ({ label: b.name, checked: t.projectId === b.id, onClick: () => void patch(`/threads/${t.id}`, { projectId: b.id }).then(() => toast(`Jetzt bei ${b.name}`)) })),
+          ]
+        : []),
       { sep: true },
       {
-        label: "Löschen",
+        label: dm ? "Verlauf löschen" : "Löschen",
         icon: "trash",
         danger: true,
         onClick: () =>
-          confirm("Thread löschen", `„${t.title}“ wird mit allen Nachrichten gelöscht. Dateien in Projekten bleiben erhalten.`, "Löschen", () => {
+          confirm(
+            dm ? "Verlauf löschen" : "Chat löschen",
+            dm ? `Der private Chat mit ${home?.name ?? "dem Bot"} wird geleert. Memory und Dateien des Bots bleiben.` : `„${t.title}“ wird mit allen Nachrichten gelöscht. Dateien im Ordner des Bots bleiben erhalten.`,
+            dm ? "Leeren" : "Löschen",
+            () => {
             void del(`/threads/${t.id}`).then(() => {
               void reloadWakeups();
               if (pathname === `/t/${t.id}`) router.push("/");
             });
-          }),
+          },
+          ),
       },
     ];
   };

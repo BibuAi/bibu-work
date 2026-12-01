@@ -46,7 +46,7 @@ export function SearchDialog() {
     const ts = remote ? remote.threads : threads.slice(0, 6);
     for (const t of ts) out.push({ group: "Threads", icon: "chat", title: t.title, sub: pName(t.projectId), run: go(`/t/${t.id}`) });
     const ps = remote ? remote.projects : [];
-    for (const p of ps) out.push({ group: "Projekte", icon: "folder", title: p.name, sub: "", run: go(`/p/${p.id}`) });
+    for (const p of ps) out.push({ group: "Bots", icon: "chat", title: p.name, sub: "", run: go(`/p/${p.id}`) });
     const actions: Array<[string, IconName, () => void]> = [
       ["Neuer Thread", "plus", go("/")],
       ["Workflows", "flow", go("/workflows")],
@@ -64,7 +64,7 @@ export function SearchDialog() {
         <Icon name="search" />
         <input
           autoFocus
-          placeholder="Threads, Projekte und Aktionen suchen"
+          placeholder="Chats, Bots und Aktionen suchen"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);

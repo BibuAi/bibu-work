@@ -4,6 +4,8 @@ import type { CheckpointDTO, JobDTO, MessageDTO, NotificationDTO, ProjectDTO, Th
 export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   id: t.id,
   projectId: t.projectId,
+  kind: t.kind,
+  botIds: t.botIds.length ? t.botIds : t.projectId ? [t.projectId] : [],
   title: t.title,
   permissionMode: t.permissionMode,
   provider: t.provider,
@@ -24,6 +26,7 @@ export const messageDTO = (m: typeof messages.$inferSelect): MessageDTO => ({
   id: m.id,
   threadId: m.threadId,
   jobId: m.jobId,
+  botId: m.botId ?? null,
   role: m.role,
   kind: m.kind,
   parts: m.parts,
@@ -34,6 +37,7 @@ export const messageDTO = (m: typeof messages.$inferSelect): MessageDTO => ({
 export const jobDTO = (j: typeof jobs.$inferSelect): JobDTO => ({
   id: j.id,
   threadId: j.threadId,
+  botId: j.botId ?? null,
   kind: j.kind,
   status: j.status,
   title: j.title,
@@ -65,6 +69,16 @@ export const projectDTO = (p: typeof projects.$inferSelect): ProjectDTO => ({
   instructions: p.instructions,
   private: p.private,
   runnerId: p.runnerId ?? null,
+  label: p.label,
+  color: p.color,
+  eyes: p.eyes as ProjectDTO["eyes"],
+  primary: p.primary,
+  pinned: p.pinned,
+  hidden: p.hidden,
+  sortOrder: p.sortOrder ?? null,
+  permissionMode: p.permissionMode ?? null,
+  provider: p.provider ?? null,
+  model: p.model ?? null,
   createdAt: p.createdAt.toISOString(),
 });
 

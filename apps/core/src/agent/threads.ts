@@ -31,6 +31,7 @@ export async function addMessage(opts: {
   userId: string;
   threadId: string;
   jobId?: string | null;
+  botId?: string | null;
   role: MessageRole;
   kind?: MessageKind;
   parts: MessagePart[];
@@ -38,7 +39,7 @@ export async function addMessage(opts: {
 }) {
   const [m] = await db
     .insert(messages)
-    .values({ userId: opts.userId, threadId: opts.threadId, jobId: opts.jobId ?? null, role: opts.role, kind: opts.kind ?? "chat", parts: opts.parts, model: opts.model ?? null })
+    .values({ userId: opts.userId, threadId: opts.threadId, jobId: opts.jobId ?? null, botId: opts.botId ?? null, role: opts.role, kind: opts.kind ?? "chat", parts: opts.parts, model: opts.model ?? null })
     .returning();
   if (!m) throw new Error("Nachricht konnte nicht gespeichert werden");
   bus.thread(opts.threadId, { type: "message.created", message: messageDTO(m) });

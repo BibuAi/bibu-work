@@ -48,6 +48,7 @@ async function createChildThread(opts: { userId: string; parentThreadId: string;
     .values({
       userId: opts.userId,
       projectId: opts.step.projectId,
+      botIds: opts.step.projectId ? [opts.step.projectId] : [],
       title: `${opts.wf.name} · ${opts.step.title}`,
       permissionMode: opts.step.script.trim() ? "full" : opts.wf.permissionMode,
       runnerLabels: opts.step.runnerLabels,
@@ -75,6 +76,7 @@ async function runScript(opts: { userId: string; child: typeof threads.$inferSel
       threadId: child.id,
       jobId: opts.parentJobId,
       projectId: child.projectId,
+      botId: child.projectId,
       mode: "full",
       workspace: workspaceFor(userId, child),
       toolCallId,

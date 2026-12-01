@@ -17,7 +17,7 @@ export type BrowserState = { url: string; title: string; screenshotFileId: strin
 type Tab = { id: string; title: string; icon: IconName; target?: OpenTarget; closable: boolean };
 
 const VIEWS: Array<Tab & { sub: string }> = [
-  { id: "files", title: "Dateien", icon: "folder", closable: true, sub: "Dateien des Threads oder Projekts ansehen und hochladen" },
+  { id: "files", title: "Dateien", icon: "folder", closable: true, sub: "Dateien im Ordner des Bots ansehen und hochladen" },
   { id: "terminal", title: "Terminal", icon: "terminal", closable: true, sub: "Live Ausgabe der Befehle in der Box" },
   { id: "browser", title: "Browser", icon: "globe", closable: true, sub: "Was der Agent gerade im Browser sieht" },
   { id: "job", title: "Prüfpunkte", icon: "check", closable: true, sub: "Schritte, Kosten und Prüfpunkte des Jobs" },
@@ -299,7 +299,7 @@ export function ThreadPanel(props: {
     id === "terminal" ? (props.box === "running" ? "Box läuft" : props.box === "starting" ? "Box startet" : "Box gestoppt")
     : id === "browser" ? (props.browser ? props.browser.title || props.browser.url : "Kein Browser aktiv")
     : id === "job" ? (props.job ? `Schritt ${props.job.step} von ${props.job.maxSteps}` : "Noch kein Job")
-    : props.projectName ? `Projekt ${props.projectName}` : "Dieser Thread";
+    : props.projectName ? `Ordner von ${props.projectName}` : "Dieser Chat";
 
   return (
     <>

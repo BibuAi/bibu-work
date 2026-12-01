@@ -439,28 +439,6 @@ function LookPane() {
   );
 }
 
-function SidePane() {
-  const { prefs, setPrefs } = useApp();
-  return (
-    <>
-      <div className="side-opts">
-        {([["flat", "Nur Threads", "Eine einfache Liste, sortiert nach Aktivität"], ["projects", "Mit Projekten", "Threads sind nach Projekten gruppiert"]] as const).map(([v, t, d]) => (
-          <button key={v} className="side-opt" aria-pressed={prefs.sideMode === v} onClick={() => setPrefs({ sideMode: v })}>
-            <span className={`so-prev so-${v}`}><i /><i /><i /><i /></span>
-            <span className="pref-t">{t}</span>
-            <span className="pref-s">{d}</span>
-          </button>
-        ))}
-      </div>
-      <div>
-        <div className="pref">
-          <div><div className="pref-t">Projektname anzeigen</div><div className="pref-s">Zeigt in der einfachen Liste unter jedem Thread das Projekt</div></div>
-          <Switch on={prefs.pTag} label="Projektname anzeigen" onChange={(v) => setPrefs({ pTag: v })} />
-        </div>
-      </div>
-    </>
-  );
-}
 
 const SECTIONS: Record<string, { sub: string; render: () => React.ReactNode }> = {
   general: { sub: "Dein Konto, der Standard Mode für neue Threads und Memory.", render: () => <GeneralPane /> },
@@ -468,7 +446,7 @@ const SECTIONS: Record<string, { sub: string; render: () => React.ReactNode }> =
   model: { sub: "Wie sich BibuWork mit dem Modell verbindet. Schlüssel bleiben verschlüsselt im Core und gelangen nie in eine Box.", render: () => <ModelPane /> },
   policy: { sub: "Was der Agent einfach tun darf, wofür er fragt und was verboten ist.", render: () => <PolicyPane /> },
   notif: { sub: "Wann und auf welchem Weg sich BibuWork bei dir meldet.", render: () => <NotifPane /> },
-  look: { sub: "Bibu, Schrift und Seitenleiste auf diesem Gerät.", render: () => <><BibuPane /><LookPane /><SidePane /></> },
+  look: { sub: "Bibu und Schrift auf diesem Gerät.", render: () => <><BibuPane /><LookPane /></> },
   keys: { sub: "Schneller arbeiten mit der Tastatur.", render: () => <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span className="pref-t">{a}</span><span className="kb">{b}</span></div>)}</div> },
 };
 

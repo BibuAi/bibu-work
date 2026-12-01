@@ -29,12 +29,17 @@ export type NoticePart = {
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
 
 export type MessageRole = "user" | "assistant";
-export type MessageKind = "chat" | "steering" | "reception" | "workflow-step" | "trigger" | "notice";
+export type MessageKind = "chat" | "steering" | "reception" | "workflow-step" | "trigger" | "notice" | "summary" | "bot";
+
+/** dm: the one private chat with a Bot. chat: a chat from the Chats tab, with one or more Bots. quick: a short chat that goes away after a few days. */
+export type ChatKind = "dm" | "chat" | "quick";
 
 export type MessageDTO = {
   id: string;
   threadId: string;
   jobId: string | null;
+  /** Which Bot wrote this answer, or for kind "bot" which Bot sent this message. */
+  botId: string | null;
   role: MessageRole;
   kind: MessageKind;
   parts: MessagePart[];
@@ -48,6 +53,7 @@ export type JobKind = "chat" | "workflow" | "cron" | "webhook" | "watch" | "wake
 export type JobDTO = {
   id: string;
   threadId: string;
+  botId: string | null;
   kind: JobKind;
   status: JobStatus;
   title: string;
@@ -77,7 +83,11 @@ export type ThreadStatus = "idle" | "running" | "paused" | "waiting" | "error";
 
 export type ThreadDTO = {
   id: string;
+  /** The home Bot of the chat: its folder and box. */
   projectId: string | null;
+  kind: ChatKind;
+  /** All Bots in the chat, the home Bot first. */
+  botIds: string[];
   title: string;
   permissionMode: "text" | "browser" | "full" | "screen";
   provider: "chatgpt" | "anthropic" | "openai" | null;
@@ -100,8 +110,22 @@ export type ProjectDTO = {
   instructions: string;
   private: boolean;
   runnerId: string | null;
+  label: string;
+  color: string;
+  eyes: BotEyes;
+  primary: boolean;
+  pinned: boolean;
+  hidden: boolean;
+  sortOrder: number | null;
+  permissionMode: "text" | "browser" | "full" | "screen" | null;
+  provider: "chatgpt" | "anthropic" | "openai" | null;
+  model: string | null;
   createdAt: string;
 };
+
+/** A Bot is stored as a project: name, job (instructions), face, folder and memory. */
+export type BotDTO = ProjectDTO;
+export type BotEyes = "square" | "round" | "wide" | "sleepy" | "happy";
 
 export type FileDTO = {
   id: string;
@@ -156,5 +180,6 @@ export type UserEvent =
   | { type: "notification"; notification: NotificationDTO }
   | { type: "usage.updated" }
   | { type: "projects.changed" }
+  | { type: "bots.changed" }
   | { type: "approval"; approval: import("./policy").ApprovalDTO }
   | { type: "killswitch"; active: boolean; reason: string | null };

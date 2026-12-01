@@ -98,9 +98,9 @@ export default function WorkflowEditPage() {
                     />
                   </label>
                   <label className="fld-l">
-                    <span>Projekt mit den Dateien für diesen Schritt</span>
+                    <span>Bot, dessen Ordner dieser Schritt nutzt</span>
                     <select className="fld sm" value={s.projectId ?? ""} onChange={(e) => setStep(i, { projectId: e.target.value || null })}>
-                      <option value="">Kein Projekt</option>
+                      <option value="">Haupt-Bot</option>
                       {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.private ? " (privat)" : ""}</option>)}
                     </select>
                   </label>
@@ -154,9 +154,9 @@ export default function WorkflowEditPage() {
         <input className="fld ed-title" placeholder="Name des Workflows" value={draft.name} onChange={(e) => set({ name: e.target.value })} />
         <textarea className="fld area" style={{ minHeight: 60 }} placeholder="Ziel und Zusammenhang, den der Agent bei jedem Schritt kennen soll" value={draft.description} onChange={(e) => set({ description: e.target.value })} />
         <div className="ed-row">
-          <span>Projekt</span>
+          <span>Bot</span>
           <select className="fld sm" value={draft.projectId ?? ""} onChange={(e) => set({ projectId: e.target.value || null })}>
-            <option value="">Kein Projekt</option>
+            <option value="">Haupt-Bot</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <span style={{ marginLeft: 12 }}>Mode</span>

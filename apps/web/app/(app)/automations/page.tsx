@@ -187,8 +187,8 @@ function Editor({ draft, setDraft, onClose, onSaved, workflows }: { draft: Draft
               <label className="fld-l"><span>Ordner</span>
                 <select className="fld" value={String(c.path)} onChange={(e) => setC({ path: e.target.value })}>
                   <option value="">Bitte wählen</option>
-                  {projects.map((p) => <option key={p.id} value={`projects/${p.id}`}>Projekt {p.name}</option>)}
-                  {projects.map((p) => <option key={`${p.id}-in`} value={`projects/${p.id}/eingang`}>Projekt {p.name} / eingang</option>)}
+                  {projects.map((p) => <option key={p.id} value={`projects/${p.id}`}>Bot {p.name}</option>)}
+                  {projects.map((p) => <option key={`${p.id}-in`} value={`projects/${p.id}/eingang`}>Bot {p.name} / eingang</option>)}
                 </select>
               </label>
               <label className="fld-l"><span>Muster (enthält, optional)</span><input className="fld" value={String(c.pattern)} onChange={(e) => setC({ pattern: e.target.value })} placeholder=".pdf" /></label>
@@ -220,9 +220,9 @@ function Editor({ draft, setDraft, onClose, onSaved, workflows }: { draft: Draft
               <>
                 <label className="fld-l"><span>Anweisung</span><textarea className="fld area" value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} placeholder="Was soll BibuWork tun?" /></label>
                 <div className="form-grid">
-                  <label className="fld-l"><span>Projekt</span>
+                  <label className="fld-l"><span>Bot</span>
                     <select className="fld" value={draft.projectId ?? ""} onChange={(e) => setDraft({ ...draft, projectId: e.target.value || null })}>
-                      <option value="">Kein Projekt</option>
+                      <option value="">Haupt-Bot</option>
                       {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                   </label>

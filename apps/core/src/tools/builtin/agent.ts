@@ -13,11 +13,11 @@ export const rememberTool = defineTool({
   name: "remember",
   category: "core",
   description:
-    "Speichert eine dauerhafte Notiz über den Nutzer oder seine Vorlieben im Memory. Nur für Dinge, die in künftigen Threads hilfreich sind, nicht für Zwischenergebnisse.",
-  schema: z.object({ text: z.string().min(3).max(1000), projectOnly: z.boolean().default(false) }),
+    "Speichert eine dauerhafte Notiz im Memory: über den Nutzer, seine Vorlieben oder dauerhafte Regeln für dich. Nur für Dinge, die in künftigen Chats hilfreich sind, nicht für Zwischenergebnisse. Mit botOnly gilt die Notiz nur für dich, sonst für alle Bots.",
+  schema: z.object({ text: z.string().min(3).max(1000), botOnly: z.boolean().default(false) }),
   label: (i) => i.text.slice(0, 60),
   async execute(input, ctx) {
-    await db.insert(memories).values({ userId: ctx.userId, text: input.text, projectId: input.projectOnly ? ctx.projectId : null, source: "agent" });
+    await db.insert(memories).values({ userId: ctx.userId, text: input.text, projectId: input.botOnly ? (ctx.botId ?? ctx.projectId) : null, source: "agent" });
     return { output: "Im Memory gespeichert.", summary: "gespeichert" };
   },
 });

@@ -5,7 +5,18 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { get, subscribe } from "@/lib/api";
 import { applyBibu } from "@/lib/bibu";
 import { compareThreads } from "@bibu/shared";
-import type { JobDTO, Me, NotificationDTO, ProjectDTO, ThreadDTO, UserEvent } from "@/lib/types";
+import type { BotDTO, JobDTO, Me, NotificationDTO, ProjectDTO, ThreadDTO, UserEvent } from "@/lib/types";
+
+/** Bots in the order of the sidebar: the main Bot, pinned ones, then the rest. */
+export function sortBots(list: BotDTO[]): BotDTO[] {
+  return [...list].sort(
+    (a, b) =>
+      Number(b.primary) - Number(a.primary) ||
+      Number(b.pinned) - Number(a.pinned) ||
+      (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9) ||
+      a.createdAt.localeCompare(b.createdAt),
+  );
+}
 
 type Toast = { id: number; text: string; action?: { label: string; fn: () => void } };
 
@@ -28,6 +39,9 @@ type Ctx = {
   me: Me | null;
   threads: ThreadDTO[];
   projects: ProjectDTO[];
+  /** The same list as projects: every project is a Bot. Sorted for the sidebar. */
+  bots: BotDTO[];
+  botById: (id: string | null | undefined) => BotDTO | null;
   jobs: Record<string, JobDTO>;
   notifications: NotificationDTO[];
   reloadMe: () => Promise<void>;
@@ -170,7 +184,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           void reloadThreads();
         } else if (e.type === "usage.updated") {
           void reloadMe();
-        } else if (e.type === "projects.changed") {
+        } else if (e.type === "projects.changed" || e.type === "bots.changed") {
           void reloadProjects();
         }
         for (const fn of listeners.current) fn(e);
@@ -188,11 +202,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const bots = useMemo(() => sortBots(projects), [projects]);
+  const botById = useCallback((id: string | null | undefined) => (id ? (projects.find((p) => p.id === id) ?? null) : null), [projects]);
+
   const value = useMemo<Ctx>(
     () => ({
       me,
       threads,
       projects,
+      bots,
+      botById,
       jobs,
       notifications,
       reloadMe,
@@ -221,7 +240,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       seen,
       markSeen,
     }),
-    [me, threads, projects, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, dismissToast, toasts, router, searchOpen, sideOpen, panel, panelOpen, setPanelOpen, panelMax, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
+    [me, threads, projects, bots, botById, jobs, notifications, reloadMe, reloadThreads, reloadProjects, reloadNotifications, toast, dismissToast, toasts, router, searchOpen, sideOpen, panel, panelOpen, setPanelOpen, panelMax, onUserEvent, prefs, setPrefs, wakeups, reloadWakeups, seen, markSeen],
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 // Bibu's colour, chosen in Settings › Darstellung. Applied as CSS variables (--bibu-ball,
 // --bibu-eye) on the root, which the logo mark and the animated bot read. The names match the
 // app icons of the iPhone app where they exist.
@@ -21,4 +23,25 @@ export function applyBibu(id: string | undefined, motion: boolean) {
   root.style.setProperty("--bibu-eye", c.eye);
   if (motion) delete root.dataset.bibuStill;
   else root.dataset.bibuStill = "1";
+}
+
+// Bots: every Bot has a colour from BIBU_COLORS and an eye shape. Sizes are factors of the
+// standard eye (the logo's rounded square), the radius is a share of the eye size.
+export type EyeShape = { id: "square" | "round" | "wide" | "sleepy" | "happy"; name: string; w: number; h: number; r: number };
+
+export const EYE_SHAPES: EyeShape[] = [
+  { id: "square", name: "Eckig", w: 1, h: 1, r: 0.26 },
+  { id: "round", name: "Rund", w: 1, h: 1, r: 0.5 },
+  { id: "happy", name: "Oval", w: 0.74, h: 1.2, r: 0.37 },
+  { id: "wide", name: "Breit", w: 1.32, h: 0.64, r: 0.24 },
+  { id: "sleepy", name: "Müde", w: 1.18, h: 0.36, r: 0.18 },
+];
+
+export const eyeShape = (id: string | undefined): EyeShape => EYE_SHAPES.find((e) => e.id === id) ?? EYE_SHAPES[0]!;
+
+/** CSS variables that colour a Bot (the logo mark and the animated Bot read them). */
+export function botVars(bot: { color: string } | null | undefined): CSSProperties {
+  if (!bot) return {};
+  const c = bibuColor(bot.color);
+  return { "--bibu-ball": c.ball, "--bibu-eye": c.eye } as CSSProperties;
 }

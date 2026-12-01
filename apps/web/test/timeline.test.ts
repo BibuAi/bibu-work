@@ -5,7 +5,7 @@ import { buildPieces, fmtDuration, groupMessages, thoughtSections } from "../lib
 let seq = 0;
 function msg(role: MessageDTO["role"], kind: MessageDTO["kind"], parts: MessagePart[], jobId: string | null = "j1"): MessageDTO {
   seq += 1;
-  return { id: `m${seq}`, threadId: "t", jobId, role, kind, parts, model: null, createdAt: new Date(Date.UTC(2026, 10, 16, 10, 0, seq)).toISOString() };
+  return { id: `m${seq}`, threadId: "t", jobId, botId: null, role, kind, parts, model: null, createdAt: new Date(Date.UTC(2026, 10, 16, 10, 0, seq)).toISOString() };
 }
 const text = (t: string): MessagePart => ({ type: "text", text: t });
 const step = (name: string): MessagePart => ({ type: "tool-call", toolCallId: `c${seq}${name}`, toolName: name, input: {}, status: "done" });

@@ -8,7 +8,7 @@ import { Menu, type MenuItem } from "../ui";
 import { ThreadPolicyDialog } from "./ThreadPolicy";
 
 const OPTIONS: Array<{ id: PermissionMode; label: string; icon: IconName; hint: string }> = [
-  { id: "text", label: "Text", icon: "file", hint: "Web lesen und Dateien im Projekt" },
+  { id: "text", label: "Text", icon: "file", hint: "Web lesen und Dateien im Ordner" },
   { id: "browser", label: "Browser", icon: "globe", hint: "Zusätzlich Browser und Verbindungen" },
   { id: "full", label: "Voll", icon: "terminal", hint: "Zusätzlich Shell in der Box und Plugins" },
   { id: "screen", label: "Bildschirm", icon: "monitor", hint: "Maus und Tastatur auf einem Desktop, jede Sitzung mit Freigabe" },

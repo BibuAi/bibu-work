@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { eyeShape } from "@/lib/bibu";
 
 // Bibu, the BibuWork character: a flat, single colour ball (like the logo) whose two
 // rounded square eyes sit on its surface. The head turns (yaw/pitch), so the eyes slide over the
@@ -22,7 +23,6 @@ const REST = { yaw: 0.49, pitch: 0.41 };
 const EYE_GAP = 0.227;
 const PAIR_ROLL = 0.3;
 const EYE = 0.28;
-const EYE_R = 0.073;
 const TILT = (-8 * Math.PI) / 180;
 const LIMIT = { yaw: 0.78, pitch: 0.66 };
 
@@ -86,9 +86,12 @@ export function Bot({
   mood = "idle",
   lookAt,
   size = 96,
+  eyes: eyeShapeId,
   className,
 }: {
   mood?: BotMood;
+  /** Eye shape of a Bot (see EYE_SHAPES), the logo's rounded squares by default. */
+  eyes?: string;
   /** Where Bibu should look while typing, in viewport coordinates. */
   lookAt?: () => Point | null;
   size?: number;
@@ -309,6 +312,7 @@ export function Bot({
     };
   }, []);
 
+  const shape = eyeShape(eyeShapeId);
   return (
     <svg
       ref={svg}
@@ -331,7 +335,7 @@ export function Bot({
           <circle r="1" style={{ fill: "var(--bibu-ball, #17131F)" }} />
           {([-1, 1] as const).map((side, i) => (
             <g key={side} ref={(el) => void (eyes.current[i] = el)} transform={eyeMatrix(side, REST.yaw, REST.pitch, 1, 0).m}>
-              <rect ref={(el) => void (open.current[i] = el)} x={-EYE / 2} y={-EYE / 2} width={EYE} height={EYE} rx={EYE_R} style={{ fill: "var(--bibu-eye, #FFFFFF)" }} />
+              <rect ref={(el) => void (open.current[i] = el)} x={(-EYE * shape.w) / 2} y={(-EYE * shape.h) / 2} width={EYE * shape.w} height={EYE * shape.h} rx={Math.min(EYE * shape.r, (EYE * shape.w) / 2, (EYE * shape.h) / 2)} style={{ fill: "var(--bibu-eye, #FFFFFF)" }} />
               <path ref={(el) => void (happy.current[i] = el)} d="M -0.13 0.06 Q 0 -0.14 0.13 0.06" fill="none" style={{ stroke: "var(--bibu-eye, #FFFFFF)" }} strokeWidth="0.075" strokeLinecap="round" opacity="0" />
             </g>
           ))}

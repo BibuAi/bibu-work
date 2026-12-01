@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot } from "../auth/Bot";
 import { caretPoint } from "@/lib/caret";
+import { botVars } from "@/lib/bibu";
+import type { BotDTO } from "@/lib/types";
 
 const composerInput = () => document.querySelector<HTMLTextAreaElement>(".composer textarea");
 
 /** The start of a new chat: Bibu and a greeting. Bibu reads along while you type. */
-export function EmptyHero({ title, sub }: { title: string; sub: string }) {
+export function EmptyHero({ title, sub, bot }: { title: string; sub: string; bot?: BotDTO | null }) {
   const [typing, setTyping] = useState(false);
 
   useEffect(() => {
@@ -27,8 +29,8 @@ export function EmptyHero({ title, sub }: { title: string; sub: string }) {
   }, []);
 
   return (
-    <div className="hero">
-      <Bot className="hero-bot" size={76} mood={typing ? "email" : "idle"} lookAt={lookAt} />
+    <div className="hero" style={botVars(bot)}>
+      <Bot className="hero-bot" size={76} eyes={bot?.eyes} mood={typing ? "email" : "idle"} lookAt={lookAt} />
       <h1 className="empty-title">{title}</h1>
       <p className="empty-sub">{sub}</p>
     </div>

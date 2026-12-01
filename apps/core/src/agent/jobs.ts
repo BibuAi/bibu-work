@@ -16,6 +16,16 @@ import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, title
 import { runModelStep } from "./step";
 import { recordUsage } from "./usage";
 import { toModelPrompt } from "./convert";
+import { ensurePrimaryBot, getBots, mentionedBots } from "../services/bots";
+
+/** Adds Bots to the turns of a group chat: they answer one after the other. */
+export async function queueTurns(userId: string, threadId: string, botIds: string[]): Promise<void> {
+  if (!botIds.length) return;
+  const t = await getThread(userId, threadId);
+  if (!t) return;
+  const next = [...t.turnQueue, ...botIds.filter((id) => !t.turnQueue.includes(id))];
+  if (next.length !== t.turnQueue.length) await db.update(threads).set({ turnQueue: next }).where(eq(threads.id, threadId));
+}
 
 export async function activeJob(threadId: string) {
   const [j] = await db
@@ -27,12 +37,21 @@ export async function activeJob(threadId: string) {
   return j ?? null;
 }
 
-export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null }) {
+export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null; botId?: string | null; replyTo?: string | null }) {
   await assertNotKilled(opts.userId);
   const ms = await getModelSettings();
   const [j] = await db
     .insert(jobs)
-    .values({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind, title: opts.title, maxSteps: ms.monitor.maxSteps, workflowRunId: opts.workflowRunId ?? null })
+    .values({
+      userId: opts.userId,
+      threadId: opts.threadId,
+      kind: opts.kind,
+      title: opts.title,
+      maxSteps: ms.monitor.maxSteps,
+      workflowRunId: opts.workflowRunId ?? null,
+      botId: opts.botId ?? null,
+      replyTo: opts.replyTo ?? null,
+    })
     .returning();
   if (!j) throw new Error("Job konnte nicht angelegt werden");
   bus.thread(opts.threadId, { type: "job.updated", job: jobDTO(j) });
@@ -67,7 +86,19 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
     }
   }
 
+  // Group chats: @Name picks who answers. Without a name, the home Bot answers.
+  const members = await getBots(opts.userId, thread.botIds.length ? thread.botIds : thread.projectId ? [thread.projectId] : []);
+  const named = members.length > 1 ? mentionedBots(opts.text, members) : [];
+
   const running = await activeJob(opts.threadId);
+  const runningBot = running ? (running.botId ?? thread.projectId) : null;
+  if (running && named.length && !named.some((b) => b.id === runningBot)) {
+    // Meant for other Bots: they answer after the one that is working now.
+    const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
+    await queueTurns(opts.userId, opts.threadId, named.map((b) => b.id));
+    return { message: m, jobId: running.id, mode: "steering" as const };
+  }
+  if (running) await queueTurns(opts.userId, opts.threadId, named.filter((b) => b.id !== runningBot).map((b) => b.id));
   if (running && (running.status === "running" || running.status === "queued" || running.status === "waiting")) {
     const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
     await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
@@ -81,7 +112,9 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
     return { message: m, jobId: running.id, mode: "resumed" as const };
   }
   const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
-  const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe") });
+  const first = named[0] ?? null;
+  if (named.length > 1) await queueTurns(opts.userId, opts.threadId, named.slice(1).map((b) => b.id));
+  const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe"), botId: first?.id ?? thread.projectId });
   return { message: m, jobId: job.id, mode: "job" as const };
 }
 
@@ -196,9 +229,10 @@ export async function startThreadTask(opts: {
 }) {
   let thread = opts.threadId ? await getThread(opts.userId, opts.threadId) : null;
   if (!thread) {
+    const home = opts.projectId ?? (await ensurePrimaryBot(opts.userId)).id;
     const [t] = await db
       .insert(threads)
-      .values({ userId: opts.userId, projectId: opts.projectId, title: opts.title.slice(0, 120), permissionMode: opts.permissionMode })
+      .values({ userId: opts.userId, projectId: home, botIds: [home], title: opts.title.slice(0, 120), permissionMode: opts.permissionMode })
       .returning();
     if (!t) throw new Error("Thread konnte nicht angelegt werden");
     thread = t;

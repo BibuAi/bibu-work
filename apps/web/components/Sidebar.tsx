@@ -4,18 +4,20 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "./BrandMark";
-import { del, patch, post, put } from "@/lib/api";
+import { BotAvatar, BotStack } from "./BotAvatar";
+import { patch, post, put } from "@/lib/api";
 import { initials, relTime } from "@/lib/format";
-import type { ProjectDTO, ThreadDTO } from "@/lib/types";
+import type { BotDTO, ThreadDTO } from "@/lib/types";
 import { useApp, type Wakeup } from "./AppContext";
 import { Icon } from "./Icon";
-import { Menu, useConfirm, useContextMenu, type MenuItem } from "./ui";
+import { Menu, useContextMenu, type MenuItem } from "./ui";
 import { DEFAULT_NOTE, useThreadMenu } from "./useThreadMenu";
 import { SETTINGS_NAV, settingsSection } from "@/lib/settingsNav";
-import { FormDialog, type FormField } from "./FormDialog";
 import { Resizer } from "./Resizer";
+import { BotDialog } from "./bots/BotDialog";
+import { ChatBotsDialog, NewChatDialog, useBotNav } from "./bots/ChatDialogs";
 
-type Form = { title: string; fields: FormField[]; ok: string; submit: (v: Record<string, string>) => Promise<void> };
+type Tab = "bots" | "chats";
 
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -45,60 +47,85 @@ type DragProps = {
   onDragEnd: () => void;
 };
 
-type RowProps = { t: ThreadDTO; free: boolean; active: boolean; unread: boolean; two: boolean; projectName: string; items: MenuItem[]; onContext: (e: React.MouseEvent) => void; drag: DragProps };
-
-type Group = "pinned" | "free" | `p:${string}`;
+type Group = "pinned" | "free";
 type DropTarget = { group: Group; id: string | null; after: boolean };
 
-function ThreadRow({ t, free, active, unread, two, projectName, items, onContext, drag }: RowProps) {
-  const working = t.status === "running";
-  const paused = t.status === "paused" || t.status === "waiting";
-  const prev = useRef(t.status);
+/** Status icon of a chat: working, waiting, error, just finished, unread. */
+function useStatusIcon(status: ThreadDTO["status"], unread: boolean, active: boolean, pinned: boolean) {
+  const prev = useRef(status);
   const [settle, setSettle] = useState(false);
   useEffect(() => {
     const was = prev.current;
-    prev.current = t.status;
-    if (was === "running" && t.status === "idle") {
+    prev.current = status;
+    if (was === "running" && status === "idle") {
       setSettle(true);
       const timer = setTimeout(() => setSettle(false), 2400);
       return () => clearTimeout(timer);
     }
-  }, [t.status]);
+  }, [status]);
+  const working = status === "running";
+  const paused = status === "paused" || status === "waiting";
   const icon = working ? (
     <span className="spin" />
   ) : paused ? (
     <i className="qdot" />
-  ) : t.status === "error" ? (
+  ) : status === "error" ? (
     <Icon name="alert" className="err-ic" />
   ) : settle ? (
     <Icon name="check" />
   ) : unread && !active ? (
     <i className="udot" />
-  ) : t.pinned ? (
+  ) : pinned ? (
     <Icon name="pin" className="pin-ic" />
   ) : null;
+  return { icon, working, paused, settle };
+}
+
+type ChatRowProps = { t: ThreadDTO; bots: BotDTO[]; active: boolean; unread: boolean; items: MenuItem[]; onContext: (e: React.MouseEvent) => void; drag?: DragProps; quickLeft?: string };
+
+function ChatRow({ t, bots, active, unread, items, onContext, drag, quickLeft }: ChatRowProps) {
+  const { icon, working, paused, settle } = useStatusIcon(t.status, unread, active, t.pinned);
+  const members = t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => Boolean(b));
   return (
     <div
-      className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}${settle ? " settle" : ""}${drag.dragging ? " dragging" : ""}${drag.mark ? ` drop-${drag.mark}` : ""}`}
-      draggable
+      className={`chat-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}${settle ? " settle" : ""}${drag?.dragging ? " dragging" : ""}${drag?.mark ? ` drop-${drag.mark}` : ""}`}
+      draggable={Boolean(drag)}
       onContextMenu={onContext}
-      onDragStart={drag.onDragStart}
-      onDragOver={drag.onDragOver}
-      onDrop={drag.onDrop}
-      onDragEnd={drag.onDragEnd}
-    >
-      <Link className={`chat${free ? " free" : ""}${two ? " two" : ""}`} href={`/t/${t.id}`}>
-        <span className={`st${icon ? " on" : ""}`}>{icon}</span>
-        {two ? (
-          <span className="item-col">
-            <span className="item-text">{t.title}</span>
-            <span className="sub">{projectName}</span>
-          </span>
-        ) : (
-          <span className="item-text">{t.title}</span>
-        )}
+      onDragStart={drag?.onDragStart}
+      onDragOver={drag?.onDragOver}
+      onDrop={drag?.onDrop}
+      onDragEnd={drag?.onDragEnd}>
+      <Link className="chat with-av" href={`/t/${t.id}`}>
+        <span className="row-av">{members.length > 1 ? <BotStack bots={members} size={18} max={3} /> : <BotAvatar bot={members[0]} size={20} />}</span>
+        <span className="item-text">{t.title}</span>
+        {icon && <span className="st on">{icon}</span>}
       </Link>
-      <span className="when">{t.status === "waiting" ? "Freigabe" : paused ? "Pausiert" : working ? "" : relTime(t.lastActivityAt)}</span>
+      <span className="when">{t.status === "waiting" ? "Freigabe" : paused ? "Pausiert" : working ? "" : (quickLeft ?? relTime(t.lastActivityAt))}</span>
+      <div className="row-btns">
+        <Menu align="right" items={items} trigger={({ onClick }) => <button className="icon-btn sm" onClick={onClick} aria-label="Mehr" title="Mehr"><Icon name="more" /></button>} />
+      </div>
+    </div>
+  );
+}
+
+type BotRowProps = { bot: BotDTO; dm: ThreadDTO | null; busy: boolean; active: boolean; unread: boolean; items: MenuItem[]; onOpen: () => void; onContext: (e: React.MouseEvent) => void };
+
+function BotRow({ bot, dm, busy, active, unread, items, onOpen, onContext }: BotRowProps) {
+  const status = busy && dm?.status !== "running" ? "running" : (dm?.status ?? "idle");
+  const { icon, working, paused } = useStatusIcon(status, unread, active, false);
+  return (
+    <div className={`chat-row bot-row${active ? " active" : ""}${working ? " working" : ""}${paused ? " waiting" : ""}${unread && !active ? " unread" : ""}`} onContextMenu={onContext}>
+      <button className="chat with-av" onClick={onOpen}>
+        <span className="row-av big">
+          <BotAvatar bot={bot} size={26} />
+        </span>
+        <span className="item-col">
+          <span className="item-text">{bot.name}</span>
+          <span className="sub">{working ? "arbeitet …" : paused ? "wartet auf dich" : bot.label || (bot.primary ? "Haupt-Bot" : "Bot")}</span>
+        </span>
+        {icon && <span className="st on">{icon}</span>}
+      </button>
+      <span className="when">{dm && !working && !paused ? relTime(dm.lastActivityAt) : ""}</span>
       <div className="row-btns">
         <Menu align="right" items={items} trigger={({ onClick }) => <button className="icon-btn sm" onClick={onClick} aria-label="Mehr" title="Mehr"><Icon name="more" /></button>} />
       </div>
@@ -107,28 +134,57 @@ function ThreadRow({ t, free, active, unread, two, projectName, items, onContext
 }
 
 export function Sidebar() {
-  const { me, threads, projects, setSideOpen, setSearchOpen, reloadProjects, toast, prefs, wakeups, seen } = useApp();
+  const { me, threads, bots, jobs, setSideOpen, setSearchOpen, reloadProjects, toast, wakeups, seen } = useApp();
   const pathname = usePathname();
   const router = useRouter();
-  const [form, setForm] = useState<Form | null>(null);
   const [moreOpen, setMoreOpen] = useState(() => ["/workflows", "/automations", "/extensions", "/monitor"].some((p) => pathname.startsWith(p)));
-  const [openProjects, setOpenProjects] = useState<Record<string, boolean>>({});
   const [slOpen, setSlOpen] = useState(false);
   const [bootAt] = useState(() => new Date().toISOString());
   const now = useNow(15_000);
-  const { confirm, node: confirmNode } = useConfirm();
-  const tm = useThreadMenu();
+  const [botDialog, setBotDialog] = useState<{ bot: BotDTO | null } | null>(null);
+  const [newChat, setNewChat] = useState<{ preset?: string[] } | null>(null);
+  const [botsFor, setBotsFor] = useState<ThreadDTO | null>(null);
+  const tm = useThreadMenu({ onBots: setBotsFor, onEditBot: (id) => setBotDialog({ bot: bots.find((b) => b.id === id) ?? null }) });
   const ctx = useContextMenu();
+  const nav = useBotNav();
+
+  useEffect(() => {
+    const open = () => setNewChat({});
+    window.addEventListener("bibu:new-chat", open);
+    return () => window.removeEventListener("bibu:new-chat", open);
+  }, []);
 
   const inSettings = pathname.startsWith("/settings");
   const settingsId = settingsSection(pathname.split("/")[2]);
   const activeId = pathname.startsWith("/t/") ? pathname.slice(3) : null;
   const activeThread = threads.find((t) => t.id === activeId);
-  const activeProject = pathname.startsWith("/p/") ? pathname.slice(3) : (activeThread?.projectId ?? null);
-  const flat = prefs.sideMode === "flat";
+  const quickBot = pathname.startsWith("/q/") ? pathname.slice(3) : null;
+
+  const [tab, setTabState] = useState<Tab>("bots");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("bibu.sideTab");
+      if (saved === "bots" || saved === "chats") setTabState(saved);
+    } catch {
+      return;
+    }
+  }, []);
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    try {
+      localStorage.setItem("bibu.sideTab", t);
+    } catch {
+      return;
+    }
+  };
+  // Follow the open chat: a private chat lives under Bots, everything else under Chats.
+  useEffect(() => {
+    if (activeThread) setTabState(activeThread.kind === "dm" ? "bots" : "chats");
+  }, [activeThread?.id, activeThread?.kind]);
 
   const sleepingIds = useMemo(() => new Set(wakeups.map((w) => w.threadId)), [wakeups]);
-  const awake = useMemo(() => threads.filter((t) => !sleepingIds.has(t.id) || t.status === "running" || t.status === "paused" || t.status === "waiting"), [threads, sleepingIds]);
+  const visible = useMemo(() => threads.filter((t) => !t.parentThreadId), [threads]);
+  const awake = useMemo(() => visible.filter((t) => !sleepingIds.has(t.id) || t.status === "running" || t.status === "paused" || t.status === "waiting"), [visible, sleepingIds]);
   const sleeping = useMemo(() => {
     const out: Array<{ w: Wakeup; t: ThreadDTO }> = [];
     for (const w of wakeups) {
@@ -137,15 +193,36 @@ export function Sidebar() {
     }
     return out;
   }, [wakeups, threads]);
-  const pinned = useMemo(() => awake.filter((t) => t.pinned), [awake]);
-  const free = useMemo(() => awake.filter((t) => !t.pinned && (flat || !t.projectId)), [awake, flat]);
+  const chats = useMemo(() => awake.filter((t) => t.kind === "chat"), [awake]);
+  const pinned = useMemo(() => chats.filter((t) => t.pinned), [chats]);
+  const free = useMemo(() => chats.filter((t) => !t.pinned), [chats]);
+  const quick = useMemo(() => awake.filter((t) => t.kind === "quick"), [awake]);
+  const dmOf = useMemo(() => {
+    const m = new Map<string, ThreadDTO>();
+    for (const t of threads) if (t.kind === "dm" && t.projectId && !m.has(t.projectId)) m.set(t.projectId, t);
+    return m;
+  }, [threads]);
+  /** A Bot is busy when one of its jobs runs anywhere. */
+  const busyBots = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of threads) {
+      if (t.status !== "running") continue;
+      const j = jobs[t.id];
+      const id = j?.botId ?? t.projectId;
+      if (id) s.add(id);
+    }
+    return s;
+  }, [threads, jobs]);
+  const shownBots = bots.filter((b) => !b.hidden);
+  const hiddenBots = bots.filter((b) => b.hidden);
 
-  const pName = (t: ThreadDTO) => projects.find((p) => p.id === t.projectId)?.name ?? "Ohne Projekt";
   const isUnread = (t: ThreadDTO) => {
     if (t.status !== "idle") return false;
     const base = new Date(seen[t.id] ?? bootAt).getTime();
     return new Date(t.lastActivityAt).getTime() - base > 1500;
   };
+  const unreadChats = chats.concat(quick).some((t) => isUnread(t) && t.id !== activeId);
+  const unreadBots = [...dmOf.values()].some((t) => isUnread(t) && t.id !== activeId);
 
   const navTo = (href: string) => {
     router.push(href);
@@ -154,8 +231,7 @@ export function Sidebar() {
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
-
-  const groupList = (g: Group): ThreadDTO[] => (g === "pinned" ? pinned : g === "free" ? free : awake.filter((t) => t.projectId === g.slice(2) && !t.pinned));
+  const groupList = (g: Group): ThreadDTO[] => (g === "pinned" ? pinned : free);
 
   const applyDrop = async (id: string, target: DropTarget) => {
     const moving = threads.find((t) => t.id === id);
@@ -165,8 +241,7 @@ export function Sidebar() {
     const ordered = [...list.slice(0, at), moving, ...list.slice(at)].map((t) => t.id);
     try {
       if (target.group === "pinned" && !moving.pinned) await patch(`/threads/${id}`, { pinned: true });
-      else if (target.group === "free" && (moving.pinned || (!flat && moving.projectId !== null))) await patch(`/threads/${id}`, flat ? { pinned: false } : { pinned: false, projectId: null });
-      else if (target.group.startsWith("p:") && (moving.pinned || moving.projectId !== target.group.slice(2))) await patch(`/threads/${id}`, { pinned: false, projectId: target.group.slice(2) });
+      else if (target.group === "free" && moving.pinned) await patch(`/threads/${id}`, { pinned: false });
       await put("/threads/order", { ids: ordered });
     } catch (err) {
       toast(err instanceof Error ? err.message : "Verschieben fehlgeschlagen");
@@ -221,68 +296,38 @@ export function Sidebar() {
     },
   });
 
-  const row = (t: ThreadDTO, inProject: boolean, group: Group) => (
-    <ThreadRow key={t.id} t={t} free={!inProject} active={t.id === activeId} unread={isUnread(t)} two={flat && prefs.pTag} projectName={pName(t)} items={tm.itemsFor(t)} onContext={(e) => ctx.open(e, tm.itemsFor(t))} drag={dragFor(t, group)} />
+  const chatRow = (t: ThreadDTO, group?: Group) => (
+    <ChatRow
+      key={t.id}
+      t={t}
+      bots={bots}
+      active={t.id === activeId}
+      unread={isUnread(t)}
+      items={tm.itemsFor(t)}
+      onContext={(e) => ctx.open(e, tm.itemsFor(t))}
+      drag={group ? dragFor(t, group) : undefined}
+      quickLeft={t.kind === "quick" ? fmtLeft(new Date(t.lastActivityAt).getTime() + 7 * 86400_000 - now) : undefined}
+    />
   );
 
-  const projectMenu = (p: ProjectDTO): MenuItem[] => [
-    { label: "Neuer Thread hier", icon: "plus", onClick: () => navTo(`/p/${p.id}`) },
-    {
-      label: "Umbenennen",
-      icon: "edit",
-      onClick: () => setForm({ title: "Projekt umbenennen", ok: "Speichern", fields: [{ key: "name", label: "Name", value: p.name, required: true }], submit: async (v) => void (await patch(`/projects/${p.id}`, { name: v.name })) }),
-    },
-    {
-      label: "Anweisungen bearbeiten",
-      icon: "file",
-      onClick: () =>
-        setForm({
-          title: "Anweisungen für das Projekt",
-          ok: "Speichern",
-          fields: [{ key: "instructions", label: "Diese Anweisungen bekommt der Agent in jedem Thread des Projekts", type: "textarea", value: p.instructions }],
-          submit: async (v) => void (await patch(`/projects/${p.id}`, { instructions: v.instructions })),
-        }),
-    },
+  const botMenu = (b: BotDTO): MenuItem[] => [
+    { label: "Privater Chat", icon: "chat", onClick: () => void nav.openDM(b) },
+    { label: "Schnellchat", icon: "sparkles", onClick: () => nav.quickChat(b) },
+    { label: "Neuer Chat mit Bot", icon: "plus", onClick: () => setNewChat({ preset: [b.id] }) },
     { sep: true },
-    {
-      label: "Projekt löschen",
-      icon: "trash",
-      danger: true,
-      onClick: () =>
-        confirm("Projekt löschen", `„${p.name}“ und alle Dateien im Projektordner werden gelöscht. Die Threads bleiben ohne Projekt erhalten.`, "Löschen", () => {
-          void del(`/projects/${p.id}`).then(() => {
-            void reloadProjects();
-            toast("Projekt gelöscht");
-            if (pathname === `/p/${p.id}`) router.push("/");
-          });
-        }),
-    },
+    { label: "Bearbeiten", icon: "edit", onClick: () => setBotDialog({ bot: b }) },
+    ...(!b.primary
+      ? [
+          { label: b.pinned ? "Lospinnen" : "Anpinnen", icon: "pin" as const, onClick: () => void patch(`/bots/${b.id}`, { pinned: !b.pinned }).then(() => reloadProjects()) },
+          { label: b.hidden ? "Wieder anzeigen" : "Ausblenden", icon: "eye" as const, onClick: () => void patch(`/bots/${b.id}`, { hidden: !b.hidden }).then(() => reloadProjects()) },
+        ]
+      : []),
   ];
 
-  const newProject = () =>
-    setForm({
-      title: "Neues Projekt",
-      ok: "Anlegen",
-      fields: [
-        { key: "name", label: "Name", placeholder: "Zum Beispiel Steuer 2026", required: true },
-        { key: "instructions", label: "Anweisungen (optional)", type: "textarea", placeholder: "Was soll der Agent in diesem Projekt immer beachten?" },
-        {
-          key: "private",
-          label: "Privat",
-          type: "select",
-          options: [
-            ["no", "Normal"],
-            ["yes", "Privat: Dateien und Arbeit nur auf privat Runnern ohne Internet"],
-          ],
-          hint: "Lässt sich später nicht ändern.",
-        },
-      ],
-      submit: async (v) => {
-        const p = await post<ProjectDTO>("/projects", { name: v.name, instructions: v.instructions ?? "", private: v.private === "yes" });
-        await reloadProjects();
-        router.push(`/p/${p.id}`);
-      },
-    });
+  const quickItems: MenuItem[] = [
+    { heading: "Schnellchat mit" },
+    ...shownBots.map<MenuItem>((b) => ({ label: b.name, sub: b.primary ? "Haupt-Bot" : b.label || undefined, onClick: () => nav.quickChat(b) })),
+  ];
 
   const logout = async () => {
     await post("/auth/sign-out", {});
@@ -291,7 +336,7 @@ export function Sidebar() {
 
   return (
     <aside className="side" aria-label="Navigation">
-      <Resizer cssVar="--side-w" storageKey="bibu.w.side" defaultWidth={248} min={200} keepFree={720} edge="right" label="Breite der Navigation ändern" />
+      <Resizer cssVar="--side-w" storageKey="bibu.w.side" defaultWidth={260} min={210} keepFree={720} edge="right" label="Breite der Navigation ändern" />
       <div className="side-in">
         <div className="brand">
           <div className="brand-lockup"><BrandMark size={24} /><span className="wordmark"><b>Bibu</b><i>Work</i></span></div>
@@ -299,7 +344,7 @@ export function Sidebar() {
         </div>
         {inSettings ? (
           <div className="side-scroll set-nav-side">
-            <button className="nav-new" onClick={() => navTo("/")}><Icon name="chev" className="back-chev" />Zurück zu den Threads</button>
+            <button className="nav-new" onClick={() => navTo("/")}><Icon name="chev" className="back-chev" />Zurück zu den Chats</button>
             {SETTINGS_NAV.map((g) => (
               <div key={g.name} className="set-nav-group">
                 <div className="nav-head"><span>{g.name}</span></div>
@@ -311,84 +356,122 @@ export function Sidebar() {
           </div>
         ) : (
           <>
-        <button className={`nav-new${pathname === "/" ? " on" : ""}`} onClick={() => navTo("/")}><Icon name="plus" />Neuer Thread<kbd>Strg N</kbd></button>
-        <button className="nav-new" onClick={() => setSearchOpen(true)}><Icon name="search" />Suchen<kbd>Strg K</kbd></button>
-        <button className="nav-new" id="moreBtn" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Icon name="more" />Mehr<Icon name="chev" className="more-chev" /></button>
-        <div className={`nav-more${moreOpen ? " open" : ""}`} inert={!moreOpen}>
-          <div>
-            {([["/workflows", "flow", "Workflows"], ["/automations", "clock", "Automatisierungen"], ["/extensions", "plug", "Erweiterungen"], ["/monitor", "monitor", "Monitor"]] as const).map(([href, icon, label]) => (
-              <button key={href} className={`nav-new sub${pathname.startsWith(href) ? " on" : ""}`} onClick={() => navTo(href)}><Icon name={icon} />{label}</button>
-            ))}
-          </div>
-        </div>
-
-        <div className="side-scroll">
-          {pinned.length > 0 && (
-            <>
-              <div className="nav-head"><span>Angepinnt</span></div>
-              <div className={`flat-list sb-drop${drop?.group === "pinned" && drop.id === null ? " over" : ""}`} {...zone("pinned")}>{pinned.map((t) => row(t, false, "pinned"))}</div>
-            </>
-          )}
-          <div className="nav-head">
-            <span>Projekte</span>
-            <button className="icon-btn sm" onClick={newProject} aria-label="Neues Projekt" title="Neues Projekt"><Icon name="plus" /></button>
-          </div>
-          {projects.length === 0 && <div className="nav-head" style={{ marginTop: 0, fontWeight: 400 }}><span>Noch keine Projekte</span></div>}
-          {projects.map((p) => {
-            const list = flat ? [] : awake.filter((t) => t.projectId === p.id && !t.pinned);
-            const isOpen = !flat && (openProjects[p.id] ?? (activeProject === p.id || list.length < 4));
-            return (
-              <div key={p.id} className={`proj${isOpen ? " open" : ""}${activeProject === p.id ? " current" : ""}`}>
-                <div className="proj-head" onContextMenu={(e) => ctx.open(e, projectMenu(p))}>
-                  <button className="proj-row" onClick={() => (flat ? navTo(`/p/${p.id}`) : setOpenProjects((o) => ({ ...o, [p.id]: !isOpen })))}>
-                    {flat ? <Icon name="folder" className="pc flat" /> : <Icon name="chev" className="pc" />}
-                    <span className="item-text">{p.name}</span>
+            <div className="side-actions">
+              <Menu
+                align="left"
+                items={quickItems}
+                trigger={({ onClick, open }) => (
+                  <button className={`quick-btn${quickBot ? " on" : ""}`} onClick={onClick} aria-haspopup="menu" aria-expanded={open}>
+                    <Icon name="sparkles" />
+                    Schnellchat
                   </button>
-                  <div className="row-btns">
-                    <button className="icon-btn sm" onClick={() => navTo(`/p/${p.id}`)} aria-label="Neuer Thread im Projekt" title="Neuer Thread im Projekt"><Icon name="plus" /></button>
-                    <Menu align="right" items={projectMenu(p)} trigger={({ onClick }) => <button className="icon-btn sm" onClick={onClick} aria-label="Mehr" title="Mehr"><Icon name="more" /></button>} />
-                  </div>
-                </div>
-                <div className="proj-wrap">
-                  <div className={`proj-clip sb-drop${drop?.group === `p:${p.id}` && drop.id === null ? " over" : ""}`} {...zone(`p:${p.id}`)}>{list.map((t) => row(t, true, `p:${p.id}`))}</div>
-                </div>
-              </div>
-            );
-          })}
-          <div className="nav-head"><span>Threads</span></div>
-          <div className={`flat-list sb-drop${drop?.group === "free" && drop.id === null ? " over" : ""}`} {...zone("free")}>
-            {free.map((t) => row(t, false, "free"))}
-            {free.length === 0 && <div className="nav-head" style={{ marginTop: 0, fontWeight: 400 }}><span>Noch keine Threads</span></div>}
-          </div>
-        </div>
+                )}
+              />
+              <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label="Suchen" title="Suchen (Strg K)"><Icon name="search" /></button>
+              <button className="icon-btn" onClick={() => setNewChat({})} aria-label="Neuer Chat" title="Neuer Chat (Strg N)"><Icon name="write" /></button>
+            </div>
 
-        <div className={`wk slim${sleeping.length ? " show" : ""}${slOpen && sleeping.length ? " open" : ""}`}>
-          <div className="wk-in">
-            <div className="wk-box">
-              <div className="wk-listw">
-                <div className="wk-list" inert={!slOpen}>
-                  {sleeping.map(({ w, t }) => (
-                    <button key={t.id} className={`wk-row${t.id === activeId ? " on" : ""}`} onClick={() => navTo(`/t/${t.id}`)}>
-                      <Icon name="moon" />
-                      <span className="item-col">
-                        <span className="item-text">{t.title}</span>
-                        <span className="sub">{w.note && w.note !== DEFAULT_NOTE ? w.note : pName(t)}</span>
-                      </span>
-                      <span className="sl-t">{fmtLeft(new Date(w.at).getTime() - now)}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button className="wk-head" aria-expanded={slOpen} onClick={() => setSlOpen(!slOpen)}>
-                <Icon name="moon" />
-                <span className="wk-t">Schläft</span>
-                <span className="wk-n">{sleeping.length}</span>
-                <Icon name="chev" className="chev" />
+            <div className="side-tabs" role="tablist" aria-label="Ansicht">
+              <button role="tab" aria-selected={tab === "bots"} className={tab === "bots" ? "on" : ""} onClick={() => setTab("bots")}>
+                Bots{unreadBots && tab !== "bots" && <i className="tab-dot" />}
+              </button>
+              <button role="tab" aria-selected={tab === "chats"} className={tab === "chats" ? "on" : ""} onClick={() => setTab("chats")}>
+                Chats{unreadChats && tab !== "chats" && <i className="tab-dot" />}
               </button>
             </div>
-          </div>
-        </div>
 
+            <div className="side-scroll">
+              {tab === "bots" ? (
+                <>
+                  <div className="flat-list bot-list">
+                    {shownBots.map((b) => {
+                      const dm = dmOf.get(b.id) ?? null;
+                      return (
+                        <BotRow
+                          key={b.id}
+                          bot={b}
+                          dm={dm}
+                          busy={busyBots.has(b.id)}
+                          active={Boolean(dm && dm.id === activeId)}
+                          unread={Boolean(dm && isUnread(dm))}
+                          items={botMenu(b)}
+                          onOpen={() => void nav.openDM(b)}
+                          onContext={(e) => ctx.open(e, botMenu(b))}
+                        />
+                      );
+                    })}
+                  </div>
+                  <button className="nav-new add-row" onClick={() => setBotDialog({ bot: null })}><Icon name="plus" />Neuer Bot</button>
+                  {hiddenBots.length > 0 && (
+                    <>
+                      <div className="nav-head"><span>Ausgeblendet</span></div>
+                      <div className="flat-list bot-list dim">
+                        {hiddenBots.map((b) => (
+                          <BotRow key={b.id} bot={b} dm={dmOf.get(b.id) ?? null} busy={busyBots.has(b.id)} active={dmOf.get(b.id)?.id === activeId} unread={false} items={botMenu(b)} onOpen={() => void nav.openDM(b)} onContext={(e) => ctx.open(e, botMenu(b))} />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button className="nav-new add-row" onClick={() => setNewChat({})}><Icon name="plus" />Neuer Chat</button>
+                  {pinned.length > 0 && (
+                    <>
+                      <div className="nav-head"><span>Angepinnt</span></div>
+                      <div className={`flat-list sb-drop${drop?.group === "pinned" && drop.id === null ? " over" : ""}`} {...zone("pinned")}>{pinned.map((t) => chatRow(t, "pinned"))}</div>
+                    </>
+                  )}
+                  <div className="nav-head"><span>Chats</span></div>
+                  <div className={`flat-list sb-drop${drop?.group === "free" && drop.id === null ? " over" : ""}`} {...zone("free")}>
+                    {free.map((t) => chatRow(t, "free"))}
+                    {free.length === 0 && <div className="side-empty">Noch keine Chats. Leg einen an und hol einen oder mehrere Bots dazu.</div>}
+                  </div>
+                  {quick.length > 0 && (
+                    <>
+                      <div className="nav-head" title="Schnellchats verschwinden nach 7 Tagen, außer du behältst sie."><span>Schnellchats</span></div>
+                      <div className="flat-list">{quick.map((t) => chatRow(t))}</div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+
+            <button className="nav-new more-toggle" id="moreBtn" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Icon name="more" />Mehr<Icon name="chev" className="more-chev" /></button>
+            <div className={`nav-more${moreOpen ? " open" : ""}`} inert={!moreOpen}>
+              <div>
+                {([["/workflows", "flow", "Workflows"], ["/automations", "clock", "Automatisierungen"], ["/extensions", "plug", "Erweiterungen"], ["/monitor", "monitor", "Monitor"]] as const).map(([href, icon, label]) => (
+                  <button key={href} className={`nav-new sub${pathname.startsWith(href) ? " on" : ""}`} onClick={() => navTo(href)}><Icon name={icon} />{label}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className={`wk slim${sleeping.length ? " show" : ""}${slOpen && sleeping.length ? " open" : ""}`}>
+              <div className="wk-in">
+                <div className="wk-box">
+                  <div className="wk-listw">
+                    <div className="wk-list" inert={!slOpen}>
+                      {sleeping.map(({ w, t }) => (
+                        <button key={t.id} className={`wk-row${t.id === activeId ? " on" : ""}`} onClick={() => navTo(`/t/${t.id}`)}>
+                          <Icon name="moon" />
+                          <span className="item-col">
+                            <span className="item-text">{t.title}</span>
+                            <span className="sub">{w.note && w.note !== DEFAULT_NOTE ? w.note : (bots.find((b) => b.id === t.projectId)?.name ?? "")}</span>
+                          </span>
+                          <span className="sl-t">{fmtLeft(new Date(w.at).getTime() - now)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <button className="wk-head" aria-expanded={slOpen} onClick={() => setSlOpen(!slOpen)}>
+                    <Icon name="moon" />
+                    <span className="wk-t">Schläft</span>
+                    <span className="wk-n">{sleeping.length}</span>
+                    <Icon name="chev" className="chev" />
+                  </button>
+                </div>
+              </div>
+            </div>
           </>
         )}
         <div className="side-foot">
@@ -418,10 +501,11 @@ export function Sidebar() {
           <button className={`icon-btn${pathname.startsWith("/settings") ? " on" : ""}`} onClick={() => navTo("/settings")} aria-label="Einstellungen" title="Einstellungen"><Icon name="gear" /></button>
         </div>
       </div>
-      {confirmNode}
       {tm.node}
       {ctx.node}
-      <FormDialog open={Boolean(form)} title={form?.title ?? ""} fields={form?.fields ?? []} okLabel={form?.ok ?? "OK"} onClose={() => setForm(null)} onSubmit={async (v) => { if (form) await form.submit(v); }} />
+      <BotDialog open={Boolean(botDialog)} bot={botDialog?.bot ?? null} onClose={() => setBotDialog(null)} />
+      <NewChatDialog open={Boolean(newChat)} preset={newChat?.preset} onClose={() => setNewChat(null)} />
+      <ChatBotsDialog open={Boolean(botsFor)} thread={botsFor} onClose={() => setBotsFor(null)} />
     </aside>
   );
 }

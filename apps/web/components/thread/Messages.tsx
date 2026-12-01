@@ -10,6 +10,9 @@ import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 import { Bot, type BotMood } from "../auth/Bot";
 import { BrandMark } from "../BrandMark";
+import { BotAvatar } from "../BotAvatar";
+import { botVars } from "@/lib/bibu";
+import type { BotDTO } from "@/lib/types";
 import { Menu } from "../ui";
 import { HtmlCard } from "./HtmlCard";
 import { Glyph, ToolGlyph } from "./ToolGlyph";
@@ -325,6 +328,8 @@ type JobProps = {
   threadId: string;
   onRetry: (() => void) | null;
   onShowBrowser: () => void;
+  bots: BotDTO[];
+  group: boolean;
 };
 
 const TOOL_MOOD: Record<string, BotMood> = {
@@ -365,7 +370,7 @@ function botMood(ms: MessageDTO[], job: JobDTO | null, streamingId: string | nul
 
 /** Bibu next to an answer: animated by what it does while the job runs, a short cheer when it
  *  finishes, then the calm logo mark. */
-function AnswerMark({ active, mood }: { active: boolean; mood: BotMood }) {
+function AnswerMark({ active, mood, eyes }: { active: boolean; mood: BotMood; eyes?: string }) {
   const [cheer, setCheer] = useState(false);
   const was = useRef(active);
   useEffect(() => {
@@ -379,13 +384,15 @@ function AnswerMark({ active, mood }: { active: boolean; mood: BotMood }) {
   }, [active]);
   return (
     <div className="bot-mark" aria-hidden="true">
-      {active || cheer ? <Bot size={34} mood={active ? mood : "success"} /> : <BrandMark size={26} />}
+      {active || cheer ? <Bot size={34} eyes={eyes} mood={active ? mood : "success"} /> : <BrandMark size={26} eyes={eyes} />}
     </div>
   );
 }
 
-function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser }: JobProps) {
+function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser, bots, group }: JobProps) {
   const own = job !== null && jobId !== null && job.id === jobId ? job : null;
+  const botId = ms.find((m) => m.role === "assistant" && m.botId)?.botId ?? own?.botId ?? null;
+  const bot = botId ? (bots.find((b) => b.id === botId) ?? null) : null;
   const active = own !== null && (own.status === "running" || own.status === "queued" || own.status === "paused" || own.status === "waiting");
   const live: Live = active && own ? { state: own.status === "paused" ? "paused" : own.status === "waiting" ? "waiting" : "running", since: own.startedAt } : null;
   const pieces = useMemo(() => buildPieces(ms), [ms]);
@@ -416,10 +423,11 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   };
   const segProps = { files, onOpen, streamingId, autoOpen, onShowBrowser };
   return (
-    <div className={`msg bot${active ? " active" : ""}`}>
-      {/* Bibu next to each answer; while the job runs it thinks along. */}
-      <AnswerMark active={active} mood={botMood(ms, own, streamingId)} />
+    <div className={`msg bot${active ? " active" : ""}`} style={botVars(bot)}>
+      {/* The Bot next to each answer; while the job runs it thinks along. */}
+      <AnswerMark active={active} eyes={bot?.eyes} mood={botMood(ms, own, streamingId)} />
       <div className="body">
+        {group && bot && <div className="bot-name">{bot.name}</div>}
         {pieces.map((p) =>
           p.kind === "seg" ? (
             <SegView key={p.key} seg={p} live={p === lastSeg ? live : null} doneLabel={doneLabel(p)} {...segProps} />
@@ -458,7 +466,46 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   );
 }
 
+/** A message another Bot sent (message_bot), or its answer coming back. */
+function BotNote({ m, bot, files, onOpen }: { m: MessageDTO; bot: BotDTO | null; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void }) {
+  const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n").trim();
+  return (
+    <div className="msg botnote" style={botVars(bot)}>
+      <BotAvatar bot={bot} size={22} />
+      <div className="botnote-body">
+        <div className="botnote-head">
+          <b>{bot?.name ?? "Ein Bot"}</b> schreibt
+        </div>
+        {text && <Markdown text={text} className="md" />}
+        <UserParts m={{ ...m, parts: m.parts.filter((p) => p.type === "file") }} files={files} onOpen={onOpen} />
+      </div>
+    </div>
+  );
+}
+
+/** Older messages were summarized for the model; the user still sees them above. */
+function SummaryRow({ m }: { m: MessageDTO }) {
+  const [open, setOpen] = useState(false);
+  const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+  return (
+    <div className={`summary-row${open ? " open" : ""}`}>
+      <button className="summary-line" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Icon name="brain" />
+        <span>Ältere Nachrichten zusammengefasst</span>
+        <Icon name="chev" />
+      </button>
+      {open && (
+        <div className="summary-body">
+          <Markdown text={text} className="md" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MessageList({
+  bots,
+  group,
   messages,
   job,
   files,
@@ -469,6 +516,8 @@ export function MessageList({
   onRetry,
   onShowBrowser,
 }: {
+  bots: BotDTO[];
+  group: boolean;
   messages: MessageDTO[];
   job: JobDTO | null;
   files: Map<string, FileDTO>;
@@ -485,10 +534,12 @@ export function MessageList({
   const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
   const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused" || job.status === "waiting");
   const pending = busy && job !== null && !groups.some((g) => g.type === "job" && g.jobId === job.id);
-  const shared = { job, files, onOpen, streamingId, autoOpen, threadId, onShowBrowser };
+  const shared = { job, files, onOpen, streamingId, autoOpen, threadId, onShowBrowser, bots, group };
   return (
     <>
       {groups.map((g, gi) => {
+        if (g.type === "user" && g.m.kind === "summary") return <SummaryRow key={g.m.id} m={g.m} />;
+        if (g.type === "user" && g.m.kind === "bot") return <BotNote key={g.m.id} m={g.m} bot={bots.find((b) => b.id === g.m.botId) ?? null} files={files} onOpen={onOpen} />;
         if (g.type === "user") {
           const tag = g.m.kind === "trigger" ? "Automatisch" : g.m.kind === "workflow-step" ? "Workflow" : null;
           return (

@@ -18,8 +18,13 @@ export const CreateInviteInput = z.object({
   expiresInDays: z.number().int().min(1).max(60).default(7),
 });
 
+export const ChatKindInput = z.enum(["dm", "chat", "quick"]);
+
 export const CreateThreadInput = z.object({
   projectId: z.string().nullable().optional(),
+  kind: ChatKindInput.optional(),
+  /** Further Bots in the chat besides the home Bot (projectId). */
+  botIds: z.array(z.string().min(1)).max(12).optional(),
   title: z.string().trim().max(200).optional(),
   permissionMode: PermissionMode.optional(),
   provider: ProviderId.nullable().optional(),
@@ -34,7 +39,11 @@ export const UpdateThreadInput = z.object({
   provider: ProviderId.nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
   networkMode: z.enum(["none", "list", "open"]).nullable().optional(),
+  /** Turns a quick chat into a normal chat. */
+  kind: z.literal("chat").optional(),
 });
+
+export const ThreadBotsInput = z.object({ botIds: z.array(z.string().min(1)).min(1).max(12) });
 
 export const ThreadOrderInput = z.object({ ids: z.array(z.string().min(1)).min(1).max(1000) });
 
@@ -57,7 +66,29 @@ export const ProjectInput = z.object({
   instructions: z.string().max(20_000).default(""),
   private: z.boolean().default(false),
 });
-export const UpdateProjectInput = ProjectInput.omit({ private: true }).partial();
+export const BotEyesInput = z.enum(["square", "round", "wide", "sleepy", "happy"]);
+export const BotColorInput = z.string().trim().regex(/^[a-z]{2,16}$/);
+
+export const BotInput = ProjectInput.extend({
+  label: z.string().trim().max(60).default(""),
+  color: BotColorInput.default("blue"),
+  eyes: BotEyesInput.default("square"),
+});
+
+export const UpdateProjectInput = ProjectInput.omit({ private: true })
+  .extend({
+    label: z.string().trim().max(60),
+    color: BotColorInput,
+    eyes: BotEyesInput,
+    pinned: z.boolean(),
+    hidden: z.boolean(),
+    primary: z.literal(true),
+    permissionMode: PermissionMode.nullable(),
+    provider: ProviderId.nullable(),
+    model: z.string().trim().max(120).nullable(),
+  })
+  .partial();
+export const UpdateBotInput = UpdateProjectInput;
 
 export const MemoryInput = z.object({
   text: z.string().trim().min(1).max(2000),
