@@ -5,6 +5,7 @@ import { db } from "../db";
 import { log } from "../log";
 import { getBot, getBots, mentionedBots } from "../services/bots";
 import { activeJobFor, createJob, startBotTurn } from "./jobs";
+import { countTurnForReview } from "./memory-review";
 import { addMessage, getThread } from "./threads";
 
 // What happens after a Bot finished its turn: in a group chat the Bots it named with @Name answer
@@ -84,6 +85,8 @@ export async function afterTurn(userId: string, jobId: string, status: "paused" 
     if (!job) return;
     // A Bot that was written to directly (message_bot) answers the Bot that asked.
     await replyToAsker(userId, job, status);
+    // The memory keeps itself up to date every few turns.
+    if (status === "done" && job.botId) await countTurnForReview(userId, job.botId, job.threadId);
   } catch (err) {
     log.warn({ err, jobId }, "Antwort an den fragenden Bot fehlgeschlagen");
   }

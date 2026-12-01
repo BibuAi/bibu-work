@@ -5,7 +5,7 @@ import { listFilesTool, readFileTool, shareFileTool, writeFileTool } from "./bui
 import { webFetchTool, webSearchTool } from "./builtin/web";
 import { browserTool } from "./builtin/browser";
 import { exportDocxTool } from "./builtin/output";
-import { rememberTool, scheduleWakeupTool } from "./builtin/agent";
+import { createSkillTool, forgetMemoryTool, rememberTool, scheduleWakeupTool, searchMemoriesTool, updateMemoryTool } from "./builtin/agent";
 import { createBotTool, createChatTool, deleteBotTool, listBotsTool, messageBotTool, reactTool, sendMessageTool, spawnSubagentsTool, updateBotTool } from "./builtin/bots";
 import { sendEmailTool } from "./builtin/mail";
 import { screenTool } from "./builtin/screen";
@@ -26,6 +26,10 @@ export const builtinTools: ToolDef[] = [
   webSearchTool,
   exportDocxTool,
   rememberTool,
+  searchMemoriesTool,
+  updateMemoryTool,
+  forgetMemoryTool,
+  createSkillTool,
   scheduleWakeupTool,
   listBotsTool,
   messageBotTool,

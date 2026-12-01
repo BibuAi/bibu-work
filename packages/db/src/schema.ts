@@ -172,6 +172,8 @@ export const projects = pgTable(
     model: text("model"),
     // The Bot's own VM: a desktop (screen) is off until switched on; internet access of the VM.
     screen: boolean("screen").notNull().default(false),
+    /** Turns since the last memory review of this Bot. */
+    reviewTurns: integer("review_turns").notNull().default(0),
     networkMode: text("network_mode").$type<"none" | "list" | "open">(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -358,6 +360,9 @@ export const memories = pgTable(
     projectId: text("project_id"),
     text: text("text").notNull(),
     source: text("source").$type<"user" | "agent">().notNull().default("user"),
+    /** essential: always in the prompt. searchable: found with search_memories when needed. */
+    kind: text("kind").$type<"essential" | "searchable">().notNull().default("essential"),
+    usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

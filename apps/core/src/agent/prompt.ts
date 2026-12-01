@@ -93,9 +93,25 @@ export async function buildSystemPrompt(opts: {
     "Team: Alle Bots sind gleichberechtigt. Mit message_bot schreibst du einem anderen Bot direkt (seine Antwort kommt zu dir zurück), mit create_chat holst du mehrere in einen Chat, mit create_bot legst du neue an, mit update_bot änderst du dich oder andere, mit list_bots siehst du, wer woran arbeitet.",
   );
   if (team.length) lines.push("Die anderen Bots:", ...team.map((b) => `- ${b.name}${b.label.trim() ? ` (${b.label.trim()})` : ""}${b.instructions.trim() ? `: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 160)}` : ""}`));
-  if (mems.length) {
-    lines.push("", "Memory, das du über den Nutzer weißt:");
-    for (const m of mems) lines.push(`- ${m.text}`);
+  if (mems.length || settings.memoryEnabled) {
+    // Essential notes are always here, up to about 8 KB; searchable ones (and essential ones
+    // beyond the limit) are found with search_memories.
+    let room = 8000;
+    const shown: typeof mems = [];
+    let hidden = 0;
+    for (const m of [...mems].sort((a, b) => Number(b.kind === "essential") - Number(a.kind === "essential") || b.updatedAt.getTime() - a.updatedAt.getTime())) {
+      if (m.kind === "essential" && m.text.length <= room) {
+        shown.push(m);
+        room -= m.text.length;
+      } else hidden++;
+    }
+    lines.push(
+      "",
+      "Memory: Was du dir merkst, steht hier mit seiner Kennung. Mit remember speicherst du Neues (essential: immer hier, searchable: nur über die Suche), mit update_memory änderst du einen Eintrag, mit forget_memory löschst du einen, der nicht mehr stimmt. Einträge des Nutzers darfst du nicht ändern oder löschen.",
+    );
+    if (shown.length) for (const m of shown) lines.push(`- [${m.id.slice(0, 8)}]${m.source === "user" ? " (vom Nutzer)" : ""} ${m.text}`);
+    else lines.push("- (noch nichts)");
+    if (hidden) lines.push(`Dazu ${hidden} weitere Einträge, die du mit search_memories findest. Such dort, bevor du den Nutzer nach etwas fragst, das er dir schon einmal gesagt haben könnte.`);
   }
   const pluginInstr = plugins.filter((p) => p.manifest.instructions.trim());
   if (pluginInstr.length) {

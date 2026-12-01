@@ -134,7 +134,7 @@ userRoutes.delete("/chatgpt", async (c) => {
 
 userRoutes.get("/memories", async (c) => {
   const rows = await db.select().from(memories).where(eq(memories.userId, c.get("user").id)).orderBy(desc(memories.createdAt));
-  return c.json(rows.map((m) => ({ id: m.id, text: m.text, projectId: m.projectId, source: m.source, createdAt: m.createdAt.toISOString() })));
+  return c.json(rows.map((m) => ({ id: m.id, text: m.text, projectId: m.projectId, source: m.source, kind: m.kind, createdAt: m.createdAt.toISOString() })));
 });
 userRoutes.post("/memories", async (c) => {
   const u = c.get("user");
@@ -143,7 +143,7 @@ userRoutes.post("/memories", async (c) => {
     const [p] = await db.select().from(projects).where(and(eq(projects.id, input.projectId), eq(projects.userId, u.id)));
     if (!p) notFound("Projekt");
   }
-  const [m] = await db.insert(memories).values({ userId: u.id, text: input.text, projectId: input.projectId, source: "user" }).returning();
+  const [m] = await db.insert(memories).values({ userId: u.id, text: input.text, projectId: input.projectId, kind: input.kind, source: "user" }).returning();
   return c.json(m, 201);
 });
 userRoutes.patch("/memories/:id", async (c) => {
@@ -151,7 +151,7 @@ userRoutes.patch("/memories/:id", async (c) => {
   const input = await body(c, MemoryInput);
   const [m] = await db
     .update(memories)
-    .set({ text: input.text, projectId: input.projectId, updatedAt: new Date() })
+    .set({ text: input.text, projectId: input.projectId, kind: input.kind, updatedAt: new Date() })
     .where(and(eq(memories.id, c.req.param("id")), eq(memories.userId, u.id)))
     .returning();
   if (!m) notFound("Eintrag");

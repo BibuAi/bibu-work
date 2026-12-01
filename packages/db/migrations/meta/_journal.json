@@ -127,6 +127,13 @@
       "when": 1796156431944,
       "tag": "0017_bot_looks",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796162952081,
+      "tag": "0018_memory_review",
+      "breakpoints": true
     }
   ]
 }

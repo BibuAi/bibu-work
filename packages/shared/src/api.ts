@@ -100,6 +100,7 @@ export const UpdateBotInput = UpdateProjectInput;
 export const MemoryInput = z.object({
   text: z.string().trim().min(1).max(2000),
   projectId: z.string().nullable().default(null),
+  kind: z.enum(["essential", "searchable"]).default("essential"),
 });
 
 export const WorkflowParam = z.object({
