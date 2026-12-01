@@ -255,3 +255,21 @@
 /* Formulas */
 .md .katex { font-size: 1.08em; }
 .md .katex-display { margin: 4px 0; padding: 8px 0; overflow-x: auto; overflow-y: hidden; }
+
+/* Boxes in answers ("> [!TIPP]") */
+.md .callout { --c: var(--accent); --cb: var(--accent-bg); border: 1px solid color-mix(in srgb, var(--c) 22%, transparent); border-radius: 14px; background: var(--cb); padding: 12px 16px 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.callout-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--c); }
+.callout-title svg { width: 17px; height: 17px; flex: none; }
+.callout-body { display: flex; flex-direction: column; gap: 8px; color: var(--ink); padding-left: 25px; }
+.callout-body > * { margin: 0; }
+.md .callout.callout-info { --c: #2563EB; --cb: #F2F6FF; }
+.md .callout.callout-tip { --c: #1F8A5B; --cb: #F0F8F3; }
+.md .callout.callout-ok { --c: #1F8A5B; --cb: #F0F8F3; }
+.md .callout.callout-important { --c: #6A4CE2; --cb: #F5F2FF; }
+.md .callout.callout-warn { --c: #9A5F0E; --cb: #FDF6E8; }
+.md .callout.callout-danger { --c: #B3261E; --cb: #FDF3F2; }
+
+/* render_html views sit in a quiet card, the kit inside matches the app */
+.hcard { border-radius: 16px; box-shadow: var(--shadow-1); }
+.hcard-head { height: 40px; background: var(--bg); }
+.hcard-title { font-weight: 600; color: var(--ink); }

@@ -8,7 +8,14 @@ export const renderHtmlTool = defineTool({
   name: "render_html",
   category: "core",
   description:
-    "Zeigt dem Nutzer eine HTML Seite direkt im Chat an, zum Beispiel interaktive Tabellen, Diagramme oder Rechner. Läuft in einem abgeschotteten iframe ohne Netzwerkzugriff. Inline CSS und JavaScript, keine externen Skripte. Optional zusätzlich als Datei speichern.",
+    [
+      "Zeigt dem Nutzer eine interaktive Ansicht direkt im Chat an, zum Beispiel Rechner, Formulare, Filter oder Vergleiche. Läuft in einem abgeschotteten iframe ohne Netzwerkzugriff, Inline JavaScript ist erlaubt, keine externen Skripte. Optional zusätzlich als Datei speichern.",
+      "Das BibuWork Design ist eingebaut, schreibe deshalb nur den Inhalt des body und keine eigenen Farben, Schriften, Hintergründe, Schatten oder Abstände rund um die Seite.",
+      "Normale Elemente sind schon gestaltet: h1 bis h4, p, a, button, input, select, textarea, input type=range, checkbox, table, code, hr.",
+      "Klassen: Layout .stack (untereinander), .row (nebeneinander), .between, .grid / .grid-2 / .grid-3. Bausteine .card (.card.soft), .stat mit .label .value .delta.up/.down, .badge (.ok .warn .err .accent), .callout (.ok .warn .err), .tabs mit button[aria-selected=true], .progress mit <i style=\"--v:40%\">, .list, .muted, .small, td.num.",
+      "Buttons: button (Standard), button.primary (Hauptaktion), button.accent, button.ghost, button.sm.",
+      "Farben nur über CSS Variablen: --ink, --ink-2, --ink-3, --accent, --ok, --warn, --err, --line, --bg und für Diagramme --c1 bis --c8 in dieser Reihenfolge.",
+    ].join(" "),
   schema: z.object({
     title: z.string().min(1).max(120),
     html: z.string().min(1).max(500_000),

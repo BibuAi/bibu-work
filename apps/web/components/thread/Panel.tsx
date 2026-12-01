@@ -106,7 +106,7 @@ function Preview({ target, threadId }: { target: OpenTarget; threadId: string })
       {err && <div className="errline">{err}</div>}
       {kind === "image" && <ImageView url={url} name={name} />}
       {kind === "pdf" && <iframe className="preview-frame" src={url} title={name} />}
-      {kind === "html" && text !== null && <SandboxFrame html={text} className="preview-frame" />}
+      {kind === "html" && text !== null && <SandboxFrame html={text} className="preview-frame" kit={target.kind === "html"} />}
       {kind === "text" && text !== null && <pre className={`preview-text pv-text${wrap ? "" : " nowrap"}`}>{text}</pre>}
       {(kind === "text" || kind === "html") && text === null && !err && <div className="skel"><i style={{ width: "70%" }} /><i style={{ width: "50%" }} /><i style={{ width: "60%" }} /></div>}
       {kind === "none" && <div className="idle"><Icon name="file" /><div className="idle-t">Keine Vorschau</div><div className="idle-s">Lade die Datei herunter, um sie zu öffnen.</div></div>}
