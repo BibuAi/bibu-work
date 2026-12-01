@@ -83,7 +83,7 @@ export async function buildSystemPrompt(opts: {
       "",
       "Gruppenchat. Außer dir sind diese Bots im Chat:",
       ...others.map((m) => `- ${m.name}${m.label.trim() ? ` (${m.label.trim()})` : ""}`),
-      "Alle Bots lesen jede Nachricht gleichzeitig und entscheiden selbst, ob sie antworten. Du musst nicht antworten: Wenn du nichts Eigenes beitragen kannst oder es nicht deine Aufgabe ist, beende deinen Zug ohne send_message. Antworte immer, wenn du mit @Name angesprochen wirst. Wenn die Frage alle betrifft, antworte kurz aus deiner Rolle.",
+      "Zu jeder Nachricht des Nutzers werden die Bots geweckt, die etwas beitragen können (oder die mit @Name gemeint sind); sie arbeiten gleichzeitig. Du musst trotzdem nicht antworten: Wenn du nichts Eigenes beitragen kannst oder es nicht deine Aufgabe ist, beende deinen Zug ohne send_message. Antworte immer, wenn du mit @Name angesprochen wirst. Wenn die Frage alle betrifft, antworte kurz aus deiner Rolle.",
       "Nachrichten der anderen Bots siehst du als „[Name schreibt im Chat]“. Wiederhole nicht, was andere gesagt haben. Wenn ein bestimmter Bot etwas tun soll, sprich ihn in deiner Nachricht mit @Name an.",
     );
   }

@@ -16,7 +16,7 @@ import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, title
 import { runModelStep } from "./step";
 import { recordUsage } from "./usage";
 import { toModelPrompt } from "./convert";
-import { ensureDefaultBot, getBots, setPreview } from "../services/bots";
+import { ensureDefaultBot, getBots, mentionedBots, setPreview } from "../services/bots";
 
 /** Adds Bots to the turns of a group chat: they answer one after the other. */
 export async function queueTurns(userId: string, threadId: string, botIds: string[]): Promise<void> {
@@ -119,6 +119,12 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
   // has its own job; a Bot that is already working gets the message at its next checkpoint.
   if (members.length > 1) {
     const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
+    // Bots that already work read it at their next checkpoint. Of the others only those start
+    // that should answer: named with @Name, or picked by one short call without tools, so a
+    // chat with many Bots does not start a full turn for each of them.
+    const idle: typeof members = [];
+    for (const b of members) if (!(await activeJobFor(opts.threadId, b.id))) idle.push(b);
+    const answer = idle.length ? await pickResponders(opts.userId, thread, members, idle, opts.text) : [];
     let first: string | null = null;
     for (const b of members) {
       const running = await activeJobFor(opts.threadId, b.id);
@@ -126,7 +132,7 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
         await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
         if (running.status === "paused") await resumeJob(opts.userId, running.id).catch(() => undefined);
         first ??= running.id;
-      } else {
+      } else if (answer.some((x) => x.id === b.id)) {
         const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe"), botId: b.id });
         first ??= job.id;
       }
@@ -150,6 +156,58 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
   const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, role: "user", kind: "chat", parts });
   const job = await createJob({ userId: opts.userId, threadId: opts.threadId, kind: opts.kind ?? "chat", title: titleFrom(opts.text || "Aufgabe"), botId: members[0]?.id ?? thread.projectId });
   return { message: m, jobId: job.id, mode: "job" as const };
+}
+
+type Bot = Awaited<ReturnType<typeof getBots>>[number];
+
+/** Which Bots of a group chat should answer a message: the ones named with @Name, otherwise a
+ *  short call without tools decides from the roles and the last messages. On any problem all
+ *  Bots read it, as before. */
+async function pickResponders(userId: string, thread: NonNullable<Awaited<ReturnType<typeof getThread>>>, members: Bot[], idle: Bot[], text: string): Promise<Bot[]> {
+  const named = mentionedBots(text, members);
+  if (named.length) return named.filter((b) => idle.includes(b));
+  if (idle.length <= 1 || !text.trim()) return idle;
+  try {
+    const resolved = await resolveModel(userId, `route-${thread.id}`, { provider: thread.provider, model: thread.model });
+    const history = (await threadHistory(thread.id))
+      .filter((r) => (r.kind === "chat" && r.role === "user") || r.kind === "say")
+      .slice(-9, -1)
+      .map((r) => {
+        const who = r.role === "user" ? "Nutzer" : (members.find((b) => b.id === r.botId)?.name ?? "Bot");
+        return `${who}: ${r.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim().slice(0, 400)}`;
+      });
+    const step = await runModelStep({
+      model: resolved.model,
+      prompt: [
+        {
+          role: "system",
+          content: [
+            "Du entscheidest, wer in einem Gruppenchat auf die neue Nachricht des Nutzers antwortet. Wähle nur Bots, die wirklich etwas beitragen: der passende Fachbot, bei einer Frage an alle alle, bei Smalltalk oder einem Danke einer oder keiner.",
+            `Bots:\n${members.map((b) => `- ${b.name}${b.label.trim() ? `: ${b.label.trim()}` : ""}${b.instructions.trim() ? ` (${b.instructions.trim().replace(/\s+/g, " ").slice(0, 140)})` : ""}`).join("\n")}`,
+            'Antworte nur mit JSON: {"answer": ["Name", …]}.',
+          ].join("\n"),
+        },
+        { role: "user", content: [{ type: "text", text: `${history.length ? `Bisher:\n${history.join("\n")}\n\n` : ""}Neue Nachricht: ${text.slice(0, 2000)}` }] },
+      ],
+      tools: null,
+      signal: AbortSignal.timeout(20_000),
+      maxOutputTokens: 200,
+      onText: () => undefined,
+      onReasoning: () => undefined,
+      onPartsChanged: () => undefined,
+    });
+    if (step.usage) await recordUsage({ userId, threadId: thread.id, jobId: null, projectId: thread.projectId, provider: resolved.provider as ProviderId, model: resolved.modelId, usage: step.usage }).catch(() => undefined);
+    const raw = step.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+    const json = /\{[\s\S]*\}/.exec(raw)?.[0];
+    if (!json) return idle;
+    const names = ((JSON.parse(json) as { answer?: unknown }).answer ?? []) as unknown[];
+    const picked = idle.filter((b) => names.some((n) => typeof n === "string" && n.trim().toLowerCase() === b.name.toLowerCase()));
+    log.info({ threadId: thread.id, picked: picked.map((b) => b.name) }, "Gruppenchat Routing");
+    return picked;
+  } catch (err) {
+    log.warn({ err, threadId: thread.id }, "Routing fehlgeschlagen, alle Bots lesen mit");
+    return idle;
+  }
 }
 
 async function reception(userId: string, threadId: string, job: typeof jobs.$inferSelect, text: string): Promise<void> {
