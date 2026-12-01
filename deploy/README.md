@@ -36,3 +36,11 @@ When moving from the single stack, point them at its existing volumes
 (`<appName>_postgres-data`, `<appName>_egress-config`, …) and stop the old stack first:
 two postgres containers must never use the same volume. `BIBU_NET_PREFIX` defaults to
 `10.214` here, so the new networks do not clash with the old stack's `10.212` ones.
+
+## Automatic deploys
+
+Each app has `autoDeploy` on, its watch paths set, and a GitHub push webhook pointing at
+`https://<dokploy>/api/deploy/compose/<refreshToken>` (Dokploy shows the URL under the app's
+deployments tab). Dokploy checks the branch (`main`) and the changed files, so a push only
+rebuilds the apps whose paths it touched. Raise "Builds concurrency" in Dokploy's settings so
+several apps build at the same time.

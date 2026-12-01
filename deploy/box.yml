@@ -1,4 +1,4 @@
-# BibuWork split deployment, part 5: the box images the runner starts for each chat.
+# BibuWork split deployment, part 5: the box images the runner starts for each chat (box/).
 # The containers only sleep, so Docker's image cleanup (for example Dokploy's daily one)
 # keeps the images. Independent of the other apps.
 
