@@ -4,6 +4,7 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { StreamText } from "./StreamText";
 import { bytes } from "@/lib/format";
 import { onCodeClick, renderMarkdown } from "@/lib/markdown";
+import { renderDiagrams } from "@/lib/diagrams";
 import type { FileDTO, JobDTO, MessageDTO, MessagePart, NoticePart, ToolCallPart } from "@/lib/types";
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
@@ -60,7 +61,9 @@ function metaFor(c: ToolCallPart): string {
 
 const Markdown = memo(function Markdown({ text, className }: { text: string; className: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className={className} onClick={onCodeClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => void renderDiagrams(ref.current), [html]);
+  return <div ref={ref} className={className} onClick={onCodeClick} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 function ThoughtRow({ t, live }: { t: Thought; live: boolean }) {

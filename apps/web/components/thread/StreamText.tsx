@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { onCodeClick, renderMarkdown } from "@/lib/markdown";
+import { renderDiagrams } from "@/lib/diagrams";
 
 function splitBlocks(text: string): string[] {
   const blocks: string[] = [];
@@ -22,7 +23,9 @@ function splitBlocks(text: string): string[] {
 
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
-  return <div className="md-in" onClick={onCodeClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => void renderDiagrams(ref.current), [html]);
+  return <div ref={ref} className="md-in" onClick={onCodeClick} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 function Words({ text }: { text: string }) {
