@@ -7,7 +7,7 @@ import type { CheckpointDTO, FileDTO, JobDTO, WorkspaceEntry } from "@/lib/types
 import type { IconName } from "@/lib/icons";
 import { Icon } from "../Icon";
 import { SandboxFrame } from "./HtmlCard";
-import type { OpenTarget } from "./Messages";
+import { Markdown, type OpenTarget } from "./Messages";
 import { useApp } from "../AppContext";
 import { middleClick, wheelSideways } from "../Resizer";
 
@@ -22,6 +22,7 @@ const VIEWS: Array<Tab & { sub: string }> = [
   { id: "screen", title: "Bildschirm", icon: "monitor", closable: true, sub: "Der Desktop der VM, wenn der Bot einen Bildschirm hat" },
   { id: "browser", title: "Browser", icon: "globe", closable: true, sub: "Was der Agent gerade im Browser sieht" },
   { id: "job", title: "Prüfpunkte", icon: "check", closable: true, sub: "Schritte, Kosten und Prüfpunkte des Jobs" },
+  { id: "ask", title: "Nebenfrage", icon: "chat", closable: true, sub: "Kurz etwas fragen, ohne dass es im Chat landet" },
 ];
 
 function previewKind(name: string, mediaType?: string): "image" | "pdf" | "html" | "text" | "none" {
@@ -443,8 +444,55 @@ Mittelklick schließt${t.target ? ", Doppelklick zeigt groß an" : ""}`}
         {current?.id === "screen" && <ScreenPanel threadId={props.threadId} screen={props.screen} botScreen={props.botScreen} />}
         {current?.id === "browser" && <BrowserView state={props.browser} />}
         {current?.id === "job" && <JobView job={props.job} checkpoints={props.checkpoints} />}
+        {current?.id === "ask" && <AskView threadId={props.threadId} botName={props.projectName} />}
         {current?.target && <Preview target={current.target} threadId={props.threadId} />}
       </div>
     </>
+  );
+}
+
+/** A side question: the Bot answers from the chat and its knowledge, without tools, and nothing
+ *  of it goes into the chat. The questions stay here until the panel closes. */
+function AskView({ threadId, botName }: { threadId: string; botName: string | null }) {
+  const [items, setItems] = useState<Array<{ q: string; a: string | null; err?: string }>>([]);
+  const [q, setQ] = useState("");
+  const busy = items.some((i) => i.a === null && !i.err);
+  const ask = async () => {
+    const question = q.trim();
+    if (!question || busy) return;
+    setQ("");
+    setItems((l) => [...l, { q: question, a: null }]);
+    try {
+      const r = await post<{ answer: string }>(`/threads/${threadId}/ask`, { question });
+      setItems((l) => l.map((x, i) => (i === l.length - 1 ? { ...x, a: r.answer || "(keine Antwort)" } : x)));
+    } catch (err) {
+      setItems((l) => l.map((x, i) => (i === l.length - 1 ? { ...x, err: err instanceof Error ? err.message : String(err) } : x)));
+    }
+  };
+  return (
+    <div className="panel-view ask-view">
+      {items.length === 0 && (
+        <div className="idle">
+          <Icon name="chat" />
+          <div className="idle-t">Nebenfrage an {botName ?? "den Bot"}</div>
+          <div className="idle-s">Zum Beispiel: Was war nochmal das Ergebnis von vorhin? Die Frage stört die laufende Arbeit nicht und landet nicht im Chat.</div>
+        </div>
+      )}
+      {items.map((it, i) => (
+        <div className="ask-item" key={i}>
+          <div className="ask-q">{it.q}</div>
+          {it.err ? <div className="errline">{it.err}</div> : it.a === null ? <div className="ask-a muted"><span className="spin" /> denkt nach …</div> : <div className="ask-a md"><Markdown text={it.a} className="md" /></div>}
+        </div>
+      ))}
+      <form
+        className="ask-in"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask();
+        }}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Frag ${botName ?? "den Bot"} kurz etwas`} />
+        <button className="send" disabled={!q.trim() || busy} aria-label="Fragen"><Icon name="up" /></button>
+      </form>
+    </div>
   );
 }

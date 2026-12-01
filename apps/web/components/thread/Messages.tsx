@@ -70,7 +70,7 @@ function metaFor(c: ToolCallPart): string {
   return String(v).split("\n")[0]?.slice(0, 120) ?? "";
 }
 
-const Markdown = memo(function Markdown({ text, className }: { text: string; className: string }) {
+export const Markdown = memo(function Markdown({ text, className }: { text: string; className: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => void renderDiagrams(ref.current), [html]);

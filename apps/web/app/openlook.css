@@ -335,3 +335,11 @@ a.workcard-row:hover { background: var(--sunken); }
 .tk-type input:focus { border-color: var(--accent); }
 .tk-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .vault-form { margin-top: 4px; }
+
+/* Side question in the right panel */
+.ask-view { gap: 12px; }
+.ask-item { display: flex; flex-direction: column; gap: 6px; }
+.ask-q { align-self: flex-end; max-width: 86%; padding: 8px 13px; border-radius: 18px; background: var(--me); color: var(--me-ink); font-size: 14px; }
+.ask-a { align-self: flex-start; max-width: 100%; padding: 8px 13px; border-radius: 18px; background: var(--bubble-bot); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.ask-in { position: sticky; bottom: 0; display: flex; align-items: center; gap: 6px; margin-top: auto; padding: 5px 5px 5px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--composer); }
+.ask-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; }

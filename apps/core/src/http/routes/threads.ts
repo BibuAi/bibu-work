@@ -12,6 +12,7 @@ import { checkpointDTO, jobDTO, messageDTO, threadDTO } from "../../services/dto
 import { activeJobs, BudgetBlockedError, cancelJob, editQueued, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
 import { getThread, threadHistory } from "../../agent/threads";
 import { compactIfNeeded } from "../../agent/compact";
+import { runModelStep } from "../../agent/step";
 import { recordUsage } from "../../agent/usage";
 import { resolveModel } from "../../models/registry";
 import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
@@ -179,6 +180,49 @@ threadRoutes.post("/:id/messages", async (c) => {
     if (err instanceof BudgetBlockedError) throw new HTTPException(402, { message: err.message });
     throw err;
   }
+});
+
+/** A quick side question to the chat's Bot: no tools, nothing is stored in the chat. */
+threadRoutes.post("/:id/ask", async (c) => {
+  const u = c.get("user");
+  const thread = await getThread(u.id, c.req.param("id"));
+  if (!thread) notFound("Thread");
+  const { question, botId } = await body(c, z.object({ question: z.string().trim().min(1).max(4000), botId: z.string().optional() }));
+  const bot = (botId ? await getBot(u.id, botId) : null) ?? (thread.projectId ? await getBot(u.id, thread.projectId) : null);
+  const resolved = await resolveModel(u.id, `ask-${thread.id}`, bot?.provider ? { provider: bot.provider, model: bot.model } : { provider: thread.provider, model: thread.model });
+  const bots = await getBots(u.id, thread.botIds);
+  const names = new Map(bots.map((b) => [b.id, b.name]));
+  const recent = (await threadHistory(thread.id))
+    .filter((r) => (r.kind === "chat" && r.role === "user") || r.kind === "say" || r.kind === "summary")
+    .slice(-30)
+    .map((r) => {
+      const who = r.kind === "summary" ? "Zusammenfassung" : r.role === "user" ? u.name : (names.get(r.botId ?? "") ?? "Bot");
+      return `${who}: ${r.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim().slice(0, 1500)}`;
+    });
+  const step = await runModelStep({
+    model: resolved.model,
+    prompt: [
+      {
+        role: "system",
+        content: [
+          `Du bist ${bot?.name ?? "Bibu"}${bot?.label ? ` (${bot.label})` : ""}. ${u.name} stellt dir eine kurze Nebenfrage zum Chat unten. Die Frage und deine Antwort erscheinen nicht im Chat.`,
+          "Antworte knapp und direkt, ohne Werkzeuge. Wenn du etwas nicht aus dem Chat oder deinem Wissen beantworten kannst, sag das.",
+          `Der Chat bisher:\n${recent.join("\n").slice(-30_000) || "(leer)"}`,
+        ].join("\n\n"),
+      },
+      { role: "user", content: [{ type: "text", text: question }] },
+    ],
+    tools: null,
+    signal: AbortSignal.timeout(90_000),
+    maxOutputTokens: 1500,
+    onText: () => undefined,
+    onReasoning: () => undefined,
+    onPartsChanged: () => undefined,
+  });
+  await recordUsage({ userId: u.id, threadId: thread.id, jobId: null, projectId: bot?.id ?? thread.projectId, provider: resolved.provider, model: resolved.modelId, usage: step.usage }).catch(() => undefined);
+  const answer = step.parts.map((p) => (p.type === "text" ? p.text : "")).join("").trim();
+  if (step.error && !answer) throw new HTTPException(502, { message: step.error });
+  return c.json({ answer, bot: bot?.name ?? null });
 });
 
 /** Taking over the browser of a chat: a picture of the page, and the user's clicks and keys. */
