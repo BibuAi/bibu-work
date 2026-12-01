@@ -11,6 +11,7 @@ import { useApp, type Wakeup } from "./AppContext";
 import { Icon } from "./Icon";
 import { Menu, useConfirm, useContextMenu, type MenuItem } from "./ui";
 import { DEFAULT_NOTE, useThreadMenu } from "./useThreadMenu";
+import { SETTINGS_NAV, settingsSection } from "@/lib/settingsNav";
 import { FormDialog, type FormField } from "./FormDialog";
 import { Resizer } from "./Resizer";
 
@@ -119,6 +120,8 @@ export function Sidebar() {
   const tm = useThreadMenu();
   const ctx = useContextMenu();
 
+  const inSettings = pathname.startsWith("/settings");
+  const settingsId = settingsSection(pathname.split("/")[2]);
   const activeId = pathname.startsWith("/t/") ? pathname.slice(3) : null;
   const activeThread = threads.find((t) => t.id === activeId);
   const activeProject = pathname.startsWith("/p/") ? pathname.slice(3) : (activeThread?.projectId ?? null);
@@ -294,6 +297,20 @@ export function Sidebar() {
           <div className="brand-lockup"><BrandMark size={24} /><span className="wordmark"><b>Bibu</b><i>Work</i></span></div>
           <button className="icon-btn" onClick={() => setSideOpen(false)} aria-label="Seitenleiste schließen" title="Seitenleiste schließen"><Icon name="sidebar" /></button>
         </div>
+        {inSettings ? (
+          <div className="side-scroll set-nav-side">
+            <button className="nav-new" onClick={() => navTo("/")}><Icon name="chev" className="back-chev" />Zurück zu den Threads</button>
+            {SETTINGS_NAV.map((g) => (
+              <div key={g.name} className="set-nav-group">
+                <div className="nav-head"><span>{g.name}</span></div>
+                {g.items.map((i) => (
+                  <button key={i.id} className={`nav-new${settingsId === i.id ? " on" : ""}`} onClick={() => navTo(`/settings/${i.id}`)} aria-current={settingsId === i.id ? "page" : undefined}><Icon name={i.icon} />{i.title}</button>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
         <button className={`nav-new${pathname === "/" ? " on" : ""}`} onClick={() => navTo("/")}><Icon name="plus" />Neuer Thread<kbd>Strg N</kbd></button>
         <button className="nav-new" onClick={() => setSearchOpen(true)}><Icon name="search" />Suchen<kbd>Strg K</kbd></button>
         <button className="nav-new" id="moreBtn" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Icon name="more" />Mehr<Icon name="chev" className="more-chev" /></button>
@@ -372,6 +389,8 @@ export function Sidebar() {
           </div>
         </div>
 
+          </>
+        )}
         <div className="side-foot">
           <Menu
             dir="up"

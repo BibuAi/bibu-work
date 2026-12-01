@@ -4,13 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { del, get, patch, post, put } from "@/lib/api";
 import type { Decision, NotificationPrefs, PermissionMode, ProviderId } from "@/lib/types";
 import { useApp } from "./AppContext";
-import Link from "next/link";
 import { Seg, Switch } from "./ui";
 import { MainHead } from "./Shell";
 import { Bot } from "./auth/Bot";
 import { BrandMark } from "./BrandMark";
 import { BIBU_COLORS } from "@/lib/bibu";
-import type { IconName } from "@/lib/icons";
+import { SETTINGS_NAV, settingsSection } from "@/lib/settingsNav";
 import { Icon } from "./Icon";
 import { PolicyEditor, usePolicyRules, type PolicyMap } from "./PolicyEditor";
 import { defaultPasskeyName, deletePasskey, listPasskeys, PasskeyCancelled, passkeysSupported, registerPasskey, renamePasskey, type Passkey } from "@/lib/passkey";
@@ -463,34 +462,15 @@ function SidePane() {
   );
 }
 
-type Section = { id: string; title: string; icon: IconName; sub: string; render: () => React.ReactNode };
-
-const GROUPS: Array<{ name: string; items: Section[] }> = [
-  {
-    name: "Konto",
-    items: [
-      { id: "general", title: "Allgemein", icon: "home", sub: "Dein Konto, der Standard Mode für neue Threads und Memory.", render: () => <GeneralPane /> },
-      { id: "passkeys", title: "Passkeys", icon: "fingerprint", sub: "Anmelden mit Fingerabdruck, Gesicht oder Geräte-PIN statt Passwort.", render: () => <PasskeyPane /> },
-    ],
-  },
-  {
-    name: "Agent",
-    items: [
-      { id: "model", title: "Modell", icon: "sparkles", sub: "Wie sich BibuWork mit dem Modell verbindet. Schlüssel bleiben verschlüsselt im Core und gelangen nie in eine Box.", render: () => <ModelPane /> },
-      { id: "policy", title: "Freigaben", icon: "shield", sub: "Was der Agent einfach tun darf, wofür er fragt und was verboten ist.", render: () => <PolicyPane /> },
-      { id: "notif", title: "Benachrichtigungen", icon: "bell", sub: "Wann und auf welchem Weg sich BibuWork bei dir meldet.", render: () => <NotifPane /> },
-    ],
-  },
-  {
-    name: "App",
-    items: [
-      { id: "look", title: "Darstellung", icon: "canvas", sub: "Bibu, Schrift und Seitenleiste auf diesem Gerät.", render: () => <><BibuPane /><LookPane /><SidePane /></> },
-      { id: "keys", title: "Tastenkürzel", icon: "keys", sub: "Schneller arbeiten mit der Tastatur.", render: () => <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span className="pref-t">{a}</span><span className="kb">{b}</span></div>)}</div> },
-    ],
-  },
-];
-
-const ALIASES: Record<string, string> = { side: "look" };
+const SECTIONS: Record<string, { sub: string; render: () => React.ReactNode }> = {
+  general: { sub: "Dein Konto, der Standard Mode für neue Threads und Memory.", render: () => <GeneralPane /> },
+  passkeys: { sub: "Anmelden mit Fingerabdruck, Gesicht oder Geräte-PIN statt Passwort.", render: () => <PasskeyPane /> },
+  model: { sub: "Wie sich BibuWork mit dem Modell verbindet. Schlüssel bleiben verschlüsselt im Core und gelangen nie in eine Box.", render: () => <ModelPane /> },
+  policy: { sub: "Was der Agent einfach tun darf, wofür er fragt und was verboten ist.", render: () => <PolicyPane /> },
+  notif: { sub: "Wann und auf welchem Weg sich BibuWork bei dir meldet.", render: () => <NotifPane /> },
+  look: { sub: "Bibu, Schrift und Seitenleiste auf diesem Gerät.", render: () => <><BibuPane /><LookPane /><SidePane /></> },
+  keys: { sub: "Schneller arbeiten mit der Tastatur.", render: () => <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span className="pref-t">{a}</span><span className="kb">{b}</span></div>)}</div> },
+};
 
 function BibuPane() {
   const { prefs, setPrefs } = useApp();
@@ -522,37 +502,22 @@ function BibuPane() {
 }
 
 export function SettingsPage({ tab }: { tab: string }) {
-  const id = ALIASES[tab] ?? tab;
-  const all = GROUPS.flatMap((g) => g.items);
-  const current = all.find((s) => s.id === id) ?? all[0]!;
+  const id = settingsSection(tab);
+  const meta = SETTINGS_NAV.flatMap((g) => g.items).find((i) => i.id === id)!;
+  const section = SECTIONS[id]!;
   return (
     <main className="main">
       <MainHead>
         <span className="crumb">Einstellungen</span>
         <span className="sep">/</span>
-        <span className="title">{current.title}</span>
+        <span className="title">{meta.title}</span>
       </MainHead>
       <div className="page">
-        <div className="set-page">
-          <nav className="set-side" aria-label="Bereiche">
-            {GROUPS.map((g) => (
-              <div className="set-group" key={g.name}>
-                <div className="set-group-t">{g.name}</div>
-                {g.items.map((s) => (
-                  <Link key={s.id} href={`/settings/${s.id}`} className={`set-link${s.id === current.id ? " on" : ""}`} aria-current={s.id === current.id ? "page" : undefined}>
-                    <Icon name={s.icon} />
-                    {s.title}
-                  </Link>
-                ))}
-              </div>
-            ))}
-          </nav>
-          <section className="set-content" key={current.id}>
-            <h1 className="set-title">{current.title}</h1>
-            <p className="set-sub">{current.sub}</p>
-            <div className="set-body">{current.render()}</div>
-          </section>
-        </div>
+        <section className="set-page" key={id}>
+          <h1 className="set-title">{meta.title}</h1>
+          <p className="set-sub">{section.sub}</p>
+          <div className="set-body">{section.render()}</div>
+        </section>
       </div>
     </main>
   );
