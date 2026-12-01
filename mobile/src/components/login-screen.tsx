@@ -2,13 +2,15 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import * as WebBrowser from 'expo-web-browser';
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   FadeIn,
   FadeInDown,
   FadeOut,
   LinearTransition,
+  runOnJS,
   SlideInDown,
   useAnimatedKeyboard,
   useAnimatedStyle,
@@ -123,6 +125,16 @@ export function LoginScreen() {
   // The sheet rides on top of the keyboard.
   const lift = useAnimatedStyle(() => ({ transform: [{ translateY: -Math.max(0, keyboard.height.value - insets.bottom) }] }));
 
+  // Swiping the sheet down puts the keyboard away, like a tap next to it.
+  const swipeDown = usePanGesture({
+    activeOffsetY: 10,
+    failOffsetX: [-24, 24],
+    onDeactivate: (e) => {
+      'worklet';
+      if (e.translationY > 20 || e.velocityY > 300) runOnJS(Keyboard.dismiss)();
+    },
+  });
+
   const mood: BibuMood = done ? 'success' : sad ? 'error' : busy ? 'busy' : passwordFocus ? 'password' : 'idle';
   const ink = dark ? '#FFFFFF' : '#16141D';
   const muted = dark ? '#8E8E93' : '#7D7B8A';
@@ -188,7 +200,7 @@ export function LoginScreen() {
 
   return (
     <View style={[s.root, { backgroundColor: dark ? '#000000' : '#FFFFFF' }]}>
-      <View style={[s.hero, { paddingTop: insets.top }]}>
+      <Pressable style={[s.hero, { paddingTop: insets.top }]} onPress={Keyboard.dismiss} accessible={false}>
         <Animated.View entering={FadeIn.duration(500)} style={s.line}>
           <Text style={[s.typed, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit>
             {typed}
@@ -197,8 +209,9 @@ export function LoginScreen() {
             <BibuLogo size={34} mood={mood} />
           </View>
         </Animated.View>
-      </View>
+      </Pressable>
 
+      <GestureDetector gesture={swipeDown}>
       <Animated.View
         // Calm, non-springy motion: a spring here overshoots and makes the sheet bounce.
         entering={SlideInDown.duration(480).easing(Easing.out(Easing.cubic)).delay(120)}
@@ -273,6 +286,7 @@ export function LoginScreen() {
           <Text style={s.serverChange}>ändern</Text>
         </Pressable>
       </Animated.View>
+      </GestureDetector>
     </View>
   );
 }
