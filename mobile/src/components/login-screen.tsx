@@ -1,7 +1,7 @@
 import { GlassView } from 'expo-glass-effect';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   FadeIn,
@@ -18,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BibuLogo } from '@/components/bibu-logo';
+import { BibuLogo, type BibuMood } from '@/components/bibu-logo';
 import { DEFAULT_SERVER, getServer } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { haptic } from '@/lib/haptics';
@@ -63,6 +63,17 @@ export function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [passwordFocus, setPasswordFocus] = useState(false);
+  const [failedAt, setFailedAt] = useState(0);
+  const [done, setDone] = useState(false);
+  const [sad, setSad] = useState(false);
+  useEffect(() => {
+    if (!failedAt) return;
+    setSad(true);
+    const t = setTimeout(() => setSad(false), 1400);
+    return () => clearTimeout(t);
+  }, [failedAt]);
+  const mood: BibuMood = done ? 'success' : sad ? 'error' : busy ? 'busy' : passwordFocus ? 'password' : 'idle';
 
   const shake = useSharedValue(0);
   const press = useSharedValue(1);
@@ -73,6 +84,7 @@ export function LoginScreen() {
 
   const fail = (msg: string) => {
     setError(msg);
+    setFailedAt(Date.now());
     haptic.error();
     shake.value = withSequence(
       withTiming(-12, { duration: 50 }),
@@ -90,8 +102,12 @@ export function LoginScreen() {
     setError(null);
     haptic.tap();
     try {
-      await signIn(server, email, password);
-      haptic.success();
+      // Bibu cheers briefly before the app opens.
+      await signIn(server, email, password, async () => {
+        setDone(true);
+        haptic.success();
+        await new Promise((r) => setTimeout(r, 700));
+      });
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
     } finally {
@@ -107,7 +123,7 @@ export function LoginScreen() {
       scrollEnabled={false}>
       <Animated.View style={[s.inner, lift]}>
         <Animated.View entering={ZoomIn.springify().damping(12).delay(80)} style={s.logo}>
-          <BibuLogo size={112} />
+          <BibuLogo size={112} mood={mood} shadow />
         </Animated.View>
 
         <Animated.Text entering={FadeInDown.delay(220).duration(420)} style={s.title}>
@@ -157,6 +173,8 @@ export function LoginScreen() {
               textContentType="password"
               autoComplete="current-password"
               returnKeyType="go"
+              onFocus={() => setPasswordFocus(true)}
+              onBlur={() => setPasswordFocus(false)}
               onSubmitEditing={submit}
               last
             />

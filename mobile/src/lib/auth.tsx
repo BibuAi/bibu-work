@@ -16,7 +16,8 @@ type AuthState = {
   status: 'loading' | 'signedOut' | 'signedIn';
   me: Me | null;
   server: string;
-  signIn: (server: string, email: string, password: string) => Promise<void>;
+  /** `beforeEnter` runs after the server accepted the login, before the app switches to signed in. */
+  signIn: (server: string, email: string, password: string, beforeEnter?: () => Promise<void>) => Promise<void>;
   signOut: () => Promise<void>;
   refreshMe: () => Promise<void>;
   expired: () => void;
@@ -46,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  const signIn = useCallback(async (url: string, email: string, password: string) => {
+  const signIn = useCallback(async (url: string, email: string, password: string, beforeEnter?: () => Promise<void>) => {
     await setServer(url);
     setServerState(getServer());
     await api('/auth/sign-in/email', { body: { email: email.trim(), password, rememberMe: true } });
@@ -63,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Anmeldung ok, aber der Server erkennt die Sitzung nicht (Cookie wird nicht mitgeschickt).');
       throw e;
     }
+    await beforeEnter?.();
     setStatus('signedIn');
   }, []);
 

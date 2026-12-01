@@ -7,6 +7,7 @@ import { useApp } from "./AppContext";
 import { Dialog, Seg, Switch } from "./ui";
 import { Icon } from "./Icon";
 import { PolicyEditor, usePolicyRules, type PolicyMap } from "./PolicyEditor";
+import { defaultPasskeyName, deletePasskey, listPasskeys, PasskeyCancelled, passkeysSupported, registerPasskey, renamePasskey, type Passkey } from "@/lib/passkey";
 
 type ChatgptStatus = {
   connected: boolean;
@@ -20,6 +21,7 @@ const TABS: Array<[string, string]> = [
   ["model", "Modell"],
   ["notif", "Benachrichtigungen"],
   ["general", "Allgemein"],
+  ["passkeys", "Passkeys"],
   ["policy", "Freigaben"],
   ["look", "Darstellung"],
   ["side", "Seitenleiste"],
@@ -308,6 +310,82 @@ function GeneralPane() {
   );
 }
 
+function PasskeyPane() {
+  const { toast } = useApp();
+  const [list, setList] = useState<Passkey[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const supported = passkeysSupported();
+  const load = useCallback(async () => {
+    try {
+      setList(await listPasskeys());
+    } catch (err) {
+      setList([]);
+      toast(err instanceof Error ? err.message : "Passkeys konnten nicht geladen werden");
+    }
+  }, [toast]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function add() {
+    setBusy(true);
+    try {
+      await registerPasskey(defaultPasskeyName());
+      toast("Passkey gespeichert");
+      await load();
+    } catch (err) {
+      if (!(err instanceof PasskeyCancelled)) toast(err instanceof Error ? err.message : "Passkey fehlgeschlagen");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rename(id: string) {
+    const name = draft.trim();
+    setEditing(null);
+    if (!name) return;
+    await renamePasskey(id, name);
+    await load();
+  }
+
+  return (
+    <>
+      <p className="dlg-sub">Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an, ganz ohne Passwort. Er gilt nur für diese Adresse ({typeof location === "undefined" ? "" : location.host}).</p>
+      <div>
+        {list === null ? null : list.length === 0 ? (
+          <div className="pref"><div className="pref-s">Noch kein Passkey gespeichert.</div></div>
+        ) : (
+          list.map((k) => (
+            <div className="pref" key={k.id}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                {editing === k.id ? (
+                  <input className="input" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => void rename(k.id)} onKeyDown={(e) => { if (e.key === "Enter") void rename(k.id); if (e.key === "Escape") setEditing(null); }} />
+                ) : (
+                  <div className="pref-t">{k.name || "Passkey"}</div>
+                )}
+                <div className="pref-s">
+                  {k.createdAt ? `Angelegt am ${new Date(k.createdAt).toLocaleDateString("de-DE", { dateStyle: "medium" })}` : "Angelegt"}
+                  {k.backedUp ? " · synchronisiert" : " · nur auf diesem Gerät"}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button className="btn ghost sm" onClick={() => { setDraft(k.name ?? ""); setEditing(k.id); }}>Umbenennen</button>
+                <button className="btn danger sm" onClick={async () => { if (!confirm(`Passkey „${k.name || "Passkey"}“ entfernen?`)) return; await deletePasskey(k.id); toast("Passkey entfernt"); await load(); }}>Entfernen</button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+      <div>
+        <button className="btn solid" onClick={add} disabled={busy || !supported}>{busy ? "Warte auf Passkey…" : "Passkey hinzufügen"}</button>
+        {!supported && <p className="pref-s" style={{ marginTop: 8 }}>Dieser Browser oder diese Adresse unterstützt keine Passkeys. Öffne BibuWork über https.</p>}
+      </div>
+    </>
+  );
+}
+
 function PolicyPane() {
   const { me, toast, reloadMe } = useApp();
   const rules = usePolicyRules();
@@ -405,6 +483,7 @@ export function SettingsDialog() {
           {settingsOpen === "model" && <ModelPane />}
           {settingsOpen === "notif" && <NotifPane />}
           {settingsOpen === "general" && <GeneralPane />}
+          {settingsOpen === "passkeys" && <PasskeyPane />}
           {settingsOpen === "policy" && <PolicyPane />}
           {settingsOpen === "look" && <LookPane />}
           {settingsOpen === "side" && <SidePane />}

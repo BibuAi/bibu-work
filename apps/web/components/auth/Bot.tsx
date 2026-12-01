@@ -1,0 +1,321 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+// Bibu, the BibuWork character, as a small 3D scene drawn in flat SVG: a cel shaded ball whose two
+// rounded square eyes sit on its surface. The head turns (yaw/pitch), so the eyes slide over the
+// sphere and foreshorten towards the edge. Every motion runs on springs in one requestAnimationFrame
+// loop that writes straight to the SVG, so React does not re-render per frame.
+// The resting pose matches the flat logo (scripts/make-logo.mjs).
+
+export type BotMood = "idle" | "email" | "password" | "peek" | "busy" | "error" | "success";
+
+type Point = { x: number; y: number };
+
+// Head pose of the logo: looking up and to the right.
+const REST = { yaw: 0.49, pitch: 0.41 };
+// Eye layout in the face's own frame (units of the ball radius): half the distance between the
+// eyes, a slight roll of the pair (right eye a bit higher), eye size and corner radius.
+const EYE_GAP = 0.227;
+const PAIR_ROLL = 0.3;
+const EYE = 0.28;
+const EYE_R = 0.073;
+const TILT = (-8 * Math.PI) / 180;
+const LIMIT = { yaw: 0.78, pitch: 0.66 };
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+class Spring {
+  v = 0;
+  constructor(
+    public x: number,
+    public k = 120,
+    public c = 18,
+  ) {}
+  step(target: number, dt: number) {
+    const a = this.k * (target - this.x) - this.c * this.v;
+    this.v += a * dt;
+    this.x += this.v * dt;
+    return this.x;
+  }
+}
+
+type Vec = [number, number, number];
+
+function rotate([x, y, z]: Vec, yaw: number, pitch: number): Vec {
+  // Screen axes: x right, y down, z towards the viewer. Positive yaw turns the face right,
+  // positive pitch turns it up.
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const x1 = x * cy + z * sy;
+  const z1 = -x * sy + z * cy;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
+}
+
+const norm = (v: Vec): Vec => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** The SVG matrix that maps an eye's local frame (centred, units of the radius) onto the sphere. */
+function eyeMatrix(side: -1 | 1, yaw: number, pitch: number, lid: number, squint: number) {
+  const x = side * EYE_GAP * Math.cos(PAIR_ROLL);
+  const y = -side * EYE_GAP * Math.sin(PAIR_ROLL);
+  const p: Vec = [x, y, Math.sqrt(1 - x * x - y * y)];
+  // Tangent frame at the eye: v points down the sphere, u to the right.
+  const v0 = norm([-p[0] * p[1], 1 - p[1] * p[1], -p[2] * p[1]]);
+  const u0 = cross(v0, p);
+  // Slant of the eyes, like in the logo. It follows the head a little, so they keep hugging the
+  // sphere's curve: upright when Bibu looks straight ahead, mirrored when looking left.
+  const t = TILT * clamp(yaw / REST.yaw, -1.2, 1.2);
+  const ct = Math.cos(t), st = Math.sin(t);
+  const u: Vec = [ct * u0[0] + st * v0[0], ct * u0[1] + st * v0[1], ct * u0[2] + st * v0[2]];
+  const v: Vec = [-st * u0[0] + ct * v0[0], -st * u0[1] + ct * v0[1], -st * u0[2] + ct * v0[2]];
+  const P = rotate(p, yaw, pitch);
+  const U = rotate(u, yaw, pitch);
+  const V = rotate(v, yaw, pitch);
+  const h = lid * (1 - 0.25 * squint);
+  return { m: `matrix(${U[0]} ${U[1]} ${V[0] * h} ${V[1] * h} ${P[0]} ${P[1] + 0.02 * squint})`, z: P[2] };
+}
+
+export function Bot({
+  mood = "idle",
+  lookAt,
+  size = 96,
+  className,
+}: {
+  mood?: BotMood;
+  /** Where Bibu should look while typing, in viewport coordinates. */
+  lookAt?: () => Point | null;
+  size?: number;
+  className?: string;
+}) {
+  const svg = useRef<SVGSVGElement>(null);
+  const body = useRef<SVGGElement>(null);
+  const shadow = useRef<SVGEllipseElement>(null);
+  const eyes = useRef<Array<SVGGElement | null>>([]);
+  const happy = useRef<Array<SVGPathElement | null>>([]);
+  const open = useRef<Array<SVGRectElement | null>>([]);
+  const moodRef = useRef(mood);
+  const lookRef = useRef(lookAt);
+  const kick = useRef<{ kind: "error" | "success" | "boop"; at: number } | null>(null);
+
+  lookRef.current = lookAt;
+  useEffect(() => {
+    const prev = moodRef.current;
+    moodRef.current = mood;
+    if (mood === "error" && prev !== "error") kick.current = { kind: "error", at: performance.now() };
+    if (mood === "success" && prev !== "success") kick.current = { kind: "success", at: performance.now() };
+  }, [mood]);
+
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const yaw = new Spring(REST.yaw, 90, 15);
+    const pitch = new Spring(REST.pitch, 90, 15);
+    const lidL = new Spring(1, 520, 34);
+    const lidR = new Spring(1, 520, 34);
+    const smile = new Spring(0, 160, 20);
+    const hop = new Spring(0, 220, 13);
+    const squash = new Spring(0, 380, 12);
+
+    let pointer: Point | null = null;
+    let pointerAt = 0;
+    const onMove = (e: PointerEvent) => {
+      pointer = { x: e.clientX, y: e.clientY };
+      pointerAt = performance.now();
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+
+    // Idle glances: [yaw, pitch, hold in ms], relative to the resting pose.
+    const glances: Array<[number, number, number]> = [
+      [0, 0, 2600], [-0.75, -0.2, 1400], [0, 0, 2200], [-0.35, -0.62, 1200], [-0.2, -0.25, 900], [0, 0, 3000], [-1.05, -0.4, 1100],
+    ];
+    let glance = 0;
+    let glanceUntil = performance.now() + 2600;
+    let nextBlink = performance.now() + 1800;
+    let blinkAt = -1;
+    let double = false;
+
+    const start = performance.now();
+    let last = start;
+    let raf = 0;
+
+    const aim = (to: Point) => {
+      const r = svg.current?.getBoundingClientRect();
+      if (!r) return null;
+      const dx = to.x - (r.left + r.width / 2);
+      const dy = to.y - (r.top + r.height / 2);
+      const depth = 520;
+      return { yaw: clamp(Math.atan2(dx, depth), -LIMIT.yaw, LIMIT.yaw), pitch: clamp(Math.atan2(-dy, depth), -LIMIT.pitch, LIMIT.pitch) };
+    };
+
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      const t = (now - start) / 1000;
+      const m = moodRef.current;
+
+      // Where to look.
+      let ty = REST.yaw;
+      let tp = REST.pitch;
+      let openL = 1;
+      let openR = 1;
+      let tSmile = 0;
+      if (m === "email" || m === "peek") {
+        const p = lookRef.current?.();
+        const a = p ? aim(p) : null;
+        if (a) ({ yaw: ty, pitch: tp } = a);
+        if (m === "peek") {
+          // Password shown: one eye squeezed shut, the other peeking at the field.
+          openL = 0.12;
+          openR = 0.75;
+        }
+      } else if (m === "password") {
+        // Looks away politely and closes its eyes.
+        ty = -0.62;
+        tp = 0.5;
+        openL = openR = 0.07;
+        tSmile = 0.35;
+      } else if (m === "busy") {
+        ty = 0.25 + 0.32 * Math.sin(t * 2.4);
+        tp = 0.5 + 0.18 * Math.cos(t * 2.4);
+      } else if (m === "success") {
+        ty = 0;
+        tp = 0.12;
+        tSmile = 1;
+      } else if (m === "error") {
+        ty = 0;
+        tp = -0.28;
+        openL = openR = 0.62;
+      } else if (pointer && now - pointerAt < 2600 && !reduce) {
+        const a = aim(pointer);
+        if (a) ({ yaw: ty, pitch: tp } = a);
+      } else if (!reduce) {
+        if (now > glanceUntil) {
+          glance = (glance + 1) % glances.length;
+          glanceUntil = now + (glances[glance]?.[2] ?? 2000);
+        }
+        const [gy, gp] = glances[glance] ?? [0, 0];
+        ty = REST.yaw + gy;
+        tp = REST.pitch + gp;
+      }
+
+      // Error: a quick, decaying head shake. Success: a hop. Boop: a squish.
+      let shake = 0;
+      const k = kick.current;
+      if (k) {
+        const e = (now - k.at) / 1000;
+        if (k.kind === "error") shake = 0.42 * Math.exp(-e * 5) * Math.sin(e * 30);
+        if (e < 0.05 && k.kind !== "error") {
+          hop.v = k.kind === "success" ? -5.2 : -2.6;
+          squash.v = 7;
+        }
+        if (e > 1.2) kick.current = null;
+      }
+
+      // Blinks every few seconds, sometimes twice.
+      if (now > nextBlink && blinkAt < 0) {
+        blinkAt = now;
+        double = Math.random() < 0.18;
+      }
+      let blink = 1;
+      if (blinkAt >= 0) {
+        const e = now - blinkAt;
+        const one = (x: number) => (x < 70 ? 1 - x / 70 : x < 190 ? (x - 70) / 120 : 1);
+        blink = e < 190 ? one(e) : double && e > 260 && e < 450 ? one(e - 260) : 1;
+        if (e > (double ? 450 : 190)) {
+          blinkAt = -1;
+          nextBlink = now + 2400 + Math.random() * 3200;
+        }
+      }
+
+      const Y = yaw.step(ty, dt) + shake;
+      const P = pitch.step(tp, dt);
+      const lL = lidL.step(openL, dt) * blink;
+      const lR = lidR.step(openR, dt) * blink;
+      const s = smile.step(tSmile, dt);
+
+      // Floating: a slow bob, with squash on the way down and a hop that lands with a squish.
+      const float = reduce ? 0 : 0.045 * Math.sin(t * 1.7);
+      const h = hop.step(0, dt);
+      const sq = squash.step(0, dt) * 0.02 + (reduce ? 0 : 0.012 * Math.cos(t * 1.7));
+      const lift = float + Math.min(0, h * 0.35);
+      if (body.current) body.current.setAttribute("transform", `translate(0 ${lift}) translate(0 1) scale(${1 + sq} ${1 - sq}) translate(0 -1)`);
+      if (shadow.current) {
+        const f = 1 + lift * 0.9;
+        shadow.current.setAttribute("rx", String(0.72 * f));
+        shadow.current.setAttribute("ry", String(0.1 * f));
+        shadow.current.setAttribute("opacity", String(0.16 * f));
+      }
+
+      ([-1, 1] as const).forEach((side, i) => {
+        const lid = side === -1 ? lL : lR;
+        const { m: mat, z } = eyeMatrix(side, Y, P, Math.max(0.15, lid), s);
+        eyes.current[i]?.setAttribute("transform", mat);
+        eyes.current[i]?.setAttribute("opacity", z < 0.08 ? "0" : "1");
+        open.current[i]?.setAttribute("opacity", String(1 - s));
+        happy.current[i]?.setAttribute("opacity", String(s));
+      });
+    };
+    raf = requestAnimationFrame(frame);
+
+    const onVisible = () => {
+      cancelAnimationFrame(raf);
+      if (!document.hidden) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("pointermove", onMove);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  return (
+    <svg
+      ref={svg}
+      className={className}
+      width={size}
+      height={size * 1.22}
+      viewBox="-1.25 -1.3 2.5 3.05"
+      role="img"
+      aria-label="Bibu"
+      onPointerDown={() => (kick.current = { kind: "boop", at: performance.now() })}
+      style={{ overflow: "visible", cursor: "pointer", touchAction: "manipulation" }}>
+      <defs>
+        <clipPath id="bibu-ball">
+          <circle r="1" />
+        </clipPath>
+        <radialGradient id="bibu-shadow">
+          <stop offset="0" stopColor="#17131F" />
+          <stop offset="1" stopColor="#17131F" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse ref={shadow} cx="0" cy="1.42" rx="0.72" ry="0.1" fill="url(#bibu-shadow)" opacity="0.16" />
+      <g ref={body}>
+        <g clipPath="url(#bibu-ball)">
+          {/* Cel shading: shadow tone, mid tone shifted towards the light, a soft top light. */}
+          <circle r="1" fill="#0E0B14" />
+          <circle cx="-0.11" cy="-0.13" r="0.97" fill="#1C1727" />
+          <circle cx="-0.3" cy="-0.36" r="0.62" fill="#241E33" />
+          {/* Violet rim light on the shadow side. */}
+          <circle cx="0" cy="0" r="1" fill="none" stroke="#A78BFA" strokeWidth="0.07" strokeOpacity="0.5" strokeDasharray="1.35 4.95" strokeDashoffset="-0.35" strokeLinecap="round" />
+          {([-1, 1] as const).map((side, i) => (
+            <g key={side} ref={(el) => void (eyes.current[i] = el)} transform={eyeMatrix(side, REST.yaw, REST.pitch, 1, 0).m}>
+              <rect ref={(el) => void (open.current[i] = el)} x={-EYE / 2} y={-EYE / 2} width={EYE} height={EYE} rx={EYE_R} fill="#FFFFFF" />
+              <path ref={(el) => void (happy.current[i] = el)} d="M -0.13 0.06 Q 0 -0.14 0.13 0.06" fill="none" stroke="#FFFFFF" strokeWidth="0.075" strokeLinecap="round" opacity="0" />
+            </g>
+          ))}
+        </g>
+        {/* Glossy highlight. */}
+        <ellipse cx="-0.5" cy="-0.56" rx="0.17" ry="0.085" transform="rotate(-38 -0.5 -0.56)" fill="#FFFFFF" opacity="0.8" />
+        <circle cx="-0.27" cy="-0.73" r="0.035" fill="#FFFFFF" opacity="0.65" />
+      </g>
+    </svg>
+  );
+}

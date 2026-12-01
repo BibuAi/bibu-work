@@ -1,5 +1,6 @@
 @import "./prototype.css";
 @import "./glyphs.css";
+@import "./auth.css";
 
 a { color: inherit; }
 .body .md { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
