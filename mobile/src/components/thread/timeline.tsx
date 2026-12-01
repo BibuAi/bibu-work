@@ -17,7 +17,7 @@ import { Markdown } from '@/components/markdown';
 import { AnswerActions, copy, NativeMenu, useThreadActions } from '@/components/thread/actions';
 import { SelectableMarkdown } from '@/components/thread/selectable-text';
 import { authHeaders, fileUrl } from '@/lib/api';
-import { openFile, setPreviewHtml } from '@/lib/files';
+import { openFile, openHtml } from '@/lib/files';
 import { bytes, fmtDuration, toolLabel, toolMeta } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { workOpenDefault } from '@/lib/appearance';
@@ -271,8 +271,7 @@ function HtmlCard({ part }: { part: HtmlPart }) {
     <Pressable
       style={s.file}
       onPress={() => {
-        setPreviewHtml({ title: part.title, html: part.html });
-        router.push('/preview');
+        openHtml(part.title, part.html);
       }}>
       <View style={[s.thumb, s.thumbIcon]}>
         <SymbolView name="rectangle.on.rectangle" size={18} tintColor={C.accent} />

@@ -10,6 +10,7 @@ import { EdgeFade, ROUND, RoundButton, RoundMenu } from '@/components/shell/chro
 import { BibuLogo } from '@/components/bibu-logo';
 import { ApprovalCard } from '@/components/thread/approval-card';
 import { ThreadActionsContext, type ThreadActions } from '@/components/thread/actions';
+import { setAskHandler } from '@/lib/viewer';
 import { Composer, type Attachment, type ComposerHandle } from '@/components/thread/composer';
 import { SelectionContext } from '@/components/thread/selectable-text';
 import { ScreenCard, type ScreenState } from '@/components/thread/screen-card';
@@ -261,6 +262,11 @@ export function ThreadScreen({
   useEffect(() => {
     if (initialDraft) composerRef.current?.setText(initialDraft);
   }, [initialDraft]);
+  // "Dazu fragen" in the file viewer quotes into this chat's composer.
+  useEffect(() => {
+    setAskHandler((t) => composerRef.current?.quote(t));
+    return () => setAskHandler(null);
+  }, []);
   const lastUserText = [...(detail?.messages ?? [])]
     .reverse()
     .find((m) => m.role === 'user' && m.kind !== 'steering')

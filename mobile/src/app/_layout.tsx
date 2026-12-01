@@ -63,15 +63,7 @@ function Root() {
             name="project-form"
             options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, title: 'Projekt' }}
           />
-          <Stack.Screen
-            name="preview"
-            options={{
-              presentation: 'formSheet',
-              sheetAllowedDetents: [0.6, 1],
-              sheetGrabberVisible: true,
-              headerShown: false,
-            }}
-          />
+          <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal', headerShown: false }} />
         </Stack>
       </NavProvider>
     </DataProvider>

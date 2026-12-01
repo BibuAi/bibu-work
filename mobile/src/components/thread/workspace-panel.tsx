@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Chips } from '@/components/list';
 import { api, authHeaders, fileUrl, subscribe } from '@/lib/api';
 import { openFile, openWorkspaceFile } from '@/lib/files';
 import { bytes, relTime, usd } from '@/lib/format';
@@ -24,10 +23,18 @@ import type {
 } from '@/lib/types';
 
 // The right-hand panel of a chat, like the web app's thread panel: files of the box, the terminal,
-// the agent's browser and the job's checkpoints. Swipe left in a chat to open it.
+// the agent's browser and the job's checkpoints. Swipe left in a chat to open it. It starts with an
+// overview; views open as tabs that can be closed again.
 
 type Tab = 'files' | 'terminal' | 'browser' | 'job';
 type Browser = { url: string; title: string; fileId: string | null } | null;
+
+const VIEWS: Record<Tab, { title: string; icon: Parameters<typeof SymbolView>[0]['name']; text: string }> = {
+  files: { title: 'Dateien', icon: 'folder', text: 'Dateien des Chats ansehen und hochladen' },
+  terminal: { title: 'Terminal', icon: 'terminal', text: 'Live Ausgabe der Befehle in der Box' },
+  browser: { title: 'Browser', icon: 'safari', text: 'Was Bibu gerade im Browser sieht' },
+  job: { title: 'Prüfpunkte', icon: 'checklist', text: 'Schritte, Kosten und Prüfpunkte' },
+};
 
 const JOB_LABEL: Record<JobDTO['status'], string> = {
   queued: 'Wartet',
@@ -63,7 +70,20 @@ function Idle({ icon, title, text }: { icon: Parameters<typeof SymbolView>[0]['n
 
 export function WorkspacePanel({ threadId, width }: { threadId: string; width: number }) {
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<Tab>('files');
+  // Like the web panel: nothing open at first, an overview opens views as tabs.
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [tab, setTab] = useState<Tab | null>(null);
+  const openTab = (t: Tab) => {
+    haptic.select();
+    setTabs((l) => (l.includes(t) ? l : [...l, t]));
+    setTab(t);
+  };
+  const closeTab = (t: Tab) => {
+    haptic.soft();
+    const left = tabs.filter((x) => x !== t);
+    setTabs(left);
+    if (tab === t) setTab(left[left.length - 1] ?? null);
+  };
   const [entries, setEntries] = useState<WorkspaceEntry[] | null>(null);
   const [lines, setLines] = useState<TerminalLine[]>([]);
   const [box, setBox] = useState<'running' | 'starting' | 'stopped'>('stopped');
@@ -165,6 +185,15 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
     ]);
 
   const fileCount = entries?.filter((e) => e.type === 'file').length ?? 0;
+  const live = (t: Tab) => (t === 'terminal' ? box === 'running' : t === 'browser' ? Boolean(browser) : t === 'job' ? job?.status === 'running' : false);
+  const status = (t: Tab) =>
+    t === 'files'
+      ? entries === null ? 'Lädt …' : `${fileCount} ${fileCount === 1 ? 'Datei' : 'Dateien'}`
+      : t === 'terminal'
+        ? box === 'running' ? 'Box läuft' : box === 'starting' ? 'Box startet' : 'Box gestoppt'
+        : t === 'browser'
+          ? browser ? browser.title || browser.url : 'Kein Browser aktiv'
+          : job ? `${JOB_LABEL[job.status]} · Schritt ${job.step}` : 'Noch kein Job';
 
   return (
     <View style={[s.root, { width, paddingTop: insets.top + 10 }]}>
@@ -175,18 +204,56 @@ export function WorkspacePanel({ threadId, width }: { threadId: string; width: n
           <Text style={s.boxText}>{box === 'running' ? 'Box läuft' : box === 'starting' ? 'Box startet' : 'Box gestoppt'}</Text>
         </View>
       </View>
-      <View style={{ paddingHorizontal: 16 }}>
-        <Chips
-          value={tab}
-          onChange={setTab}
-          options={[
-            { id: 'files', label: 'Dateien', count: fileCount || undefined },
-            { id: 'terminal', label: 'Terminal' },
-            { id: 'browser', label: 'Browser' },
-            { id: 'job', label: 'Prüfpunkte', count: checkpoints.length || undefined },
-          ]}
-        />
-      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsScroll} contentContainerStyle={s.tabs}>
+        {tabs.map((t) => {
+          const v = VIEWS[t];
+          const on = t === tab;
+          return (
+            <Pressable key={t} onPress={() => {
+                haptic.select();
+                setTab(t);
+              }} style={[s.tab, on && s.tabOn]}>
+              <SymbolView name={v.icon} size={14} tintColor={on ? C.accent : C.secondary} />
+              <Text style={[s.tabText, on && { color: C.label }]}>{v.title}</Text>
+              {live(t) && <View style={s.live} />}
+              <Pressable hitSlop={8} onPress={() => closeTab(t)} accessibilityLabel={`${v.title} schließen`}>
+                <SymbolView name="xmark" size={10} tintColor={C.tertiary} weight="bold" />
+              </Pressable>
+            </Pressable>
+          );
+        })}
+        <Pressable onPress={() => {
+            haptic.select();
+            setTab(null);
+          }} style={[s.tabAdd, tab === null && s.tabOn]} accessibilityLabel="Übersicht">
+          <SymbolView name="plus" size={14} tintColor={C.label} weight="semibold" />
+        </Pressable>
+      </ScrollView>
+
+      {tab === null && (
+        <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + 30 }]}>
+          <View style={s.grid}>
+            {(Object.keys(VIEWS) as Tab[]).map((t) => {
+              const v = VIEWS[t];
+              return (
+                <Pressable key={t} onPress={() => openTab(t)} style={({ pressed }) => [s.tile, tabs.includes(t) && s.tileOpen, pressed && { opacity: 0.8 }]}>
+                  <View style={s.tileIcon}>
+                    <SymbolView name={v.icon} size={18} tintColor={C.accent} />
+                  </View>
+                  <View style={s.tileHead}>
+                    <Text style={s.tileTitle}>{v.title}</Text>
+                    {live(t) && <View style={s.live} />}
+                  </View>
+                  <Text style={s.tileText}>{v.text}</Text>
+                  <Text style={s.tileStatus} numberOfLines={1}>
+                    {status(t)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      )}
 
       {tab === 'files' && (
         <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + 30 }]}>
@@ -403,4 +470,19 @@ const s = StyleSheet.create({
   idle: { alignItems: 'center', gap: 8, paddingVertical: 50, paddingHorizontal: 24 },
   idleTitle: { fontSize: 17, fontWeight: '600', color: C.label },
   idleText: { fontSize: 14, color: C.secondary, textAlign: 'center', lineHeight: 19 },
+  tabsScroll: { flexGrow: 0 },
+  tabs: { paddingHorizontal: 16, gap: 8, alignItems: 'center' },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingLeft: 12, paddingRight: 12, borderRadius: 18, backgroundColor: C.fill },
+  tabOn: { backgroundColor: C.cell, borderWidth: StyleSheet.hairlineWidth, borderColor: C.separator },
+  tabText: { fontSize: 14, fontWeight: '600', color: C.secondary },
+  tabAdd: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fill },
+  live: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.green },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: { width: '48%', flexGrow: 1, backgroundColor: C.cell, borderRadius: 22, borderCurve: 'continuous', padding: 14, gap: 4 },
+  tileOpen: { borderWidth: 1, borderColor: '#0A84FF55' },
+  tileIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0A84FF22', marginBottom: 6 },
+  tileHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tileTitle: { fontSize: 16, fontWeight: '700', color: C.label },
+  tileText: { fontSize: 13, lineHeight: 17, color: C.secondary },
+  tileStatus: { fontSize: 12, color: C.tertiary, marginTop: 6 },
 });
