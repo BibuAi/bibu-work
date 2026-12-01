@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
+import { getServer } from '@/lib/api';
 import { takePreviewHtml } from '@/lib/files';
 import { C } from '@/lib/theme';
 
@@ -9,7 +10,9 @@ const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-sca
 export default function Preview() {
   const p = takePreviewHtml();
   if (!p) return null;
-  const html = /<head[^>]*>/i.test(p.html) ? p.html.replace(/<head[^>]*>/i, (h) => h + VIEWPORT) : VIEWPORT + p.html;
+  // Views from render_html get the Bibu UI kit, like the iframe on the web.
+  const head = `${VIEWPORT}<link rel="stylesheet" href="${getServer()}/bibu-kit.css">`;
+  const html = /<head[^>]*>/i.test(p.html) ? p.html.replace(/<head[^>]*>/i, (h) => h + head) : head + p.html;
   return (
     <View style={s.root}>
       <Text style={s.title} numberOfLines={1}>

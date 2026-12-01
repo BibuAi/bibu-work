@@ -1,10 +1,10 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { ActivityIndicator, useColorScheme, View } from 'react-native';
+import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { BibuLogo } from '@/components/bibu-logo';
+import { LoadingScreen } from '@/components/loading-screen';
 import { LoginScreen } from '@/components/login-screen';
 import { loadTheme, loadWorkOpen } from '@/lib/appearance';
 import '@/lib/background';
@@ -26,13 +26,7 @@ function Root() {
     if (status !== 'loading') SplashScreen.hideAsync();
   }, [status]);
 
-  if (status === 'loading')
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 28, backgroundColor: '#F5F3FF' }}>
-        <BibuLogo size={96} />
-        <ActivityIndicator color="#7C3AED" />
-      </View>
-    );
+  if (status === 'loading') return <LoadingScreen />;
   if (status === 'signedOut') return <LoginScreen />;
 
   return (

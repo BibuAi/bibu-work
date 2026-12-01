@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, type GestureResponderEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, View, type GestureResponderEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 
 /**
- * Pressable with a press highlight that does not use a style function. expo-router's
- * <Link asChild> (used for native context menus) merges props into its child and breaks
- * `style={({ pressed }) => …}`, which made rows lose their layout.
+ * A pressable row with a press highlight. The layout lives on an inner View: expo-router's
+ * <Link asChild> / <Link.Trigger> (used for the native context menus) merges its own props into
+ * the Pressable and dropped the row's style in release builds, so icon and title ended up stacked.
  */
 export function PressRow({
   style,
@@ -29,9 +29,8 @@ export function PressRow({
       onPressOut={(e: GestureResponderEvent) => {
         setPressed(false);
         onPressOut?.(e);
-      }}
-      style={StyleSheet.flatten([style, pressed && pressedStyle])}>
-      {children}
+      }}>
+      <View style={[style, pressed && pressedStyle]}>{children}</View>
     </Pressable>
   );
 }

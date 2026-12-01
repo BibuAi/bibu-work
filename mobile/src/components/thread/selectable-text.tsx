@@ -2,7 +2,8 @@ import * as WebBrowser from 'expo-web-browser';
 import { createContext, memo, use, useRef, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View, type ColorValue, type TextStyle } from 'react-native';
 
-import { parse, type Block } from '@/components/markdown';
+import { Callout, INLINE_MATH, mathText, parse, type Block } from '@/components/markdown';
+import { RichBlock } from '@/components/rich-block';
 import { C, MONO } from '@/lib/theme';
 
 // Agent answers as real, range-selectable text. React Native's <Text selectable> only copies whole
@@ -14,7 +15,9 @@ export const SelectionContext = createContext<(text: string | null) => void>(() 
 
 type Seg = { t: string; style?: TextStyle; url?: string };
 
-const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/;
+// Formulas first, so their _ and * are not read as italics.
+const MARKS = /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_/;
+const INLINE = new RegExp(`(${INLINE_MATH.source}|${MARKS.source})`);
 
 function inlineSegs(text: string, base?: TextStyle): Seg[] {
   const out: Seg[] = [];
@@ -27,7 +30,8 @@ function inlineSegs(text: string, base?: TextStyle): Seg[] {
     }
     if (m.index > 0) out.push({ t: rest.slice(0, m.index), style: base });
     const tok = m[0];
-    if (tok.startsWith('**') || tok.startsWith('__')) out.push(...inlineSegs(tok.slice(2, -2), { ...base, ...s.bold }));
+    if (tok.startsWith('\\(') || tok.startsWith('\\[') || tok.startsWith('$')) out.push({ t: mathText(tok), style: { ...base, ...s.math } });
+    else if (tok.startsWith('**') || tok.startsWith('__')) out.push(...inlineSegs(tok.slice(2, -2), { ...base, ...s.bold }));
     else if (tok.startsWith('`')) out.push({ t: tok.slice(1, -1), style: { ...base, ...s.code } });
     else if (tok.startsWith('[')) {
       const lm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(tok);
@@ -147,6 +151,12 @@ export const SelectableMarkdown = memo(function SelectableMarkdown({ text, muted
     } else if (b.t === 'hr') {
       flush(`f${i}`);
       parts.push(<View key={`h${i}`} style={s.hr} />);
+    } else if (b.t === 'rich') {
+      flush(`f${i}`);
+      parts.push(<RichBlock key={`r${i}`} markdown={b.text} />);
+    } else if (b.t === 'callout') {
+      flush(`f${i}`);
+      parts.push(<Callout key={`b${i}`} block={b} muted={muted} />);
     } else flow.push(b);
   });
   flush('end');
@@ -166,4 +176,5 @@ const s = StyleSheet.create({
   th: { backgroundColor: C.fill },
   td: { minWidth: 90, maxWidth: 220, padding: 8, fontSize: 14, lineHeight: 19 },
   hr: { height: StyleSheet.hairlineWidth, backgroundColor: C.separator },
+  math: { fontFamily: 'Times New Roman', fontSize: 17 },
 });

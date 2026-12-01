@@ -1,11 +1,15 @@
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 
+import { RichBlock } from '@/components/rich-block';
+import { latexToUnicode } from '@/lib/latex';
 import { C, MONO } from '@/lib/theme';
 
-// Small markdown renderer for agent answers: headings, lists, quotes, code blocks, tables
-// and inline bold/italic/code/links. Enough for chat output without a native dependency.
+// Markdown renderer for agent answers: headings, lists, quotes, boxes, code blocks, tables,
+// inline bold/italic/code/links and formulas. Formulas on their own line, charts and diagrams are
+// drawn by the web renderer (RichBlock), so they match the web exactly.
 
 export type Block =
   | { t: 'p'; text: string }
@@ -14,7 +18,33 @@ export type Block =
   | { t: 'list'; ordered: boolean; items: string[] }
   | { t: 'quote'; text: string }
   | { t: 'table'; rows: string[][] }
-  | { t: 'hr' };
+  | { t: 'hr' }
+  // Drawn by the web renderer in a WebView: formulas on their own line, charts, diagrams.
+  | { t: 'rich'; text: string }
+  | { t: 'callout'; kind: CalloutKind; title: string; text: string };
+
+type CalloutKind = 'info' | 'tip' | 'important' | 'warn' | 'ok' | 'danger';
+
+// Quotes that start with a marker become boxes, like on the web: "> [!TIPP] Optionaler Titel".
+const CALLOUTS: Record<string, [CalloutKind, string]> = {
+  NOTE: ['info', 'Hinweis'], HINWEIS: ['info', 'Hinweis'], INFO: ['info', 'Hinweis'],
+  TIP: ['tip', 'Tipp'], TIPP: ['tip', 'Tipp'],
+  IMPORTANT: ['important', 'Wichtig'], WICHTIG: ['important', 'Wichtig'],
+  WARNING: ['warn', 'Achtung'], WARNUNG: ['warn', 'Achtung'], ACHTUNG: ['warn', 'Achtung'],
+  SUCCESS: ['ok', 'Erledigt'], ERFOLG: ['ok', 'Erledigt'], OK: ['ok', 'Erledigt'], FERTIG: ['ok', 'Erledigt'],
+  CAUTION: ['danger', 'Vorsicht'], GEFAHR: ['danger', 'Vorsicht'], VORSICHT: ['danger', 'Vorsicht'],
+};
+
+const CALLOUT_STYLE: Record<CalloutKind, { color: string; icon: SFSymbol }> = {
+  info: { color: '#0A84FF', icon: 'info.circle' },
+  tip: { color: '#30D158', icon: 'lightbulb' },
+  important: { color: '#BF5AF2', icon: 'exclamationmark.triangle' },
+  warn: { color: '#FF9F0A', icon: 'exclamationmark.circle' },
+  ok: { color: '#30D158', icon: 'checkmark.circle' },
+  danger: { color: '#FF453A', icon: 'xmark.octagon' },
+};
+
+const MATH_OPEN = /^\s*(\\\[|\$\$)/;
 
 export function parse(src: string): Block[] {
   const lines = src.replace(/\r\n/g, '\n').split('\n');
@@ -28,7 +58,30 @@ export function parse(src: string): Block[] {
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i] ?? '')) buf.push(lines[i++] ?? '');
       i++;
-      out.push({ t: 'code', lang: fence[1] ?? '', text: buf.join('\n') });
+      const lang = fence[1] ?? '';
+      if (lang === 'chart' || lang === 'mermaid') out.push({ t: 'rich', text: `\`\`\`${lang}\n${buf.join('\n')}\n\`\`\`` });
+      else out.push({ t: 'code', lang, text: buf.join('\n') });
+      continue;
+    }
+    const mathOpen = MATH_OPEN.exec(line);
+    if (mathOpen) {
+      // A formula on its own line(s), up to the closing \] or $$.
+      const close = mathOpen[1] === '$$' ? '$$' : '\\]';
+      const buf: string[] = [];
+      let rest = line.slice(line.indexOf(mathOpen[1]!) + mathOpen[1]!.length);
+      for (;;) {
+        const end = rest.indexOf(close);
+        if (end >= 0) {
+          buf.push(rest.slice(0, end));
+          i++;
+          break;
+        }
+        buf.push(rest);
+        i++;
+        if (i >= lines.length) break;
+        rest = lines[i] ?? '';
+      }
+      out.push({ t: 'rich', text: `$$\n${buf.join('\n').trim()}\n$$` });
       continue;
     }
     if (!line.trim()) {
@@ -64,7 +117,10 @@ export function parse(src: string): Block[] {
     if (/^\s*>/.test(line)) {
       const buf: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i] ?? '')) buf.push((lines[i++] ?? '').replace(/^\s*>\s?/, ''));
-      out.push({ t: 'quote', text: buf.join('\n') });
+      const marker = /^\[!([A-Za-zÄÖÜäöü]+)\][ \t]*(.*)$/.exec(buf[0] ?? '');
+      const def = marker ? CALLOUTS[marker[1]!.toUpperCase()] : undefined;
+      if (marker && def) out.push({ t: 'callout', kind: def[0], title: marker[2]?.trim() || def[1], text: buf.slice(1).join('\n') });
+      else out.push({ t: 'quote', text: buf.join('\n') });
       continue;
     }
     const li = /^\s*([-*+]|\d+[.)])\s+/.exec(line);
@@ -88,7 +144,7 @@ export function parse(src: string): Block[] {
     const buf: string[] = [];
     while (i < lines.length) {
       const l = lines[i] ?? '';
-      if (!l.trim() || /^(#{1,6}\s|\s*```|\s*>|\s*([-*+]|\d+[.)])\s+|\s*\|)/.test(l)) break;
+      if (!l.trim() || /^(#{1,6}\s|\s*```|\s*>|\s*([-*+]|\d+[.)])\s+|\s*\|)/.test(l) || MATH_OPEN.test(l)) break;
       buf.push(l);
       i++;
     }
@@ -97,7 +153,9 @@ export function parse(src: string): Block[] {
   return out;
 }
 
-const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/;
+// Inline formulas (\( \), \[ \] inside a sentence, $…$) come first, so their _ and * are not read
+// as italics. A "$" followed by a space ("5 $ oder 10 $") stays text.
+const INLINE = /(\\\(.+?\\\)|\\\[.+?\\\]|\$[^$\s](?:[^$\n]*?[^$\s\\])?\$|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/;
 
 function inline(text: string, key = 'i'): ReactNode[] {
   const out: ReactNode[] = [];
@@ -112,7 +170,13 @@ function inline(text: string, key = 'i'): ReactNode[] {
     if (m.index > 0) out.push(rest.slice(0, m.index));
     const tok = m[0];
     const k = `${key}-${n++}`;
-    if (tok.startsWith('**') || tok.startsWith('__'))
+    if (tok.startsWith('\\(') || tok.startsWith('\\[') || tok.startsWith('$'))
+      out.push(
+        <Text key={k} style={s.math}>
+          {latexToUnicode(tok.startsWith('$') ? tok.slice(1, -1) : tok.slice(2, -2))}
+        </Text>,
+      );
+    else if (tok.startsWith('**') || tok.startsWith('__'))
       out.push(
         <Text key={k} style={s.bold}>
           {inline(tok.slice(2, -2), k)}
@@ -151,6 +215,31 @@ const HEADING: Record<number, TextStyle> = {
   2: { fontSize: 20, fontWeight: '700' },
   3: { fontSize: 17, fontWeight: '600' },
 };
+
+/** A box from "> [!TIPP]" and friends. */
+export function Callout({ block, muted }: { block: Extract<Block, { t: 'callout' }>; muted?: boolean }) {
+  const st = CALLOUT_STYLE[block.kind];
+  return (
+    <View style={[s.callout, { backgroundColor: `${st.color}1F`, borderColor: `${st.color}40` }]}>
+      <View style={s.calloutHead}>
+        <SymbolView name={st.icon} size={16} tintColor={st.color} weight="semibold" />
+        <Text style={[s.calloutTitle, { color: st.color }]}>{block.title}</Text>
+      </View>
+      {!!block.text.trim() && (
+        <View style={s.calloutBody}>
+          <Markdown text={block.text} muted={muted} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Inline formula tokens recognised by both renderers. */
+export const INLINE_MATH = /\\\(.+?\\\)|\\\[.+?\\\]|\$[^$\s](?:[^$\n]*?[^$\s\\])?\$/;
+
+export function mathText(tok: string): string {
+  return latexToUnicode(tok.startsWith('$') ? tok.slice(1, -1) : tok.slice(2, -2));
+}
 
 export const Markdown = memo(function Markdown({ text, muted }: { text: string; muted?: boolean }) {
   const blocks = parse(text);
@@ -218,6 +307,10 @@ export const Markdown = memo(function Markdown({ text, muted }: { text: string; 
             );
           case 'hr':
             return <View key={i} style={s.hr} />;
+          case 'rich':
+            return <RichBlock key={i} markdown={b.text} />;
+          case 'callout':
+            return <Callout key={i} block={b} muted={muted} />;
         }
       })}
     </View>
@@ -241,4 +334,9 @@ const s = StyleSheet.create({
   th: { backgroundColor: C.fill },
   td: { minWidth: 90, maxWidth: 220, padding: 8, fontSize: 14, lineHeight: 19 },
   hr: { height: StyleSheet.hairlineWidth, backgroundColor: C.separator },
+  math: { fontFamily: 'Times New Roman', fontSize: 17 },
+  callout: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
+  calloutHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  calloutTitle: { fontSize: 15, fontWeight: '600' },
+  calloutBody: { paddingLeft: 23 },
 });

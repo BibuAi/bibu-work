@@ -375,8 +375,11 @@ export function UserBubble({
                 ]
               : []),
           ]}>
-          <Pressable style={s.bubble}>
-            <Text style={s.bubbleText}>{text}</Text>
+          <Pressable>
+            {/* Layout on an inner View: the context menu trigger can drop the Pressable's style. */}
+            <View style={s.bubble}>
+              <Text style={s.bubbleText}>{text}</Text>
+            </View>
           </Pressable>
         </NativeMenu>
       )}

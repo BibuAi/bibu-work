@@ -75,6 +75,8 @@ await (async () => {
   // iOS icon: full bleed, no transparency.
   await sharp(Buffer.from(square)).flatten({ background: LAVENDER }).removeAlpha().png().toFile(img("icon.png"));
   await sharp(Buffer.from(svg(character({ scale: 0.9 })))).resize(512, 512).png().toFile(img("splash-icon.png"));
+  // Dark mode splash: the light ball with dark eyes, like Bibu in the app's dark mode.
+  await sharp(Buffer.from(svg(character({ scale: 0.9, ball: "#EDE9FE", eye: INK })))).resize(512, 512).png().toFile(img("splash-icon-dark.png"));
   // Android adaptive icon: foreground inside the safe zone, lavender background, monochrome silhouette.
   await sharp(Buffer.from(svg(character({ scale: 0.62 })))).resize(512, 512).png().toFile(img("android-icon-foreground.png"));
   await sharp({ create: { width: 512, height: 512, channels: 3, background: LAVENDER } }).png().toFile(img("android-icon-background.png"));

@@ -273,3 +273,27 @@
 .hcard { border-radius: 16px; box-shadow: var(--shadow-1); }
 .hcard-head { height: 40px; background: var(--bg); }
 .hcard-title { font-weight: 600; color: var(--ink); }
+
+/* /embed: answer pieces inside the iPhone app's WebView */
+html:has(.embed), body:has(.embed) { height: auto; overflow: visible; background: transparent; }
+.embed { padding: 2px 2px 6px; }
+.embed .md { display: flex; flex-direction: column; gap: 10px; font-size: 16px; }
+html[data-embed-dark] {
+  color-scheme: dark;
+  --surface: #1C1C1E; --bg: #2C2C2E; --sunken: #2C2C2E; --active: #3A3A3C;
+  --line: #38383A; --line-strong: #48484A;
+  --ink: #F2F2F7; --ink-2: #D1D1D6; --ink-3: #98989F;
+  --accent: #0A84FF; --accent-2: #409CFF; --accent-bg: rgba(10, 132, 255, .16);
+  --shadow-1: none; --shadow-2: none;
+}
+html[data-embed-dark] body { color: var(--ink); }
+html[data-embed-dark] .md .codebox { background: #1C1C1E; }
+html[data-embed-dark] .md .diagram { background: #F7F7F9; }
+html[data-embed-dark] .md .callout { --cb: color-mix(in srgb, var(--c) 16%, transparent); }
+html[data-embed-dark] .md .callout-title { filter: brightness(1.35); }
+/* On phone widths the chart is scaled down, so its labels get larger type to stay readable. */
+.md .bchart { container-type: inline-size; }
+@container (max-width: 520px) {
+  .bchart-svg .ax, .bchart-svg .ax-t { font-size: 18px; }
+  .bchart-svg .lbl { font-size: 19px; }
+}

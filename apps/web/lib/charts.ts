@@ -18,7 +18,6 @@ export type ChartSpec = {
 
 const COLORS = ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"];
 const OTHER = "#B8B6C4";
-const GRID = "#ECECF0";
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const num = (v: number, unit = "") => `${v.toLocaleString("de-DE", { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ""}`;
@@ -81,11 +80,12 @@ function cartesian(spec: ChartSpec): string {
   const xs = scatter ? pts.flat().filter(Boolean).map((p) => p!.x) : [];
   const xTicks = scatter ? niceTicks(Math.min(...xs), Math.max(...xs), 5) : [];
 
-  const tickW = Math.max(...yTicks.map((t) => short(t).length)) * 7 + 14;
+  // Room for tick labels, also when phones show them in larger type.
+  const tickW = Math.max(...yTicks.map((t) => short(t).length)) * 10 + 16;
   const direct = (type === "line" || type === "area") && series.length > 1 && series.length <= 4;
   const W = 640;
   const H = 300;
-  const m = { l: tickW, r: direct ? 96 : 16, t: 14, b: spec.xLabel ? 46 : 30 };
+  const m = { l: tickW, r: direct ? 110 : 16, t: 14, b: spec.xLabel ? 52 : 36 };
   const pw = W - m.l - m.r;
   const ph = H - m.t - m.b;
   const Y = (v: number) => m.t + ph - ((v - yMin) / (yMax - yMin)) * ph;
@@ -96,12 +96,12 @@ function cartesian(spec: ChartSpec): string {
 
   let g = "";
   // Grid and axes, recessive.
-  for (const t of yTicks) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? "#CFCFD8" : GRID}" stroke-width="1"/><text x="${m.l - 8}" y="${Y(t) + 4}" text-anchor="end" class="ax">${esc(short(t))}</text>`;
+  for (const t of yTicks) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" style="stroke:${t === 0 ? "var(--line-strong,#CFCFD8)" : "var(--line,#ECECF0)"}" stroke-width="1"/><text x="${m.l - 8}" y="${Y(t) + 4}" text-anchor="end" class="ax">${esc(short(t))}</text>`;
   if (scatter) {
-    for (const t of xTicks) g += `<text x="${X(t)}" y="${H - m.b + 18}" text-anchor="middle" class="ax">${esc(short(t))}</text>`;
+    for (const t of xTicks) g += `<text x="${X(t)}" y="${H - m.b + 22}" text-anchor="middle" class="ax">${esc(short(t))}</text>`;
   } else {
     const every = Math.max(1, Math.ceil(n / Math.floor(pw / 56)));
-    for (let i = 0; i < n; i += every) g += `<text x="${X(i)}" y="${H - m.b + 18}" text-anchor="middle" class="ax">${esc(label(i).length > 12 ? `${label(i).slice(0, 11)}…` : label(i))}</text>`;
+    for (let i = 0; i < n; i += every) g += `<text x="${X(i)}" y="${H - m.b + 22}" text-anchor="middle" class="ax">${esc(label(i).length > 12 ? `${label(i).slice(0, 11)}…` : label(i))}</text>`;
   }
   if (spec.xLabel) g += `<text x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle" class="ax-t">${esc(spec.xLabel)}</text>`;
 
@@ -131,7 +131,7 @@ function cartesian(spec: ChartSpec): string {
         g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="9" fill="transparent"><title>${esc(`${label(i)} · ${s.name}: ${num(p.y, unit)}`)}</title></circle>`;
       });
       const last = [...pts[si]!].reverse().find(Boolean);
-      if (last) g += `<circle cx="${X(last.x)}" cy="${Y(last.y)}" r="4" fill="${c}" stroke="#fff" stroke-width="2"/>`;
+      if (last) g += `<circle cx="${X(last.x)}" cy="${Y(last.y)}" r="4" fill="${c}" style="stroke:var(--surface,#fff)" stroke-width="2"/>`;
     });
     if (direct) {
       // Name labels at the line ends, nudged apart so they never overlap.
@@ -147,7 +147,7 @@ function cartesian(spec: ChartSpec): string {
     series.forEach((s, si) =>
       pts[si]!.forEach((p) => {
         if (!p) return;
-        g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="5" fill="${COLORS[si]}" stroke="#fff" stroke-width="2"><title>${esc(`${s.name}: ${num(p.x)} · ${num(p.y, unit)}`)}</title></circle>`;
+        g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="5" fill="${COLORS[si]}" style="stroke:var(--surface,#fff)" stroke-width="2"><title>${esc(`${s.name}: ${num(p.x)} · ${num(p.y, unit)}`)}</title></circle>`;
       }),
     );
   }
@@ -180,7 +180,7 @@ function donut(spec: ChartSpec): string {
     const big = a1 - a0 > Math.PI ? 1 : 0;
     const p = (rad: number, a: number) => `${cx + rad * Math.cos(a)},${cy + rad * Math.sin(a)}`;
     const d = it.v / total >= 0.9999 ? `M${cx - R},${cy}A${R},${R} 0 1 1 ${cx + R},${cy}A${R},${R} 0 1 1 ${cx - R},${cy}M${cx - r},${cy}A${r},${r} 0 1 0 ${cx + r},${cy}A${r},${r} 0 1 0 ${cx - r},${cy}Z` : `M${p(R, a0)}A${R},${R} 0 ${big} 1 ${p(R, a1)}L${p(r, a1)}A${r},${r} 0 ${big} 0 ${p(r, a0)}Z`;
-    g += `<path d="${d}" fill="${it.color}" stroke="#fff" stroke-width="2" fill-rule="evenodd"><title>${esc(`${it.name}: ${num(it.v, spec.unit)} (${num((it.v / total) * 100)} %)`)}</title></path>`;
+    g += `<path d="${d}" fill="${it.color}" style="stroke:var(--surface,#fff)" stroke-width="2" fill-rule="evenodd"><title>${esc(`${it.name}: ${num(it.v, spec.unit)} (${num((it.v / total) * 100)} %)`)}</title></path>`;
     a0 = a1;
   }
   g += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" class="tot">${esc(short(total))}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" class="ax">${esc(spec.unit ?? "gesamt")}</text>`;
