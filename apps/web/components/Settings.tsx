@@ -448,6 +448,7 @@ const SECTIONS: Record<string, { sub: string; render: () => React.ReactNode }> =
   notif: { sub: "Wann und auf welchem Weg sich BibuWork bei dir meldet.", render: () => <NotifPane /> },
   vault: { sub: "Logins, die deine Bots im Browser eintragen dürfen. Sie sehen nur den Namen, nie das Passwort. Alles liegt verschlüsselt im Core.", render: () => <VaultPane /> },
   look: { sub: "Bibu und Schrift auf diesem Gerät.", render: () => <><BibuPane /><LookPane /></> },
+  api: { sub: "Zugänge für eigene Skripte und ein Kalender mit allen geplanten Routinen. Ein Token wird nur einmal angezeigt.", render: () => <TokensPane /> },
   keys: { sub: "Schneller arbeiten mit der Tastatur.", render: () => <div>{KEYS.map(([a, b]) => <div className="pref" key={a}><span className="pref-t">{a}</span><span className="kb">{b}</span></div>)}</div> },
 };
 
@@ -557,6 +558,74 @@ function VaultPane() {
         </div>
         <div><button className="btn solid" disabled={busy || !form.name.trim() || !form.secret}>Speichern</button></div>
       </form>
+    </>
+  );
+}
+
+type ApiToken = { id: string; name: string; scope: "api" | "ical"; lastUsedAt: string | null; createdAt: string };
+
+function TokensPane() {
+  const { toast } = useApp();
+  const [list, setList] = useState<ApiToken[] | null>(null);
+  const [fresh, setFresh] = useState<{ token: string; url: string | null; scope: "api" | "ical" } | null>(null);
+  const [name, setName] = useState("");
+  const load = useCallback(() => get<ApiToken[]>("/tokens").then(setList), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const create = async (scope: "api" | "ical") => {
+    try {
+      const r = await post<ApiToken & { token: string; url: string | null }>("/tokens", { name: scope === "ical" ? "Kalender" : name.trim() || "Skript", scope });
+      setFresh({ token: r.token, url: r.url, scope });
+      setName("");
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Anlegen fehlgeschlagen");
+    }
+  };
+  const origin = typeof location !== "undefined" ? location.origin : "";
+  return (
+    <>
+      {fresh && (
+        <div className="conn">
+          <div className="pref-t">{fresh.scope === "ical" ? "Kalender abonnieren" : "Dein neues Token"}</div>
+          <div className="pref-s">{fresh.scope === "ical" ? "Diese Adresse in Apple Kalender, Google Kalender oder Outlook als Abo hinzufügen." : "Kopier es jetzt, es wird nicht noch einmal angezeigt."}</div>
+          <div className="mono-box">{fresh.url ?? fresh.token}</div>
+          <div className="row-gap">
+            <button className="btn solid sm" onClick={() => void navigator.clipboard?.writeText(fresh.url ?? fresh.token).then(() => toast("Kopiert"))}>Kopieren</button>
+            <button className="btn sm" onClick={() => setFresh(null)}>Fertig</button>
+          </div>
+          {fresh.scope === "api" && (
+            <pre className="mono-box">{`curl -X POST ${origin}/api/threads/<chat-id>/messages \\\n  -H "Authorization: Bearer ${fresh.token.slice(0, 14)}…" \\\n  -H "content-type: application/json" \\\n  -d '{"text": "Fass mir die Mails von heute zusammen", "fileIds": []}'`}</pre>
+          )}
+        </div>
+      )}
+      <div>
+        {list === null ? (
+          <div className="pref"><span className="pref-s">Lädt …</span></div>
+        ) : list.length === 0 ? (
+          <div className="pref"><span className="pref-s">Noch keine Zugänge.</span></div>
+        ) : (
+          list.map((t) => (
+            <div className="pref" key={t.id}>
+              <div>
+                <div className="pref-t">{t.name}</div>
+                <div className="pref-s">{t.scope === "ical" ? "Kalender Feed" : "API Token"} · {t.lastUsedAt ? `zuletzt genutzt ${new Date(t.lastUsedAt).toLocaleString("de-DE")}` : "noch nie genutzt"}</div>
+              </div>
+              <button className="icon-btn sm" aria-label="Widerrufen" title="Widerrufen" onClick={() => void del(`/tokens/${t.id}`).then(load)}><Icon name="trash" /></button>
+            </div>
+          ))
+        )}
+      </div>
+      <div className="conn">
+        <div className="pref-t">Neuer Zugang</div>
+        <div className="row-gap">
+          <input className="input" style={{ maxWidth: 260 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, zum Beispiel Heimserver" />
+          <button className="btn solid" onClick={() => void create("api")}>API Token anlegen</button>
+          <button className="btn" onClick={() => void create("ical")}>Kalender Link anlegen</button>
+        </div>
+        <div className="pref-s">Mit einem API Token können Skripte alles, was du in der App kannst: Nachrichten schicken, Chats lesen, Workflows starten. Gib es nicht weiter.</div>
+      </div>
     </>
   );
 }

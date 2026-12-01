@@ -1,11 +1,14 @@
 import { and, desc, eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
+import { withUser } from "../../db";
+import { userForToken } from "../../services/tokens";
+import { routinesCalendar } from "../../automations/ical";
 import { automations, projects, threads, workflowRuns, workflows } from "@bibu/db";
 import { AutomationInput, RunWorkflowInput, WorkflowInput, type AutomationTarget } from "@bibu/shared";
 import { db } from "../../db";
 import { env } from "../../env";
 import { boss, QUEUES } from "../../queue";
-import { encrypt } from "../../crypto";
+import { decrypt, encrypt } from "../../crypto";
 import { body, notFound, router, bad } from "../context";
 import { computeNextRun, newWebhookToken, triggerWebhook, validateCron } from "../../automations/service";
 import { startWorkflow, WorkflowParamError } from "../../automations/workflows";
@@ -118,6 +121,7 @@ function autoDTO(a: AutomationRow) {
     target: a.target,
     createdBy: a.createdBy,
     webhookUrl: a.webhookToken ? `${env.APP_URL}/api/hooks/${a.webhookToken}` : null,
+    webhookSecret: a.kind === "webhook" && a.secretEnc ? decrypt(a.secretEnc) : null,
     nextRunAt: a.nextRunAt?.toISOString() ?? null,
     lastRunAt: a.lastRunAt?.toISOString() ?? null,
     lastError: a.lastError,
@@ -158,6 +162,8 @@ async function prepare(userId: string, input: AutomationInput, existing: Automat
     if (!secretEnc) bad("Passwort für das Postfach fehlt");
   }
   const webhookToken = input.kind === "webhook" ? (existing?.webhookToken ?? newWebhookToken()) : null;
+  // Every webhook gets a secret to sign its calls with.
+  if (input.kind === "webhook" && !secretEnc) secretEnc = encrypt(newWebhookToken());
   const kindChanged = existing && existing.kind !== input.kind;
   return {
     kind: input.kind,
@@ -247,21 +253,33 @@ automationRoutes.post("/test-mail", async (c) => {
   return c.json(await testMailbox(input.config, password));
 });
 
+/** The routines as a calendar to subscribe to (iCal), read with a calendar token. */
+hookRoutes.get("/ical/:file", async (c) => {
+  const token = c.req.param("file").replace(/\.ics$/, "");
+  const u = await userForToken(token, "ical");
+  if (!u) notFound("Kalender");
+  const ics = await withUser(u.id, () => routinesCalendar(u.id));
+  return c.body(ics, 200, { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-store" });
+});
+
 hookRoutes.post("/:token", async (c) => {
+  // The raw body: a signed webhook is checked against exactly these bytes.
+  const raw = await c.req.text();
   let payload: Record<string, unknown> = {};
   const ct = c.req.header("content-type") ?? "";
   try {
-    if (ct.includes("application/json")) payload = (await c.req.json()) as Record<string, unknown>;
-    else if (ct.includes("form")) payload = Object.fromEntries((await c.req.formData()).entries()) as Record<string, unknown>;
-    else {
-      const text = await c.req.text();
-      if (text) payload = { body: text.slice(0, 50_000) };
-    }
+    if (ct.includes("application/json")) payload = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    else if (ct.includes("form")) payload = Object.fromEntries(new URLSearchParams(raw).entries()) as Record<string, unknown>;
+    else if (raw) payload = { body: raw.slice(0, 50_000) };
   } catch {
-    payload = {};
+    payload = { body: raw.slice(0, 50_000) };
   }
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) payload = { body: payload };
-  const ok = await triggerWebhook(c.req.param("token"), payload);
-  if (!ok) notFound("Webhook");
+  const signature = c.req.header("x-bibu-signature") ?? c.req.header("x-hub-signature-256") ?? null;
+  const delivery = c.req.header("x-bibu-delivery") ?? c.req.header("x-github-delivery") ?? c.req.header("idempotency-key") ?? null;
+  const res = await triggerWebhook(c.req.param("token"), payload, { raw, signature, delivery });
+  if (res === "missing") notFound("Webhook");
+  if (res === "unsigned") throw new HTTPException(401, { message: "Signatur fehlt oder stimmt nicht" });
+  if (res === "duplicate") return c.json({ ok: true, duplicate: true }, 200);
   return c.json({ ok: true }, 202);
 });

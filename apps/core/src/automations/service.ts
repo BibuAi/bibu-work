@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { CronExpressionParser } from "cron-parser";
@@ -84,7 +85,10 @@ export async function fireTarget(a: Row, target: AutomationTarget, payload: Reco
     await startWorkflow({ userId: a.userId, workflowId: target.workflowId, params, trigger: a.kind, kind: kindMap[a.kind], notice });
     return;
   }
-  const prompt = `${fillParams(target.prompt, flat)}${Object.keys(payload).length && !target.prompt.includes("{{") ? `\n\nDaten des Auslösers:\n${payloadText(payload)}` : ""}`;
+  const quietNote = target.quiet
+    ? "\n\n(Stiller Lauf: Melde dich nur mit send_message, wenn es etwas Neues oder Wichtiges gibt. Sonst beende deinen Zug ohne Nachricht, dann bleibt der Chat ruhig.)"
+    : "";
+  const prompt = `${fillParams(target.prompt, flat)}${Object.keys(payload).length && !target.prompt.includes("{{") ? `\n\nDaten des Auslösers:\n${payloadText(payload)}` : ""}${quietNote}`;
   await startThreadTask({
     userId: a.userId,
     title: a.name,
@@ -94,6 +98,7 @@ export async function fireTarget(a: Row, target: AutomationTarget, payload: Reco
     threadId: target.threadId,
     kind: kindMap[a.kind],
     noticeText: notice,
+    quiet: target.quiet,
   });
 }
 
@@ -204,9 +209,27 @@ export async function tick(): Promise<void> {
   }
 }
 
-export async function triggerWebhook(token: string, payload: Record<string, unknown>): Promise<boolean> {
+/** A call to a webhook: checked (signature, duplicate delivery), then run. */
+export async function triggerWebhook(
+  token: string,
+  payload: Record<string, unknown>,
+  meta: { raw: string; signature: string | null; delivery: string | null } = { raw: "", signature: null, delivery: null },
+): Promise<"ok" | "missing" | "unsigned" | "duplicate"> {
   const [a] = await sysDb.select().from(automations).where(and(eq(automations.webhookToken, token), eq(automations.kind, "webhook")));
-  if (!a || !a.enabled) return false;
+  if (!a || !a.enabled) return "missing";
+  const secret = decryptOptional(a.secretEnc);
+  if ((a.config as { requireSignature?: boolean }).requireSignature) {
+    if (!secret || !meta.signature) return "unsigned";
+    const want = `sha256=${createHmac("sha256", secret).update(meta.raw).digest("hex")}`;
+    const got = meta.signature.startsWith("sha256=") ? meta.signature : `sha256=${meta.signature}`;
+    if (want.length !== got.length || !timingSafeEqual(Buffer.from(want), Buffer.from(got))) return "unsigned";
+  }
+  if (meta.delivery) {
+    // The same delivery (a retry of the sender) runs only once.
+    const seen = ((a.state as { deliveries?: string[] }).deliveries ?? []).slice(-200);
+    if (seen.includes(meta.delivery)) return "duplicate";
+    await sysDb.update(automations).set({ state: { ...a.state, deliveries: [...seen, meta.delivery] } }).where(eq(automations.id, a.id));
+  }
   await boss.send(QUEUES.automationRun, { automationId: a.id, payload });
-  return true;
+  return "ok";
 }

@@ -63,7 +63,7 @@ export async function startBotTurn(userId: string, threadId: string, botId: stri
   return createJob({ userId, threadId, kind: "chat", title, botId });
 }
 
-export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null; botId?: string | null; replyTo?: string | null }) {
+export async function createJob(opts: { userId: string; threadId: string; kind: JobKind; title: string; workflowRunId?: string | null; botId?: string | null; replyTo?: string | null; quietCleanup?: string[] | null }) {
   await assertNotKilled(opts.userId);
   const ms = await getModelSettings();
   const [j] = await db
@@ -77,6 +77,7 @@ export async function createJob(opts: { userId: string; threadId: string; kind: 
       workflowRunId: opts.workflowRunId ?? null,
       botId: opts.botId ?? null,
       replyTo: opts.replyTo ?? null,
+      quietCleanup: opts.quietCleanup ?? null,
     })
     .returning();
   if (!j) throw new Error("Job konnte nicht angelegt werden");
@@ -373,6 +374,7 @@ export async function startThreadTask(opts: {
   threadId?: string | null;
   kind: JobKind;
   noticeText?: string;
+  quiet?: boolean;
 }) {
   let thread = opts.threadId ? await getThread(opts.userId, opts.threadId) : null;
   if (!thread) {
@@ -385,7 +387,7 @@ export async function startThreadTask(opts: {
     thread = t;
     bus.user(opts.userId, { type: "thread.updated", thread: threadDTO(t) });
   }
-  if (opts.noticeText) await addNotice(opts.userId, thread.id, null, "trigger", opts.noticeText);
+  const notice = opts.noticeText ? await addNotice(opts.userId, thread.id, null, "trigger", opts.noticeText) : null;
   const running = await activeJob(thread.id);
   if (running) {
     const m = await addMessage({ userId: opts.userId, threadId: thread.id, jobId: running.id, role: "user", kind: "steering", parts: [{ type: "text", text: opts.prompt }] });
@@ -393,8 +395,8 @@ export async function startThreadTask(opts: {
     if (running.status === "paused") await resumeJob(opts.userId, running.id).catch(() => undefined);
     return { threadId: thread.id, jobId: running.id };
   }
-  await addMessage({ userId: opts.userId, threadId: thread.id, role: "user", kind: "trigger", parts: [{ type: "text", text: opts.prompt }] });
-  const job = await createJob({ userId: opts.userId, threadId: thread.id, kind: opts.kind, title: opts.title });
+  const trigger = await addMessage({ userId: opts.userId, threadId: thread.id, role: "user", kind: "trigger", parts: [{ type: "text", text: opts.prompt }] });
+  const job = await createJob({ userId: opts.userId, threadId: thread.id, kind: opts.kind, title: opts.title, quietCleanup: opts.quiet ? [trigger.id, ...(notice ? [notice.id] : [])] : null });
   return { threadId: thread.id, jobId: job.id };
 }
 

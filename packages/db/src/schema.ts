@@ -240,6 +240,8 @@ export const jobs = pgTable(
     pauseReason: text("pause_reason"),
     error: text("error"),
     workflowRunId: text("workflow_run_id"),
+    /** A quiet run: these messages (the trigger) go away again when the run had nothing to say. */
+    quietCleanup: jsonb("quiet_cleanup").$type<string[]>(),
     createdAt: createdAt(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -371,6 +373,21 @@ export const memories = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("memories_user_idx").on(t.userId)],
+);
+
+/** Tokens for scripts (the API) and for the calendar feed of the routines. Only a hash is stored. */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    scope: text("scope").$type<"api" | "ical">().notNull().default("api"),
+    tokenHash: text("token_hash").notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("api_tokens_hash_idx").on(t.tokenHash), index("api_tokens_user_idx").on(t.userId)],
 );
 
 /** Logins and secrets the Bots may type into a browser without ever seeing them. */
@@ -660,6 +677,7 @@ export const schema = {
   memories,
   vaultItems,
   browserProfiles,
+  apiTokens,
   workflows,
   workflowRuns,
   automations,

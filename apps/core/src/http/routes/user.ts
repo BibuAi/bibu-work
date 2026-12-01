@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, or, sql as dsql } from "drizzle-orm";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import { env } from "../../env";
 import { deleteVault, listVault, saveVault, vaultDTO } from "../../services/vault";
+import { createToken, deleteToken, listTokens, tokenDTO } from "../../services/tokens";
 import { auditLog, chatgptTokens, jobCheckpoints, jobs, memories, notifications, projects, pushSubscriptions, threads, usage, userSettings } from "@bibu/db";
-import { MemoryInput, PushSubscriptionInput, UserSettingsInput, type UserEvent, VaultInput } from "@bibu/shared";
+import { MemoryInput, PushSubscriptionInput, UserSettingsInput, type UserEvent, VaultInput, ApiTokenInput } from "@bibu/shared";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { encrypt } from "../../crypto";
@@ -130,6 +132,17 @@ userRoutes.delete("/chatgpt/device", async (c) => {
 });
 userRoutes.delete("/chatgpt", async (c) => {
   await disconnectChatgpt(c.get("user").id);
+  return c.json({ ok: true });
+});
+
+userRoutes.get("/tokens", async (c) => c.json((await listTokens(c.get("user").id)).map(tokenDTO)));
+userRoutes.post("/tokens", async (c) => {
+  const input = await body(c, ApiTokenInput);
+  const { row, token } = await createToken(c.get("user").id, input.name, input.scope);
+  return c.json({ ...tokenDTO(row), token, url: input.scope === "ical" ? `${env.APP_URL}/api/hooks/ical/${token}.ics` : null }, 201);
+});
+userRoutes.delete("/tokens/:id", async (c) => {
+  await deleteToken(c.get("user").id, c.req.param("id"));
   return c.json({ ok: true });
 });
 

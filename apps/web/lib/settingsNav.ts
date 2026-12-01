@@ -23,6 +23,7 @@ export const SETTINGS_NAV: Array<{ name: string; items: Array<{ id: string; titl
     items: [
       { id: "look", title: "Darstellung", icon: "canvas" },
       { id: "keys", title: "Tastenkürzel", icon: "keys" },
+      { id: "api", title: "API und Kalender", icon: "link" },
     ],
   },
 ];

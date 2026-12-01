@@ -1,7 +1,8 @@
-import { and, desc, eq, gt } from "drizzle-orm";
-import { inbox, jobs, messages } from "@bibu/db";
+import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { inbox, jobs, messages, threads } from "@bibu/db";
 import type { MessagePart } from "@bibu/shared";
 import { db } from "../db";
+import { bus } from "../bus";
 import { log } from "../log";
 import { getBot, getBots, mentionedBots } from "../services/bots";
 import { activeJobFor, createJob, startBotTurn, startQueued } from "./jobs";
@@ -78,6 +79,23 @@ async function replyToAsker(userId: string, job: typeof jobs.$inferSelect, statu
   await createJob({ userId, threadId, kind: "chat", title: `Antwort von ${from?.name ?? "einem Bot"}`, botId: asker.id });
 }
 
+async function cleanQuietRun(userId: string, job: typeof jobs.$inferSelect): Promise<void> {
+  const said = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.jobId, job.id), eq(messages.kind, "say"))).limit(1);
+  if (said.length) return;
+  const own = await db.select({ id: messages.id }).from(messages).where(eq(messages.jobId, job.id));
+  const ids = [...own.map((m) => m.id), ...(job.quietCleanup ?? [])];
+  if (!ids.length) return;
+  await db.delete(messages).where(and(eq(messages.userId, userId), inArray(messages.id, ids)));
+  for (const id of ids) bus.thread(job.threadId, { type: "message.deleted", messageId: id });
+  // A chat that was only made for this run (and is empty now) goes away as well.
+  const left = await db.select({ id: messages.id }).from(messages).where(eq(messages.threadId, job.threadId)).limit(1);
+  if (!left.length) {
+    await db.delete(threads).where(and(eq(threads.id, job.threadId), eq(threads.userId, userId), eq(threads.kind, "chat")));
+    bus.user(userId, { type: "thread.deleted", threadId: job.threadId });
+  }
+  log.info({ jobId: job.id, removed: ids.length }, "Stiller Lauf ohne Neuigkeiten");
+}
+
 export async function afterTurn(userId: string, jobId: string, status: "paused" | "waiting" | "cancelled" | "done" | "failed"): Promise<void> {
   if (status === "paused" || status === "waiting") return;
   try {
@@ -85,6 +103,8 @@ export async function afterTurn(userId: string, jobId: string, status: "paused" 
     if (!job) return;
     // A Bot that was written to directly (message_bot) answers the Bot that asked.
     await replyToAsker(userId, job, status);
+    // A quiet run (routine) that had nothing to say leaves no trace in the chat.
+    if (status === "done" && job.quietCleanup) await cleanQuietRun(userId, job);
     // Messages that waited for this turn start the next one.
     await startQueued(userId, job);
     // The memory keeps itself up to date every few turns.

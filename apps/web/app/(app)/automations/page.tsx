@@ -22,6 +22,7 @@ type Automation = {
   target: AutomationTarget | null;
   createdBy: "user" | "agent";
   webhookUrl: string | null;
+  webhookSecret?: string | null;
   nextRunAt: string | null;
   lastRunAt: string | null;
   lastError: string | null;
@@ -65,6 +66,7 @@ type Draft = {
   projectId: string | null;
   permissionMode: PermissionMode;
   threadId: string | null;
+  quiet: boolean;
   workflowId: string;
   params: Record<string, string>;
 };
@@ -99,7 +101,7 @@ function Editor({ draft, setDraft, onClose, onSaved, workflows }: { draft: Draft
     const target =
       draft.targetType === "workflow"
         ? { type: "workflow", workflowId: draft.workflowId, params: draft.params }
-        : { type: "thread", prompt: draft.prompt, projectId: draft.projectId, permissionMode: draft.permissionMode, threadId: draft.threadId };
+        : { type: "thread", prompt: draft.prompt, projectId: draft.projectId, permissionMode: draft.permissionMode, threadId: draft.threadId, quiet: draft.quiet };
     const config = { ...c };
     if (draft.kind === "watch_mail" && !config.password) delete config.password;
     return { kind: draft.kind, name: draft.name, enabled: draft.enabled, config, target: draft.kind === "wake" ? undefined : target };
@@ -161,6 +163,15 @@ function Editor({ draft, setDraft, onClose, onSaved, workflows }: { draft: Draft
           </>
         )}
         {draft.kind === "webhook" && <p className="dlg-sub">Nach dem Anlegen bekommst du eine Adresse. Ein POST mit JSON startet die Aufgabe, die Daten stehen dem Agenten zur Verfügung und lassen sich mit {"{{feld}}"} einsetzen.</p>}
+        {draft.kind === "webhook" && (
+          <label className="check-row">
+            <input type="checkbox" checked={Boolean(c.requireSignature)} onChange={(e) => setC({ requireSignature: e.target.checked })} />
+            <span>
+              Nur signierte Aufrufe annehmen
+              <span className="muted small"> · Header X-Bibu-Signature (oder X-Hub-Signature-256 von GitHub) mit sha256= und dem HMAC des Bodys; doppelte Zustellungen (X-Bibu-Delivery, Idempotency-Key) laufen nur einmal</span>
+            </span>
+          </label>
+        )}
         {draft.kind === "watch_mail" && (
           <>
             <p className="dlg-sub">IMAP Postfach. Für Proton Mail die Hydroxide Bridge nutzen (Host der Bridge, Port 1143, ohne TLS, Bridge Passwort).</p>
@@ -233,7 +244,13 @@ function Editor({ draft, setDraft, onClose, onSaved, workflows }: { draft: Draft
                     </select>
                   </label>
                 </div>
-                <div className="ed-row"><span>Mode</span><Seg<PermissionMode> value={draft.permissionMode} options={[["text", "Text"], ["browser", "Browser"], ["full", "Voll"]]} onChange={(v) => setDraft({ ...draft, permissionMode: v })} /></div>
+                <label className="check-row">
+                  <input type="checkbox" checked={draft.quiet} onChange={(e) => setDraft({ ...draft, quiet: e.target.checked })} />
+                  <span>
+                    Still laufen
+                    <span className="muted small"> · der Bot meldet sich nur, wenn es etwas Neues gibt; sonst bleibt der Chat ruhig</span>
+                  </span>
+                </label>
               </>
             ) : (
               <>
@@ -285,6 +302,7 @@ export default function AutomationsPage() {
       projectId: t?.type === "thread" ? t.projectId : null,
       permissionMode: t?.type === "thread" ? t.permissionMode : "text",
       threadId: t?.type === "thread" ? t.threadId : null,
+      quiet: t?.type === "thread" ? Boolean((t as { quiet?: boolean }).quiet) : false,
       workflowId: t?.type === "workflow" ? t.workflowId : "",
       params: t?.type === "workflow" ? t.params : {},
     });
@@ -335,6 +353,9 @@ export default function AutomationsPage() {
               }
               right={
                 <>
+                  {a.webhookSecret && (
+                    <button className="icon-btn sm" title="Geheimnis zum Signieren kopieren" aria-label="Geheimnis kopieren" onClick={() => { void navigator.clipboard?.writeText(a.webhookSecret ?? ""); toast("Geheimnis kopiert"); }}><Icon name="keys" /></button>
+                  )}
                   {a.webhookUrl && (
                     <button className="icon-btn sm" title="Adresse kopieren" aria-label="Adresse kopieren" onClick={() => { void navigator.clipboard?.writeText(a.webhookUrl ?? ""); toast("Adresse kopiert"); }}><Icon name="copy" /></button>
                   )}

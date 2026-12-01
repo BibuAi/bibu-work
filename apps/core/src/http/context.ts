@@ -4,11 +4,13 @@ import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { withUser } from "@bibu/db";
 import { sessionUser, type SessionUser } from "../auth";
+import { userForToken } from "../services/tokens";
 
 export type AppEnv = { Variables: { user: SessionUser } };
 
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
-  const u = await sessionUser(c.req.raw.headers);
+  const bearer = /^Bearer\s+(bibu_pat_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+  const u = bearer ? await userForToken(bearer, "api") : await sessionUser(c.req.raw.headers);
   if (!u) throw new HTTPException(401, { message: "Nicht angemeldet" });
   c.set("user", u);
   await withUser(u.id, () => next());

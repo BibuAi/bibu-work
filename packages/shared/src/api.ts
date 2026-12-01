@@ -158,6 +158,8 @@ export const ThreadTarget = z.object({
   projectId: z.string().nullable().default(null),
   permissionMode: PermissionMode.default("text"),
   threadId: z.string().nullable().default(null),
+  /** Only report when there is something: a run without news leaves no trace in the chat. */
+  quiet: z.boolean().default(false),
 });
 export const WorkflowTarget = z.object({
   type: z.literal("workflow"),
@@ -168,7 +170,10 @@ export const AutomationTarget = z.discriminatedUnion("type", [ThreadTarget, Work
 export type AutomationTarget = z.infer<typeof AutomationTarget>;
 
 export const CronConfig = z.object({ cron: z.string().trim().min(9).max(120), timezone: z.string().default("Europe/Berlin") });
-export const WebhookConfig = z.object({});
+export const WebhookConfig = z.object({
+  /** Only accept calls signed with the webhook's secret (HMAC SHA-256 of the body). */
+  requireSignature: z.boolean().default(false),
+});
 export const WakeConfig = z.object({ at: z.iso.datetime({ offset: true }), threadId: z.string(), note: z.string().max(2000).default("") });
 export const MailWatchConfig = z.object({
   host: z.string().min(1),
@@ -326,3 +331,6 @@ export const BrowserInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("goto"), url: z.string().max(2000) }),
   z.object({ type: z.literal("back") }),
 ]);
+
+export const ApiTokenInput = z.object({ name: z.string().trim().min(1).max(80), scope: z.enum(["api", "ical"]).default("api") });
+export type ApiTokenDTO = { id: string; name: string; scope: "api" | "ical"; lastUsedAt: string | null; createdAt: string };
