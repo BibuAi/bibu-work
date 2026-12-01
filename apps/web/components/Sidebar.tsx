@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrandMark } from "./BrandMark";
 import { BotAvatar, BotStack } from "./BotAvatar";
-import { patch, post } from "@/lib/api";
-import { initials, relTime } from "@/lib/format";
+import { patch } from "@/lib/api";
+import { relTime } from "@/lib/format";
 import type { BotDTO, ThreadDTO } from "@/lib/types";
 import { useApp, type Wakeup } from "./AppContext";
 import { Icon } from "./Icon";
@@ -76,7 +75,7 @@ function Row({ e, active, unread, busy, items, onOpen, onContext }: { e: Entry; 
       : e.t?.preview || (e.kind === "dm" ? e.bot.label || "Schreib eine Nachricht" : e.t.topic || e.members.map((m) => m.name).join(", "));
   const avatar =
     e.kind === "dm" ? (
-      <BotAvatar bot={e.bot} size={38} />
+      <BotAvatar bot={e.bot} size={42} />
     ) : (
       <span className="chat-tile">
         <span className="chat-hash">#</span>
@@ -92,7 +91,8 @@ function Row({ e, active, unread, busy, items, onOpen, onContext }: { e: Entry; 
       <span className="row-main">
         <span className="row-top">
           <span className="row-title">{title}</span>
-          {e.t?.pinned && <Icon name="pin" className="row-pin" />}
+          {e.kind === "dm" && e.bot.label && <span className="row-chip">{e.bot.label}</span>}
+          {(e.kind === "dm" ? e.bot.pinned : e.t?.pinned) && <Icon name="pin" className="row-pin" />}
           <span className="row-time">{e.t && !working ? relTime(e.t.lastActivityAt) : ""}</span>
         </span>
         <span className={`row-sub${working ? " live" : ""}${waiting ? " wait" : ""}`}>
@@ -121,10 +121,10 @@ function Row({ e, active, unread, busy, items, onOpen, onContext }: { e: Entry; 
 }
 
 export function Sidebar() {
-  const { me, threads, bots, jobs, setSideOpen, setSearchOpen, reloadProjects, wakeups, seen } = useApp();
+  const { threads, bots, jobs, setSideOpen, setSearchOpen, reloadProjects, wakeups, seen } = useApp();
   const pathname = usePathname();
   const router = useRouter();
-  const [moreOpen, setMoreOpen] = useState(() => ["/workflows", "/automations", "/extensions", "/monitor"].some((p) => pathname.startsWith(p)));
+  const [tab, setTab] = useState<"all" | "unread">("all");
   const [slOpen, setSlOpen] = useState(false);
   const [bootAt] = useState(() => new Date().toISOString());
   const now = useNow(15_000);
@@ -187,6 +187,12 @@ export function Sidebar() {
     return new Date(t.lastActivityAt).getTime() - base > 1500;
   };
 
+  const waitingEntry = (e: Entry) => e.t?.status === "waiting";
+  const visibleEntries = tab === "unread" ? entries.filter((e) => isUnread(e.t) || waitingEntry(e)) : entries;
+  const needs = visibleEntries.filter(waitingEntry);
+  const rest = visibleEntries.filter((e) => !waitingEntry(e));
+  const unreadCount = entries.filter((e) => isUnread(e.t) && e.t?.id !== activeId).length;
+
   const navTo = (href: string) => {
     router.push(href);
     if (typeof window !== "undefined" && window.innerWidth < 861) setSideOpen(false);
@@ -202,19 +208,15 @@ export function Sidebar() {
   ];
   const hiddenBots = bots.filter((b) => b.hidden);
 
-  const logout = async () => {
-    await post("/auth/sign-out", {});
-    location.href = "/login";
-  };
-
   return (
     <aside className="side" aria-label="Navigation">
       <Resizer cssVar="--side-w" storageKey="bibu.w.side" defaultWidth={280} min={220} keepFree={720} edge="right" label="Breite der Navigation ändern" />
       <div className="side-in">
-        <div className="brand">
-          <div className="brand-lockup"><BrandMark size={24} /><span className="wordmark"><b>Bibu</b><i>Work</i></span></div>
-          <button className="icon-btn" onClick={() => setSideOpen(false)} aria-label="Seitenleiste schließen" title="Seitenleiste schließen"><Icon name="sidebar" /></button>
+        <div className="side-top">
+          <span className="wordmark"><b>Bibu</b><i>Work</i></span>
+          <button className="icon-btn side-x" onClick={() => setSideOpen(false)} aria-label="Liste schließen" title="Liste schließen"><Icon name="x" /></button>
         </div>
+        <div className="side-body">
         {inSettings ? (
           <div className="side-scroll set-nav-side">
             <button className="nav-new" onClick={() => navTo("/")}><Icon name="chev" className="back-chev" />Zurück</button>
@@ -243,30 +245,45 @@ export function Sidebar() {
                 ]}
                 trigger={({ onClick, open }) => (
                   <button className={`side-new${open ? " on" : ""}`} onClick={onClick} aria-label="Neu" title="Neuer Chat oder Bot (Strg N)" aria-haspopup="menu" aria-expanded={open}>
-                    <Icon name="write" />
+                    <Icon name="plus" />
                   </button>
                 )}
               />
             </div>
 
+            <div className="list-tabs" role="tablist" aria-label="Filter">
+              <button role="tab" aria-selected={tab === "all"} className={tab === "all" ? "on" : ""} onClick={() => setTab("all")}>Alle</button>
+              <button role="tab" aria-selected={tab === "unread"} className={tab === "unread" ? "on" : ""} onClick={() => setTab("unread")}>
+                Ungelesen{unreadCount > 0 && <span className="list-n">{unreadCount}</span>}
+              </button>
+            </div>
+
             <div className="side-scroll chat-list">
-              {entries.map((e) => {
+              {needs.length > 0 && (
+                <div className="list-head">
+                  Braucht dich <span className="list-n warn">{needs.length}</span>
+                </div>
+              )}
+              {[...needs, ...rest].map((e, i) => {
                 const t = e.t;
                 const active = Boolean(t && t.id === activeId);
                 const items = e.kind === "dm" ? botMenu(e.bot) : tm.itemsFor(e.t);
                 return (
-                  <Row
-                    key={e.key}
-                    e={e}
-                    active={active}
-                    unread={isUnread(t)}
-                    busy={e.kind === "dm" ? busyBots.has(e.bot.id) : false}
-                    items={items}
-                    onOpen={e.kind === "dm" ? () => void nav.openDM(e.bot) : undefined}
-                    onContext={(ev) => ctx.open(ev, items)}
-                  />
+                  <div key={e.key} className="list-slot">
+                    {needs.length > 0 && i === needs.length && <div className="list-sep" />}
+                    <Row
+                      e={e}
+                      active={active}
+                      unread={isUnread(t)}
+                      busy={e.kind === "dm" ? busyBots.has(e.bot.id) : false}
+                      items={items}
+                      onOpen={e.kind === "dm" ? () => void nav.openDM(e.bot) : undefined}
+                      onContext={(ev) => ctx.open(ev, items)}
+                    />
+                  </div>
                 );
               })}
+              {tab === "unread" && needs.length + rest.length === 0 && <div className="side-empty">Alles gelesen.</div>}
               {hiddenBots.length > 0 && (
                 <Menu
                   align="left"
@@ -276,15 +293,6 @@ export function Sidebar() {
                   )}
                 />
               )}
-            </div>
-
-            <button className="nav-new more-toggle" id="moreBtn" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Icon name="more" />Mehr<Icon name="chev" className="more-chev" /></button>
-            <div className={`nav-more${moreOpen ? " open" : ""}`} inert={!moreOpen}>
-              <div>
-                {([["/workflows", "flow", "Workflows"], ["/automations", "clock", "Automatisierungen"], ["/extensions", "plug", "Erweiterungen"], ["/monitor", "monitor", "Monitor"]] as const).map(([href, icon, label]) => (
-                  <button key={href} className={`nav-new sub${pathname.startsWith(href) ? " on" : ""}`} onClick={() => navTo(href)}><Icon name={icon} />{label}</button>
-                ))}
-              </div>
             </div>
 
             <div className={`wk slim${sleeping.length ? " show" : ""}${slOpen && sleeping.length ? " open" : ""}`}>
@@ -315,31 +323,6 @@ export function Sidebar() {
             </div>
           </>
         )}
-        <div className="side-foot">
-          <Menu
-            dir="up"
-            align="left"
-            className="account-pop"
-            items={[
-              { label: "Einstellungen", icon: "gear", onClick: () => navTo("/settings") },
-              { label: "Nutzung", icon: "chart", onClick: () => navTo("/usage") },
-              { label: "Memory", icon: "brain", onClick: () => navTo("/memory") },
-              { label: "Monitor", icon: "monitor", onClick: () => navTo("/monitor") },
-              ...(me?.user.role === "admin" ? [{ label: "Admin", icon: "shield" as const, onClick: () => navTo("/admin") }] : []),
-              { sep: true },
-              { label: "Abmelden", icon: "logout", danger: true, onClick: () => void logout() },
-            ]}
-            trigger={({ onClick, open }) => (
-              <button className="account" onClick={onClick} aria-haspopup="menu" aria-expanded={open}>
-                <span className="avatar">{initials(me?.user.name ?? "")}</span>
-                <span className="account-text">
-                  <span className="account-name">{me?.user.name ?? "…"}</span>
-                  <span className="account-sub">{me?.user.email ?? ""}</span>
-                </span>
-              </button>
-            )}
-          />
-          <button className={`icon-btn${pathname.startsWith("/settings") ? " on" : ""}`} onClick={() => navTo("/settings")} aria-label="Einstellungen" title="Einstellungen"><Icon name="gear" /></button>
         </div>
       </div>
       {tm.node}

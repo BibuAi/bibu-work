@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useApp } from "./AppContext";
 import { Icon } from "./Icon";
+import { Rail } from "./Rail";
 import { Sidebar } from "./Sidebar";
 import { SearchDialog } from "./SearchDialog";
 import { middleClick, Resizer } from "./Resizer";
@@ -57,6 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
           setPanelOpen(false);
         }}
       />
+      <Rail />
       <Sidebar />
       {children}
       <aside className="panel" aria-label="Seitenleiste">
@@ -80,11 +82,9 @@ export function MainHead({ children, right }: { children?: ReactNode; right?: Re
   const { sideOpen, setSideOpen } = useApp();
   return (
     <header className="head">
-      {!sideOpen && (
-        <button className="icon-btn" onClick={() => setSideOpen(true)} aria-label="Seitenleiste öffnen" title="Seitenleiste öffnen">
-          <Icon name="sidebar" />
-        </button>
-      )}
+      <button className="icon-btn head-side" onClick={() => setSideOpen(!sideOpen)} aria-label={sideOpen ? "Liste schließen" : "Liste öffnen"} title={sideOpen ? "Liste schließen (Strg B)" : "Liste öffnen (Strg B)"}>
+        <Icon name="sidebar" />
+      </button>
       {children}
       <span className="spacer" />
       {right}

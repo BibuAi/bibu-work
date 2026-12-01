@@ -467,7 +467,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
   ];
   if (!visible) return null;
   return (
-    <div className={`msg bot${active ? " active" : ""}`} style={botVars(bot)} onContextMenu={(e) => ctx.open(e, menu)}>
+    <div className={`msg bot${active ? " active" : ""}${group ? " grp" : ""}`} style={botVars(bot)} onContextMenu={(e) => ctx.open(e, menu)}>
       {/* The Bot next to each answer; while the job runs it thinks along. */}
       <AnswerMark active={active} bot={bot} mood={botMood(ms, own, streamingId)} />
       <div className="body">
@@ -660,9 +660,36 @@ export function MessageList({
   const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
   const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused" || job.status === "waiting");
   const shared = { job, files, onOpen, streamingId, autoOpen: autoOpen || allText, threadId, onShowBrowser, bots, group, allText };
+  const at = (g: (typeof groups)[number] | undefined, last = false): string | null => (!g ? null : g.type === "job" ? (last ? g.ms[g.ms.length - 1] : g.ms[0])?.createdAt ?? null : g.m.createdAt);
   return (
     <>
       {groups.map((g, gi) => {
+        // A quiet date line where the chat continues after a while, like a messenger.
+        const start = at(g);
+        const before = at(groups[gi - 1], true);
+        const sep = start && (!before || new Date(start).getTime() - new Date(before).getTime() > 45 * 60_000) ? <DaySep key={`d-${start}`} at={start} /> : null;
+        const node = renderGroup(g, gi);
+        return sep ? [sep, node] : node;
+      })}
+      {typing.map((b) => (
+        <div key={`typing-${b.id}`} className={`msg bot typing${group ? " grp" : ""}`} style={botVars(b)}>
+          <div className="bot-mark" aria-hidden="true">
+            <Bot size={34} eyes={b.eyes} shape={b.shape} accessory={b.accessory} mood="busy" />
+          </div>
+          <div className="body">
+            {group && <div className="bot-name">{b.name}</div>}
+            <div className="bot-bubble typing-bubble" aria-label={`${b.name} schreibt`}>
+              <i />
+              <i />
+              <i />
+            </div>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+
+  function renderGroup(g: (typeof groups)[number], gi: number) {
         if (g.type === "user" && g.m.kind === "summary") return <SummaryRow key={g.m.id} m={g.m} />;
         if (g.type === "user" && g.m.kind === "bot") return <BotNote key={g.m.id} m={g.m} bot={bots.find((b) => b.id === g.m.botId) ?? null} files={files} onOpen={onOpen} />;
         if (g.type === "user") {
@@ -681,22 +708,13 @@ export function MessageList({
           return p && p.type === "notice" ? <NoticeRow key={g.m.id} part={p} bots={bots} /> : null;
         }
         return <JobBlock key={g.ms[0]?.id} jobId={g.jobId} ms={g.ms} onRetry={gi === lastJob && !busy && lastUserText ? () => onRetry(lastUserText) : null} {...shared} />;
-      })}
-      {typing.map((b) => (
-        <div key={`typing-${b.id}`} className="msg bot typing" style={botVars(b)}>
-          <div className="bot-mark" aria-hidden="true">
-            <Bot size={34} eyes={b.eyes} shape={b.shape} accessory={b.accessory} mood="busy" />
-          </div>
-          <div className="body">
-            {group && <div className="bot-name">{b.name}</div>}
-            <div className="bot-bubble typing-bubble" aria-label={`${b.name} schreibt`}>
-              <i />
-              <i />
-              <i />
-            </div>
-          </div>
-        </div>
-      ))}
-    </>
-  );
+  }
+}
+
+function DaySep({ at }: { at: string }) {
+  const d = new Date(at);
+  const today = new Date().toDateString() === d.toDateString();
+  const time = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const day = today ? "Heute" : d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" });
+  return <div className="day-sep">{`${day}, ${time}`}</div>;
 }

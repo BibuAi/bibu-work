@@ -14,9 +14,7 @@ export function Composer(props: {
   attachments: PendingAttachment[];
   onAddFiles: (files: File[]) => void;
   onRemoveAttachment: (key: string) => void;
-  modelLabel: string;
   permission: ReactNode;
-  modelItems: MenuItem[];
   project: ProjectDTO | null;
   projects: ProjectDTO[] | null;
   onProject?: (id: string | null) => void;
@@ -111,51 +109,6 @@ export function Composer(props: {
           ))}
         </div>
       )}
-      <textarea
-        ref={ta}
-        rows={1}
-        value={text}
-        placeholder={props.disabledReason ?? props.placeholder ?? (running ? "Nachricht an den laufenden Job, wird am nächsten Prüfpunkt gelesen" : "Was soll BibuWork erledigen?")}
-        aria-label="Nachricht"
-        disabled={props.disabled}
-        onChange={(e) => {
-          setText(e.target.value);
-          findMention(e.target.value, e.target.selectionStart ?? e.target.value.length);
-        }}
-        onBlur={() => setMention(null)}
-        onKeyDown={(e) => {
-          if (matches.length && mention) {
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const d = e.key === "ArrowDown" ? 1 : -1;
-              setMention({ ...mention, index: (mention.index + d + matches.length) % matches.length });
-              return;
-            }
-            if (e.key === "Enter" || e.key === "Tab") {
-              e.preventDefault();
-              const b = matches[mention.index];
-              if (b) pickMention(b);
-              return;
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setMention(null);
-              return;
-            }
-          }
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void send();
-          }
-        }}
-        onPaste={(e) => {
-          const files = Array.from(e.clipboardData.files);
-          if (files.length) {
-            e.preventDefault();
-            props.onAddFiles(files);
-          }
-        }}
-      />
       <div className="composer-row">
         <input
           ref={fileInput}
@@ -172,13 +125,14 @@ export function Composer(props: {
           dir="up"
           items={[
             { label: "Vom Gerät hochladen", icon: "clip", sub: "Oder Dateien ins Fenster ziehen", onClick: () => fileInput.current?.click() },
+            ...(props.onProjectClick ? [{ label: "Dateien des Bots ansehen", icon: "folder" as const, onClick: () => props.onProjectClick?.() }] : []),
             ...(props.projectFileItems.length ? [{ sep: true as const }, ...props.projectFileItems] : []),
           ]}
           trigger={({ onClick, open }) => (
-            <button className="icon-btn sm" onClick={onClick} aria-haspopup="menu" aria-expanded={open} aria-label="Datei anhängen" title="Datei anhängen"><Icon name="clip" /></button>
+            <button className={`comp-plus${open ? " on" : ""}`} onClick={onClick} aria-haspopup="menu" aria-expanded={open} aria-label="Anhängen" title="Datei anhängen"><Icon name="plus" /></button>
           )}
         />
-        {props.projects && props.onProject ? (
+        {props.projects && props.onProject && (
           <Menu
             dir="up"
             items={[
@@ -189,27 +143,52 @@ export function Composer(props: {
               <button className="proj-chip bot-chip" onClick={onClick} title="Bot wählen"><BotAvatar bot={props.project} size={16} /><span>{props.project?.name ?? "Bot"}</span></button>
             )}
           />
-        ) : (
-          <Menu
-            dir="up"
-            items={props.filesMenuItems}
-            trigger={({ onClick, open }) => (
-              <button className="proj-chip" onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Dateien"><Icon name="folder" /><span>{props.project?.name ?? "Dateien"}</span></button>
-            )}
-          />
         )}
         {props.permission}
-        <span className="spacer" />
-        <Menu
-          dir="up"
-          align="right"
-          items={props.modelItems}
-          trigger={({ onClick, open }) => (
-            <button className="model-btn" onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Modell wählen">
-              <span>{props.modelLabel}</span>
-              <Icon name="chev" />
-            </button>
-          )}
+        <textarea
+          ref={ta}
+          rows={1}
+          value={text}
+          placeholder={props.disabledReason ?? props.placeholder ?? (running ? "Nachricht an den laufenden Job, wird am nächsten Prüfpunkt gelesen" : "Was soll BibuWork erledigen?")}
+          aria-label="Nachricht"
+          disabled={props.disabled}
+          onChange={(e) => {
+            setText(e.target.value);
+            findMention(e.target.value, e.target.selectionStart ?? e.target.value.length);
+          }}
+          onBlur={() => setMention(null)}
+          onKeyDown={(e) => {
+            if (matches.length && mention) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const d = e.key === "ArrowDown" ? 1 : -1;
+                setMention({ ...mention, index: (mention.index + d + matches.length) % matches.length });
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                const b = matches[mention.index];
+                if (b) pickMention(b);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setMention(null);
+                return;
+              }
+            }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.length) {
+              e.preventDefault();
+              props.onAddFiles(files);
+            }
+          }}
         />
         {running && (
           <button className="send pause" onClick={() => props.onControl("pause")} aria-label="Pausieren" title="Am nächsten Prüfpunkt pausieren"><Icon name="pause" /></button>
@@ -218,7 +197,7 @@ export function Composer(props: {
           <button className="send pause" onClick={() => props.onControl("resume")} aria-label="Fortsetzen" title="Fortsetzen"><Icon name="play" /></button>
         )}
         {(running || paused || waiting) && !text.trim() ? (
-          <button className="send" data-mode="stop" onClick={() => props.onControl("cancel")} aria-label="Abbrechen" title="Job abbrechen"><Icon name="stop" /></button>
+          <button className="send" data-mode="stop" onClick={() => props.onControl("cancel")} aria-label="Abbrechen" title="Alle Bots in diesem Chat stoppen"><Icon name="stop" /></button>
         ) : (
           <button className="send" disabled={!canSend} onClick={() => void send()} aria-label="Senden"><Icon name="up" /></button>
         )}

@@ -255,7 +255,6 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
     () => (threadId && working && job?.startedAt ? allThreads.filter((t) => t.kind === "sub" && t.parentThreadId === threadId && t.createdAt >= job.startedAt!) : []),
     [allThreads, threadId, working, job?.startedAt],
   );
-  const subsRunning = subs.filter((s) => s.status === "running" || s.status === "waiting" || s.status === "paused").length;
   // Every Bot that works right now, with what it does.
   const workers = useMemo(() => {
     if (!data) return [];
@@ -392,9 +391,24 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
     >
       <MainHead
         right={
-          <button className="icon-btn" onClick={() => setPanelOpen(!panelOpen)} aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste ein- oder ausblenden">
-            <Icon name="panel" />
-          </button>
+          <>
+            {!isSub && (
+              <Menu
+                align="right"
+                items={modelItems}
+                trigger={({ onClick, open }) => (
+                  <button className={`head-model${open ? " on" : ""}`} onClick={onClick} aria-haspopup="menu" aria-expanded={open} title="Modell wählen">
+                    <Icon name="sparkles" />
+                    <span>{modelLabel}</span>
+                    <Icon name="chev" className="head-chev" />
+                  </button>
+                )}
+              />
+            )}
+            <button className={`icon-btn${panelOpen ? " on" : ""}`} onClick={() => setPanelOpen(!panelOpen)} aria-label="Seitenleiste ein- oder ausblenden" title="Konsole, Dateien und Bildschirm (Strg .)">
+              <Icon name="panel" />
+            </button>
+          </>
         }
       >
         {thread && isSub ? (
@@ -538,33 +552,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               </button>
             </div>
           )}
-          {subs.length > 0 && (
-            <div className="subs-bar">
-              <span className="subs-t">{subsRunning ? `Wartet auf ${subsRunning === 1 ? "einen Subagent" : `${subsRunning} Subagents`}` : "Subagents fertig"}</span>
-              <div className="subs-list">
-                {subs.map((s) => {
-                  const running = s.status === "running" || s.status === "waiting" || s.status === "paused";
-                  return (
-                    <Link key={s.id} className={`sub-chip${running ? " live" : ""}`} href={`/t/${s.id}`} title="Verlauf öffnen">
-                      {running ? <span className="spin" /> : s.status === "error" ? <Icon name="alert" /> : <Icon name="check" />}
-                      <span>{s.title}</span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          {workers.length > 0 && (
-            <div className="bot-statuses" role="status" aria-live="polite">
-              {workers.map((w) => (
-                <div key={w.job.id} className="bot-status" style={botVars(w.bot)}>
-                  <Bot size={24} eyes={w.bot.eyes} shape={w.bot.shape} accessory={w.bot.accessory} mood={botMood(w.ms, w.job, streamingId)} />
-                  <b>{w.bot.name}</b>
-                  <span className="bot-status-t" key={w.text}>{w.text}</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {(workers.length > 0 || subs.length > 0) && <WorkCard workers={workers} subs={subs} streamingId={streamingId} group={group} />}
           {isSub ? (
             <p className="sub-note">Das ist die Arbeit eines Subagents. Er meldet sein Ergebnis an {project?.name ?? "den Bot"} im Chat zurück.</p>
           ) : (
@@ -574,9 +562,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             attachments={attachments}
             onAddFiles={(f) => void addFiles(f)}
             onRemoveAttachment={(k) => setAttachments((a) => a.filter((x) => x.key !== k))}
-            modelLabel={modelLabel}
             permission={mode === "screen" ? <PermissionPicker mode={mode} onChange={(m) => void changeMode(m)} screen={me?.settings.screenAllowed ?? false} threadId={threadId ?? null} /> : null}
-            modelItems={modelItems}
             project={project}
             projects={threadId ? null : bots}
             mentionBots={group ? members : undefined}
@@ -648,6 +634,64 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
       <BotDialog open={Boolean(editBot)} bot={editBot} onClose={() => setEditBot(null)} />
       <ChatBotsDialog open={Boolean(botsFor)} thread={botsFor} onClose={() => setBotsFor(null)} />
     </main>
+  );
+}
+
+type Worker = { job: JobDTO; bot: BotDTO; ms: MessageDTO[]; text: string };
+
+/** Above the chat bar while Bots work: one row per working Bot and per subagent, like a list of
+ *  people you wait for. Collapses to its title. */
+function WorkCard({ workers, subs, streamingId, group }: { workers: Worker[]; subs: ThreadDTO[]; streamingId: string | null; group: boolean }) {
+  const [open, setOpen] = useState(true);
+  const runningSubs = subs.filter((s) => s.status === "running" || s.status === "waiting" || s.status === "paused").length;
+  const doneSubs = subs.length - runningSubs;
+  const title = runningSubs
+    ? `Wartet auf ${runningSubs === 1 ? "einen Subagent" : `${runningSubs} Subagents`}`
+    : subs.length && !workers.length
+      ? "Subagents fertig"
+      : workers.length > 1 || group
+        ? "Warten auf Antworten"
+        : `${workers[0]?.bot.name ?? "Bot"} arbeitet`;
+  const count = subs.length ? `${doneSubs}/${subs.length}` : workers.length > 1 ? String(workers.length) : "";
+  return (
+    <div className={`workcard${open ? " open" : ""}`} role="status" aria-live="polite">
+      <button className="workcard-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="workcard-ring" />
+        <b>{title}</b>
+        <span className="spacer" />
+        {count && <span className="workcard-n">{count}</span>}
+        <Icon name="chev" className="chev" />
+      </button>
+      {open && (
+        <div className="workcard-rows">
+          {workers.map((w) => (
+            <div key={w.job.id} className="workcard-row" style={botVars(w.bot)}>
+              <Bot size={18} eyes={w.bot.eyes} shape={w.bot.shape} accessory={w.bot.accessory} mood={botMood(w.ms, w.job, streamingId)} />
+              <b>{w.bot.name}</b>
+              <span className="workcard-t" key={w.text}>{w.text}</span>
+              <span className={`workcard-st${w.job.status === "waiting" ? " warn" : ""}`}>
+                {w.job.status === "waiting" ? "Wartet auf dich" : w.job.status === "paused" ? "Pausiert" : "In Arbeit"}
+                {w.job.status === "waiting" ? <Icon name="alert" /> : <span className="spin" />}
+              </span>
+            </div>
+          ))}
+          {subs.map((s) => {
+            const running = s.status === "running" || s.status === "waiting" || s.status === "paused";
+            return (
+              <Link key={s.id} className="workcard-row sub" href={`/t/${s.id}`} title="Verlauf öffnen">
+                <Icon name="flow" />
+                <b>{s.title}</b>
+                <span className="workcard-t plain">{s.preview || "Subagent"}</span>
+                <span className={`workcard-st${s.status === "error" ? " err" : running ? "" : " ok"}`}>
+                  {running ? "In Arbeit" : s.status === "error" ? "Fehler" : "Fertig"}
+                  {running ? <span className="spin" /> : s.status === "error" ? <Icon name="alert" /> : <Icon name="check" />}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
