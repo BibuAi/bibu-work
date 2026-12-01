@@ -1,0 +1,40 @@
+# BibuWork split deployment, part 5: the box images the runner starts for each chat.
+# The containers only sleep, so Docker's image cleanup (for example Dokploy's daily one)
+# keeps the images. Independent of the other apps.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-holder: &holder
+  restart: unless-stopped
+  entrypoint: ["sleep", "infinity"]
+  init: true
+  mem_limit: 16m
+  cpus: 0.05
+  pids_limit: 8
+  network_mode: none
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  healthcheck:
+    disable: true
+  logging: *logging
+
+services:
+  box-image:
+    build:
+      context: ../box
+      target: box
+    image: ${BOX_IMAGE:-bibuwork-box:latest}
+    <<: *holder
+
+  box-desktop-image:
+    build:
+      context: ../box
+      target: desktop
+    image: ${BOX_DESKTOP_IMAGE:-bibuwork-box-desktop:latest}
+    profiles: ["screen"]
+    <<: *holder

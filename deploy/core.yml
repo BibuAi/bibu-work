@@ -1,0 +1,137 @@
+# BibuWork split deployment, part 2: migrations and the core API. Needs deploy/base.yml.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardened: &hardened
+  read_only: true
+  user: "1000:1000"
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+
+services:
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: core
+    image: bibuwork-core:latest
+    <<: *hardened
+    restart: "no"
+    command: ["node", "dist/migrate.js"]
+    environment:
+      DATABASE_ADMIN_URL: postgres://${POSTGRES_USER:-bibu}:${POSTGRES_PASSWORD:-bibu}@postgres:5432/${POSTGRES_DB:-bibu}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?DB_OWNER_PASSWORD fehlt}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD fehlt}
+      DB_SYSTEM_PASSWORD: ${DB_SYSTEM_PASSWORD:?DB_SYSTEM_PASSWORD fehlt}
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+    networks: [db]
+    healthcheck:
+      disable: true
+    logging: *logging
+
+  data-init:
+    image: bibuwork-core:latest
+    pull_policy: never
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER"]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    entrypoint: ["sh", "-c", "find /data /egress ! -uid 1000 -exec chown 1000:1000 {} + ; exit 0"]
+    volumes:
+      - bibu-data:/data
+      - egress-config:/egress
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  core:
+    image: bibuwork-core:latest
+    pull_policy: never
+    <<: *hardened
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://bibu_app:${DB_APP_PASSWORD:?DB_APP_PASSWORD fehlt}@postgres:5432/${POSTGRES_DB:-bibu}
+      DATABASE_SYSTEM_URL: postgres://bibu_system:${DB_SYSTEM_PASSWORD:?DB_SYSTEM_PASSWORD fehlt}@postgres:5432/${POSTGRES_DB:-bibu}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET fehlt}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?RUNNER_TOKEN fehlt}
+      DATA_DIR: /data
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-}
+      DEFAULT_MODEL_ANTHROPIC: ${DEFAULT_MODEL_ANTHROPIC:-claude-opus-5-5}
+      DEFAULT_MODEL_OPENAI: ${DEFAULT_MODEL_OPENAI:-gpt-4o-mini}
+      DEFAULT_MODEL_CHATGPT: ${DEFAULT_MODEL_CHATGPT:-}
+      CHATGPT_AUTH_ISSUER: ${CHATGPT_AUTH_ISSUER:-https://auth.openai.com}
+      CHATGPT_CLIENT_ID: ${CHATGPT_CLIENT_ID:-app_EMoamEEZ73f0CkXaXp7hrann}
+      CHATGPT_BASE_URL: ${CHATGPT_BASE_URL:-https://chatgpt.com/backend-api/codex}
+      CHATGPT_CLIENT_VERSION: ${CHATGPT_CLIENT_VERSION:-0.169.0}
+      FIRECRAWL_API_URL: ${FIRECRAWL_API_URL:-http://firecrawl-api:3002}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SKILLS_API_URL: ${SKILLS_API_URL:-https://skills.sh}
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL:-https://registry.modelcontextprotocol.io}
+      BROWSERLESS_URL: ${BROWSERLESS_URL:-ws://browserless:3000}
+      BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN:-bibu-browserless}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@localhost}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-BibuWork <bibu@localhost>}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+    volumes:
+      - bibu-data:/data
+    ports:
+      - "${CORE_RUNNER_BIND:-127.0.0.1}:${CORE_RUNNER_PORT:-4001}:4001"
+    cpus: ${CORE_CPUS:-2}
+    mem_limit: ${CORE_MEMORY:-2g}
+    pids_limit: 512
+    networks: [db, app, tools, boxapi, core-out]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      data-init:
+        condition: service_completed_successfully
+    logging: *logging
+
+networks:
+  db:
+    name: bibu-db
+    external: true
+  app:
+    name: bibu-app
+    external: true
+  tools:
+    name: bibu-tools
+    external: true
+  boxapi:
+    name: bibu-boxapi
+    external: true
+  core-out:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.214}.8.0/24
+
+volumes:
+  bibu-data:
+    name: ${BIBU_DATA_VOLUME:-bibuwork-data}
+  egress-config:
+    name: ${EGRESS_VOLUME:-bibuwork-egress-config}

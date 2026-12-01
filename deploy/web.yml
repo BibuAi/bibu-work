@@ -1,0 +1,42 @@
+# BibuWork split deployment, part 3: the web app. Needs deploy/base.yml (network bibu-app)
+# and reaches the core over it. Put the public domains on this app.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: web
+    image: bibuwork-web:latest
+    read_only: true
+    user: "1000:1000"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      CORE_URL: http://core:4000
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /app/apps/web/.next/cache:size=256m,uid=1000,gid=1000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 256
+    networks: [app, edge]
+    logging: *logging
+
+networks:
+  app:
+    name: bibu-app
+    external: true
+  edge:
+    ipam:
+      config:
+        - subnet: ${BIBU_NET_PREFIX:-10.214}.7.0/24
