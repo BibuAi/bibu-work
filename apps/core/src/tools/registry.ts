@@ -6,7 +6,7 @@ import { webFetchTool, webSearchTool } from "./builtin/web";
 import { browserTool } from "./builtin/browser";
 import { exportDocxTool, renderHtmlTool } from "./builtin/output";
 import { rememberTool, requestModeTool, scheduleWakeupTool } from "./builtin/agent";
-import { listBotsTool, messageBotTool } from "./builtin/bots";
+import { listBotsTool, messageBotTool, updateBotTool } from "./builtin/bots";
 import { sendEmailTool } from "./builtin/mail";
 import { screenTool } from "./builtin/screen";
 import { readSkillFileTool, useSkillTool } from "./builtin/skills";
@@ -28,6 +28,7 @@ export const builtinTools: ToolDef[] = [
   scheduleWakeupTool,
   listBotsTool,
   messageBotTool,
+  updateBotTool,
   requestModeTool,
   sendEmailTool,
   browserTool,

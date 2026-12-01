@@ -55,7 +55,7 @@ export default function NewChat() {
   return (
     <>
       <Stack.Screen options={{ title: editing ? 'Bots im Chat' : 'Neuer Chat' }} />
-      <ScrollView style={s.root} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         {!editing && (
           <>
             <Text style={s.head}>Name (optional)</Text>

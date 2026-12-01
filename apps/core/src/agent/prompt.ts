@@ -60,6 +60,7 @@ export async function buildSystemPrompt(opts: {
     "Dein Ordner ist /workspace. Dateipfade für Werkzeuge sind relativ dazu. Er bleibt über alle deine Chats erhalten.",
   ];
   if (project.instructions.trim()) lines.push("", "Deine Aufgabe und Regeln (vom Nutzer festgelegt):", project.instructions.trim());
+  if (opts.tools.has("update_bot")) lines.push("", "Dein Profil (Name, Rolle, Aufgabe und Regeln, Farbe, Augen) änderst du selbst mit update_bot, wenn der Nutzer das möchte oder sich deine Aufgabe dauerhaft ändert. Sag kurz, was du geändert hast.");
   const others = opts.members.filter((m) => m.id !== bot.id);
   if (thread.kind === "quick") lines.push("", "Das ist ein Schnellchat: eine kurze Frage zwischendurch. Antworte direkt und knapp, ohne lange Vorarbeit.");
   if (others.length) {

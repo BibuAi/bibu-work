@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { inbox, jobs, threads } from "@bibu/db";
+import { inbox, jobs, projects, threads } from "@bibu/db";
+import { bus } from "../../bus";
+import { threadDTO } from "../../services/dto";
 import { db } from "../../db";
 import { defineTool } from "../types";
 import { dmFor, getBot, listBots, matchBot } from "../../services/bots";
@@ -69,5 +71,66 @@ export const messageBotTool = defineTool({
       replyTo: from ? `${ctx.threadId}:${from.id}` : null,
     });
     return { output: `${target.name} hat die Aufgabe bekommen und arbeitet daran. Die Antwort kommt hier als Nachricht an, sobald er fertig ist. Du musst nicht warten.`, summary: `an ${target.name}` };
+  },
+});
+
+const COLORS = ["ink", "blue", "lila", "mint", "coral", "sun"] as const;
+const EYES = ["square", "round", "happy", "wide", "sleepy"] as const;
+
+export const updateBotTool = defineTool({
+  name: "update_bot",
+  category: "core",
+  description:
+    "Ändert dein eigenes Profil: Name, Rolle (kurze Beschreibung), Aufgabe und Regeln (deine dauerhaften Anweisungen), Farbe oder Augenform. Nutze es, wenn der Nutzer das möchte oder deine Aufgabe sich dauerhaft ändert. Aufgabe ersetzt die bisherigen Anweisungen vollständig, übernimm also, was bleiben soll. Der Haupt-Bot kann mit bot auch einen anderen Bot ändern. Farben: ink (schwarz), blue, lila, mint, coral, sun (gelb). Augen: square (eckig), round (rund), happy (oval), wide (breit), sleepy (müde).",
+  schema: z.object({
+    bot: z.string().optional().describe("Name eines anderen Bots, nur für den Haupt-Bot"),
+    name: z.string().trim().min(1).max(120).optional(),
+    label: z.string().trim().max(60).optional(),
+    instructions: z.string().max(20_000).optional(),
+    color: z.enum(COLORS).optional(),
+    eyes: z.enum(EYES).optional(),
+  }),
+  label: (i) => [i.name && `Name ${i.name}`, i.label !== undefined && "Rolle", i.instructions !== undefined && "Aufgabe", i.color && "Farbe", i.eyes && "Augen"].filter(Boolean).join(", ") || "Profil",
+  async execute(input, ctx) {
+    const self = ctx.botId ? await getBot(ctx.userId, ctx.botId) : null;
+    let target = self;
+    if (input.bot) {
+      const other = matchBot(await listBots(ctx.userId), input.bot.replace(/^@/, ""));
+      if (!other) return { output: `Keinen Bot „${input.bot}“ gefunden.`, isError: true };
+      if (other.id !== self?.id && !self?.primary) return { output: "Nur der Haupt-Bot kann andere Bots ändern. Schick dem Bot stattdessen eine Nachricht mit message_bot.", isError: true };
+      target = other;
+    }
+    if (!target) return { output: "Kein Bot gefunden.", isError: true };
+    const patch: Partial<typeof projects.$inferInsert> = {};
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.label !== undefined) patch.label = input.label;
+    if (input.instructions !== undefined) patch.instructions = input.instructions;
+    if (input.color !== undefined) patch.color = input.color;
+    if (input.eyes !== undefined) patch.eyes = input.eyes;
+    if (!Object.keys(patch).length) return { output: "Nichts zu ändern angegeben.", isError: true };
+    const [updated] = await db
+      .update(projects)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(projects.id, target.id), eq(projects.userId, ctx.userId)))
+      .returning();
+    if (!updated) return { output: "Speichern fehlgeschlagen.", isError: true };
+    // The private chat carries the Bot's name as its title.
+    if (input.name && input.name !== target.name) {
+      const renamed = await db
+        .update(threads)
+        .set({ title: input.name })
+        .where(and(eq(threads.userId, ctx.userId), eq(threads.projectId, target.id), eq(threads.kind, "dm"), eq(threads.title, target.name)))
+        .returning();
+      for (const t of renamed) {
+        bus.user(ctx.userId, { type: "thread.updated", thread: threadDTO(t) });
+        bus.thread(t.id, { type: "thread.updated", thread: threadDTO(t) });
+      }
+    }
+    bus.user(ctx.userId, { type: "projects.changed" });
+    bus.user(ctx.userId, { type: "bots.changed" });
+    const what = Object.keys(patch)
+      .map((k) => ({ name: "Name", label: "Rolle", instructions: "Aufgabe", color: "Farbe", eyes: "Augen" })[k])
+      .join(", ");
+    return { output: `Gespeichert für ${updated.name}: ${what}. Gilt ab dem nächsten Schritt.`, summary: what };
   },
 });

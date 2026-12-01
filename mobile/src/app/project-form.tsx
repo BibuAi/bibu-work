@@ -1,26 +1,7 @@
-import {
-  Button,
-  Form,
-  Host,
-  Section,
-  Text,
-  TextField,
-  Toggle,
-  useNativeState,
-} from '@expo/ui/swift-ui';
-import {
-  buttonStyle,
-  controlSize,
-  disabled,
-  frame,
-  lineLimit,
-  listRowBackground,
-  textInputAutocapitalization,
-  tint,
-} from '@expo/ui/swift-ui/modifiers';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text as RNText, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { BibuLogo } from '@/components/bibu-logo';
 import { BotFace } from '@/components/bot-face';
@@ -33,16 +14,13 @@ import { C } from '@/lib/theme';
 import type { BotDTO, ThreadDTO } from '@/lib/types';
 
 // Sheet to create a Bot, or edit one when `id` is given: face (colour, eyes), name, role and job.
-// Same fields as the web dialog.
+// Same fields as the web dialog. Bots can change these themselves too (tool update_bot).
 export default function BotForm() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { bots, reload } = useData();
   const { openThread } = useNav();
   const existing = id ? bots.find((p) => p.id === id) : undefined;
   const used = new Set(bots.map((b) => b.color));
-  const nameState = useNativeState(existing?.name ?? '');
-  const labelState = useNativeState(existing?.label ?? '');
-  const instrState = useNativeState(existing?.instructions ?? '');
   const [name, setName] = useState(existing?.name ?? '');
   const [label, setLabel] = useState(existing?.label ?? '');
   const [instructions, setInstructions] = useState(existing?.instructions ?? '');
@@ -80,9 +58,18 @@ export default function BotForm() {
   return (
     <>
       <Stack.Screen options={{ title: existing ? 'Bot bearbeiten' : 'Neuer Bot' }} />
-      <View style={s.face}>
-        <BibuLogo size={78} color={color} eyes={eyes} mood={busy ? 'busy' : 'idle'} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pickRow}>
+      <ScrollView
+        style={s.root}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={s.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive">
+        <View style={s.face}>
+          <BibuLogo size={88} color={color} eyes={eyes} mood={busy ? 'busy' : 'idle'} />
+        </View>
+
+        <Text style={s.head}>Farbe</Text>
+        <View style={s.swatches}>
           {BOT_COLORS.map((c) => (
             <Pressable
               key={c.id}
@@ -93,11 +80,13 @@ export default function BotForm() {
                 setColor(c.id);
               }}
               style={[s.swatch, color === c.id && s.on]}>
-              <BotFace bot={{ color: c.id, eyes }} size={34} />
+              <BotFace bot={{ color: c.id, eyes }} size={38} />
             </Pressable>
           ))}
-        </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pickRow}>
+        </View>
+
+        <Text style={s.head}>Augen</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.eyeRow} style={s.eyeScroll}>
           {EYE_SHAPES.map((e) => (
             <Pressable
               key={e.id}
@@ -107,73 +96,82 @@ export default function BotForm() {
               }}
               style={[s.eye, eyes === e.id && s.on]}>
               <BotFace bot={{ color, eyes: e.id }} size={24} />
-              <RNText style={[s.eyeText, eyes === e.id && { color: C.label, fontWeight: '600' }]}>{e.name}</RNText>
+              <Text style={[s.eyeText, eyes === e.id && s.eyeTextOn]}>{e.name}</Text>
             </Pressable>
           ))}
         </ScrollView>
-      </View>
-      <Host style={{ flex: 1 }}>
-        <Form>
-          <Section title="Name">
-            <TextField
-              text={nameState}
-              placeholder="Zum Beispiel Recherche"
-              onTextChange={setName}
-              autoFocus={!existing}
-              modifiers={[textInputAutocapitalization('sentences')]}
+
+        <Text style={s.head}>Name</Text>
+        <TextInput
+          style={s.input}
+          value={name}
+          onChangeText={setName}
+          placeholder="Zum Beispiel Recherche"
+          placeholderTextColor={C.tertiary}
+          autoFocus={!existing}
+          autoCapitalize="sentences"
+          returnKeyType="next"
+        />
+
+        <Text style={s.head}>Rolle</Text>
+        <TextInput style={s.input} value={label} onChangeText={setLabel} placeholder="Zum Beispiel Sucht und prüft Infos" placeholderTextColor={C.tertiary} maxLength={60} />
+
+        <Text style={s.head}>Aufgabe und Regeln</Text>
+        <TextInput
+          style={[s.input, s.area]}
+          value={instructions}
+          onChangeText={setInstructions}
+          placeholder="Was macht der Bot, was darf er nicht ohne Rückfrage? Das bekommt er in jedem Chat."
+          placeholderTextColor={C.tertiary}
+          multiline
+          textAlignVertical="top"
+        />
+        <Text style={s.foot}>Der Bot kann das auch selbst ändern, sag ihm einfach im Chat, wie er heißen oder was er machen soll.</Text>
+
+        {!existing && (
+          <View style={s.toggle}>
+            <SymbolView name="lock" size={18} tintColor={C.secondary} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.toggleText}>Privat</Text>
+              <Text style={s.toggleSub}>Nur auf privat Runnern ohne Internet. Lässt sich später nicht ändern.</Text>
+            </View>
+            <Switch
+              value={priv}
+              onValueChange={(v) => {
+                haptic.select();
+                setPriv(v);
+              }}
             />
-          </Section>
-          <Section title="Rolle">
-            <TextField text={labelState} placeholder="Zum Beispiel Sucht und prüft Infos" onTextChange={setLabel} />
-          </Section>
-          <Section
-            title="Aufgabe und Regeln"
-            footer={<Text>{'Was macht der Bot, was darf er nicht ohne Rückfrage? Das bekommt er in jedem Chat.'}</Text>}>
-            <TextField
-              text={instrState}
-              placeholder="Zum Beispiel: Prüft jede Quelle zweimal und nennt sie."
-              axis="vertical"
-              onTextChange={setInstructions}
-              modifiers={[lineLimit(5)]}
-            />
-          </Section>
-          {!existing && (
-            <Section footer={<Text>{'Privat: arbeitet nur auf privat Runnern ohne Internet. Lässt sich später nicht ändern.'}</Text>}>
-              <Toggle
-                label="Privat"
-                systemImage="lock"
-                isOn={priv}
-                onIsOnChange={(v) => {
-                  haptic.select();
-                  setPriv(v);
-                }}
-              />
-            </Section>
-          )}
-          <Section modifiers={[listRowBackground('#00000000')]}>
-            <Button
-              label={busy ? 'Speichert …' : existing ? 'Speichern' : 'Bot anlegen'}
-              onPress={save}
-              modifiers={[
-                buttonStyle('borderedProminent'),
-                controlSize('large'),
-                tint('#0A84FF'),
-                frame({ maxWidth: 10000 }),
-                ...(busy ? [disabled()] : []),
-              ]}
-            />
-          </Section>
-        </Form>
-      </Host>
+          </View>
+        )}
+
+        <Pressable disabled={busy} onPress={save} style={({ pressed }) => [s.btn, (pressed || busy) && { opacity: 0.7 }]}>
+          <Text style={s.btnText}>{busy ? 'Speichert …' : existing ? 'Speichern' : 'Bot anlegen'}</Text>
+        </Pressable>
+      </ScrollView>
     </>
   );
 }
 
 const s = StyleSheet.create({
-  face: { alignItems: 'center', paddingTop: 18, gap: 12, backgroundColor: C.grouped },
-  pickRow: { paddingHorizontal: 16, gap: 8 },
-  swatch: { padding: 4, borderRadius: 24, borderWidth: 2, borderColor: 'transparent' },
+  root: { flex: 1, backgroundColor: C.grouped },
+  content: { paddingHorizontal: 16, paddingBottom: 60 },
+  face: { alignItems: 'center', paddingVertical: 14 },
+  head: { fontSize: 13, fontWeight: '600', color: C.secondary, textTransform: 'uppercase', marginTop: 18, marginBottom: 8, marginLeft: 4 },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  swatch: { padding: 3, borderRadius: 26, borderWidth: 2.5, borderColor: 'transparent' },
   on: { borderColor: C.accent },
-  eye: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingLeft: 8, paddingRight: 13, borderRadius: 20, borderWidth: 2, borderColor: C.separator },
-  eyeText: { fontSize: 14, color: C.secondary },
+  eyeScroll: { marginHorizontal: -16 },
+  eyeRow: { paddingHorizontal: 16, gap: 8 },
+  eye: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 42, paddingLeft: 8, paddingRight: 14, borderRadius: 21, borderWidth: 2, borderColor: C.separator, backgroundColor: C.cell },
+  eyeText: { fontSize: 15, color: C.secondary },
+  eyeTextOn: { color: C.label, fontWeight: '600' },
+  input: { backgroundColor: C.cell, borderRadius: 12, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 12, fontSize: 17, color: C.label },
+  area: { minHeight: 130 },
+  foot: { fontSize: 13, color: C.secondary, marginTop: 8, marginHorizontal: 4, lineHeight: 18 },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 22, padding: 14, borderRadius: 12, borderCurve: 'continuous', backgroundColor: C.cell },
+  toggleText: { fontSize: 17, color: C.label },
+  toggleSub: { fontSize: 13, color: C.secondary, marginTop: 2 },
+  btn: { marginTop: 26, height: 52, borderRadius: 26, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  btnText: { color: '#fff', fontSize: 17, fontWeight: '600' },
 });

@@ -31,6 +31,9 @@ const TOOL_LABEL: Record<string, [string, string, SFSymbol]> = {
   export_docx: ['Erstellt Word Dokument', 'Word Dokument erstellt', 'doc.richtext'],
   remember: ['Merkt sich etwas', 'Gemerkt', 'brain'],
   schedule_wakeup: ['Plant Wake up', 'Wake up geplant', 'alarm'],
+  list_bots: ['Schaut nach den Bots', 'Bots angesehen', 'person.3'],
+  message_bot: ['Schreibt einem Bot', 'Bot beauftragt', 'paperplane'],
+  update_bot: ['Ändert sein Profil', 'Profil geändert', 'person.crop.circle.badge.checkmark'],
 };
 
 function prettyTool(name: string): string {

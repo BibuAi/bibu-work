@@ -36,6 +36,9 @@ const toolLabel: Record<string, [string, string]> = {
   read_skill_file: ["Liest Skill Datei", "Skill Datei gelesen"],
   render_html: ["Baut Ansicht", "Ansicht erstellt"],
   export_docx: ["Erstellt Word Dokument", "Word Dokument erstellt"],
+  list_bots: ["Schaut nach den Bots", "Bots angesehen"],
+  message_bot: ["Schreibt einem Bot", "Bot beauftragt"],
+  update_bot: ["Ändert sein Profil", "Profil geändert"],
   remember: ["Merkt sich etwas", "Gemerkt"],
   schedule_wakeup: ["Plant Wake up", "Wake up geplant"],
 };
@@ -350,6 +353,9 @@ const TOOL_MOOD: Record<string, BotMood> = {
   browser: "browse",
   screen: "browse",
   request_mode: "wait",
+  list_bots: "read",
+  message_bot: "write",
+  update_bot: "write",
 };
 
 /** What Bibu should be doing next to a running answer, from the newest part of it. */
