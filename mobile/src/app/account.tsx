@@ -67,6 +67,16 @@ export default function Account() {
           <Value label="Name" value={me.user.name} />
           <Value label="E-Mail" value={me.user.email} />
           <Value label="Rolle" value={me.user.role === 'admin' ? 'Admin' : 'Nutzer'} />
+          <NavRow
+            icon="person.badge.key"
+            color="#0A84FF"
+            title="Passkeys verwalten"
+            onPress={() => {
+              // Passkeys live on the web domain; the Apple web authentication session shares the
+              // login from the app's passkey sign in.
+              void WebBrowser.openAuthSessionAsync(`${server}/settings/passkeys`, 'bibuwork://done');
+            }}
+          />
         </Section>
 
         {me.killSwitch.active && (

@@ -18,6 +18,7 @@ type AuthState = {
   server: string;
   /** `beforeEnter` runs after the server accepted the login, before the app switches to signed in. */
   signIn: (server: string, email: string, password: string, beforeEnter?: () => Promise<void>) => Promise<void>;
+  signInWithCode: (server: string, code: string, beforeEnter?: () => Promise<void>) => Promise<void>;
   signOut: () => Promise<void>;
   refreshMe: () => Promise<void>;
   expired: () => void;
@@ -47,10 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  const signIn = useCallback(async (url: string, email: string, password: string, beforeEnter?: () => Promise<void>) => {
-    await setServer(url);
-    setServerState(getServer());
-    await api('/auth/sign-in/email', { body: { email: email.trim(), password, rememberMe: true } });
+  // Shared tail of both sign in ways: the server answered with a session cookie, check it works.
+  const enter = useCallback(async (beforeEnter?: () => Promise<void>) => {
     if (!hasSession())
       throw new Error(
         lastSetCookie
@@ -67,6 +66,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await beforeEnter?.();
     setStatus('signedIn');
   }, []);
+
+  const signIn = useCallback(
+    async (url: string, email: string, password: string, beforeEnter?: () => Promise<void>) => {
+      await setServer(url);
+      setServerState(getServer());
+      await api('/auth/sign-in/email', { body: { email: email.trim(), password, rememberMe: true } });
+      await enter(beforeEnter);
+    },
+    [enter],
+  );
+
+  /** Passkey (or any web) login: the web page hands over a one-time code, exchanged for a session. */
+  const signInWithCode = useCallback(
+    async (url: string, code: string, beforeEnter?: () => Promise<void>) => {
+      await setServer(url);
+      setServerState(getServer());
+      await api('/auth/app-login/exchange', { body: { code } });
+      await enter(beforeEnter);
+    },
+    [enter],
+  );
 
   const signOut = useCallback(async () => {
     try {
@@ -90,8 +110,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ status, me, server, signIn, signOut, refreshMe, expired }),
-    [status, me, server, signIn, signOut, refreshMe, expired],
+    () => ({ status, me, server, signIn, signInWithCode, signOut, refreshMe, expired }),
+    [status, me, server, signIn, signInWithCode, signOut, refreshMe, expired],
   );
   return <AuthContext value={value}>{children}</AuthContext>;
 }

@@ -16,14 +16,17 @@ async function proxy(req: NextRequest): Promise<Response> {
   headers.set("x-forwarded-host", req.headers.get("host") ?? url.host);
   headers.set("x-forwarded-proto", url.protocol.replace(":", ""));
   const hasBody = !["GET", "HEAD"].includes(req.method);
+  // Uploads stream through. Everything else is buffered: some Node versions want to resend the
+  // body on a 401 and then fail with "expected non-null body source" for a stream.
+  const streamed = hasBody && (req.headers.get("content-type") ?? "").startsWith("multipart/");
   const init: RequestInit & { duplex?: "half" } = {
     method: req.method,
     headers,
-    body: hasBody ? req.body : undefined,
+    body: !hasBody ? undefined : streamed ? req.body : await req.arrayBuffer(),
     redirect: "manual",
     signal: req.signal,
   };
-  if (hasBody) init.duplex = "half";
+  if (streamed) init.duplex = "half";
   let res: Response;
   try {
     res = await fetch(target, init);

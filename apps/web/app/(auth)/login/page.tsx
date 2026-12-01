@@ -33,11 +33,27 @@ export default function LoginPage() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
+  // Opened by the iPhone app (/login?app=1): after signing in, hand the app a one-time code
+  // instead of entering the web app. The target is fixed, so nobody can redirect it elsewhere.
+  const [forApp, setForApp] = useState(false);
+  const appMode = useRef(false);
+  const toApp = useCallback(async () => {
+    const { code } = await post<{ code: string }>("/auth/app-login/code");
+    location.href = `bibuwork://auth?code=${encodeURIComponent(code)}`;
+  }, []);
+
   const finish = useCallback(() => {
     setDone(true);
     setError(null);
+    if (appMode.current) {
+      toApp().catch((err: unknown) => {
+        setDone(false);
+        setError(err instanceof Error ? err.message : "Verbinden mit der App fehlgeschlagen");
+      });
+      return;
+    }
     setTimeout(() => router.replace("/"), 750);
-  }, [router]);
+  }, [router, toApp]);
 
   const fail = useCallback((msg: string) => {
     setError(msg);
@@ -47,6 +63,12 @@ export default function LoginPage() {
   useEffect(() => {
     setHello(greeting());
     setPasskeys(passkeysSupported());
+    if (new URLSearchParams(location.search).get("app") === "1") {
+      appMode.current = true;
+      setForApp(true);
+      // Already signed in in this browser: go straight back to the app.
+      get("/me").then(() => finish(), () => undefined);
+    }
     get<{ needsSetup: boolean }>("/setup").then((r) => {
       if (r.needsSetup) router.replace("/register");
     }, () => undefined);
@@ -131,7 +153,7 @@ export default function LoginPage() {
     <AuthShell>
       <Bot className="auth-bot" mood={mood} lookAt={lookAt} size={104} />
       <h1 className="auth-title">{hello}</h1>
-      <p className="auth-sub">Melde dich bei deinem BibuWork an.</p>
+      <p className="auth-sub">{forApp ? (done ? "Zurück zur App …" : "Melde dich an, um die BibuWork App zu verbinden.") : "Melde dich bei deinem BibuWork an."}</p>
 
       <form ref={formRef} className="auth-form" onSubmit={submit}>
         <label className="auth-field">

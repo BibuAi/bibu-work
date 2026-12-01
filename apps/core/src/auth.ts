@@ -6,6 +6,7 @@ import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { account, passkey, session, user, verification } from "@bibu/db";
 import { sysDb } from "./db";
+import { appLogin } from "./appLogin";
 import { env } from "./env";
 
 export const registration = new AsyncLocalStorage<{ role: "admin" | "user" }>();
@@ -18,7 +19,7 @@ export const auth = betterAuth({
   trustedOrigins: [env.APP_URL, ...env.TRUSTED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)],
   database: drizzleAdapter(sysDb, { provider: "pg", schema: { user, session, account, verification, passkey } }),
   // Passkeys are bound to the APP_URL host (rpID), so they work on the public https address.
-  plugins: [passkeyPlugin({ rpName: "BibuWork" })],
+  plugins: [passkeyPlugin({ rpName: "BibuWork" }), appLogin()],
   emailAndPassword: { enabled: true, autoSignIn: true, minPasswordLength: 8 },
   user: {
     additionalFields: {
