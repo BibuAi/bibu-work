@@ -267,6 +267,7 @@ export function ThreadScreen({
   // Subagents started from this chat during the running turn.
   const subs = threadId && active && job?.startedAt ? threads.filter((t) => t.kind === 'sub' && t.parentThreadId === threadId && t.createdAt >= job.startedAt!) : [];
   const subsRunning = subs.filter((x) => x.status === 'running' || x.status === 'waiting' || x.status === 'paused').length;
+  const [cardOpen, setCardOpen] = useState(true);
 
   const spacer = useAnimatedStyle(() => ({ height: Math.max(keyboard.height.value, insets.bottom) }));
   // The chat bar floats over the list; the list reserves its height (plus keyboard) at the end,
@@ -550,46 +551,62 @@ export function ThreadScreen({
             </Pressable>
           </Animated.View>
         )}
-        {subs.length > 0 && (
-          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.subsWrap}>
-            <Text style={s.subsTitle}>{subsRunning ? `Wartet auf ${subsRunning === 1 ? 'einen Subagent' : `${subsRunning} Subagents`}` : 'Subagents fertig'}</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {subs.map((x) => {
-                const running = x.status === 'running' || x.status === 'waiting' || x.status === 'paused';
-                return (
-                  <Pressable key={x.id} onPress={() => openThread(x.id)}>
-                    <GlassView isInteractive style={s.subChip}>
-                      {running ? <ActivityIndicator size="small" /> : <SymbolView name={x.status === 'error' ? 'exclamationmark.triangle' : 'checkmark.circle.fill'} size={14} tintColor={x.status === 'error' ? C.red : C.green} />}
-                      <Text style={s.subChipText} numberOfLines={1}>
+        {(workers.length > 0 || subs.length > 0) && (
+          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.cardWrap}>
+            <GlassView style={s.card}>
+              <Pressable
+                style={s.cardHead}
+                onPress={() => {
+                  haptic.select();
+                  setCardOpen((o) => !o);
+                }}>
+                <ActivityIndicator size="small" />
+                <Text style={s.cardTitle} numberOfLines={1}>
+                  {subsRunning
+                    ? `Wartet auf ${subsRunning === 1 ? 'einen Subagent' : `${subsRunning} Subagents`}`
+                    : subs.length && !workers.length
+                      ? 'Subagents fertig'
+                      : workers.length > 1 || group
+                        ? 'Warten auf Antworten'
+                        : `${workers[0]?.bot.name ?? 'Bot'} arbeitet`}
+                </Text>
+                {(subs.length > 0 || workers.length > 1) && <Text style={s.cardCount}>{subs.length ? `${subs.length - subsRunning}/${subs.length}` : workers.length}</Text>}
+                <SymbolView name={cardOpen ? 'chevron.down' : 'chevron.up'} size={12} tintColor={C.tertiary} weight="semibold" />
+              </Pressable>
+              {cardOpen &&
+                workers.map((w) => (
+                  <Pressable
+                    key={w.job.id}
+                    accessibilityHint="Zeigt das Arbeitsprotokoll"
+                    onPress={() => {
+                      haptic.tap();
+                      if (threadId) router.push({ pathname: '/worklog', params: { thread: threadId, job: w.job.id } });
+                    }}
+                    style={({ pressed }) => [s.cardRow, pressed && { opacity: 0.6 }]}>
+                    <BibuLogo size={20} color={w.bot.color} eyes={w.bot.eyes} shape={w.bot.shape} accessory={w.bot.accessory} mood="busy" />
+                    <Text style={s.cardName} numberOfLines={1}>
+                      {w.bot.name}
+                    </Text>
+                    <ShimmerText text={w.text} style={s.cardText} />
+                    <Text style={[s.cardState, w.job.status === 'waiting' && { color: C.orange }]}>{w.job.status === 'waiting' ? 'Wartet auf dich' : 'In Arbeit'}</Text>
+                  </Pressable>
+                ))}
+              {cardOpen &&
+                subs.map((x) => {
+                  const running = x.status === 'running' || x.status === 'waiting' || x.status === 'paused';
+                  return (
+                    <Pressable key={x.id} onPress={() => openThread(x.id)} style={({ pressed }) => [s.cardRow, pressed && { opacity: 0.6 }]}>
+                      <SymbolView name="arrow.triangle.branch" size={15} tintColor={C.secondary} />
+                      <Text style={[s.cardName, { flexShrink: 1 }]} numberOfLines={1}>
                         {x.title}
                       </Text>
-                    </GlassView>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </Animated.View>
-        )}
-        {workers.length > 0 && (
-          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={s.statusRow}>
-              {workers.map((w) => (
-                <Pressable
-                  key={w.job.id}
-                  accessibilityHint="Zeigt das Arbeitsprotokoll"
-                  onPress={() => {
-                    haptic.tap();
-                    if (threadId) router.push({ pathname: '/worklog', params: { thread: threadId, job: w.job.id } });
-                  }}>
-                  <GlassView isInteractive style={s.status}>
-                    <BibuLogo size={22} color={w.bot.color} eyes={w.bot.eyes} shape={w.bot.shape} accessory={w.bot.accessory} mood="busy" />
-                    <Text style={s.statusName}>{w.bot.name}</Text>
-                    <ShimmerText text={w.text} style={s.statusText} />
-                    <SymbolView name="chevron.up" size={11} tintColor={C.tertiary} weight="semibold" />
-                  </GlassView>
-                </Pressable>
-              ))}
-            </ScrollView>
+                      <View style={{ flex: 1 }} />
+                      <Text style={s.cardState}>{running ? 'In Arbeit' : x.status === 'error' ? 'Fehler' : 'Fertig'}</Text>
+                      {!running && <SymbolView name={x.status === 'error' ? 'exclamationmark.triangle' : 'checkmark.circle.fill'} size={14} tintColor={x.status === 'error' ? C.red : C.tertiary} />}
+                    </Pressable>
+                  );
+                })}
+            </GlassView>
           </Animated.View>
         )}
         {group && (
@@ -667,6 +684,15 @@ const s = StyleSheet.create({
   subChipText: { fontSize: 14, fontWeight: '500', color: C.label, flexShrink: 1 },
   subNote: { fontSize: 14, color: C.secondary, textAlign: 'center', marginHorizontal: 24, marginBottom: 12 },
   statusRow: { paddingHorizontal: 12, gap: 8, paddingBottom: 8 },
+  cardWrap: { paddingHorizontal: 12, paddingBottom: 8 },
+  card: { borderRadius: 20, borderCurve: 'continuous', paddingVertical: 4, overflow: 'hidden' },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 9, height: 40, paddingHorizontal: 14 },
+  cardTitle: { flex: 1, fontSize: 15, fontWeight: '600', color: C.label },
+  cardCount: { fontSize: 13, color: C.secondary, fontVariant: ['tabular-nums'] },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 34, paddingHorizontal: 14 },
+  cardName: { fontSize: 15, fontWeight: '600', color: C.label, maxWidth: '38%' },
+  cardText: { flex: 1, fontSize: 15, color: C.secondary },
+  cardState: { fontSize: 13, color: C.tertiary },
   statusWrap: { alignSelf: 'flex-start', marginLeft: 12, marginBottom: 8, maxWidth: '88%' },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 38, paddingLeft: 8, paddingRight: 14, borderRadius: 19 },
   statusName: { fontSize: 14.5, fontWeight: '700', color: C.label },

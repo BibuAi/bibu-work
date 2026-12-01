@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { DynamicColorIOS, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -683,6 +683,10 @@ export function PendingWork() {
   );
 }
 
+// Bubbles like the web app: your messages in indigo, the Bots' in a quiet grey.
+const ME_BUBBLE = '#5E5CE6';
+const BOT_BUBBLE = DynamicColorIOS({ light: '#EEEEF1', dark: '#262626' });
+
 const s = StyleSheet.create({
   typingRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   typingBubble: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 14 },
@@ -701,12 +705,9 @@ const s = StyleSheet.create({
     maxWidth: '100%',
     paddingHorizontal: 15,
     paddingVertical: 10,
-    borderRadius: 20,
-    borderTopLeftRadius: 6,
+    borderRadius: 22,
     borderCurve: 'continuous',
-    backgroundColor: C.cell,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: C.separator,
+    backgroundColor: BOT_BUBBLE,
   },
   workPill: {
     flexDirection: 'row',
@@ -802,8 +803,8 @@ const s = StyleSheet.create({
   userWrap: { alignItems: 'flex-end', gap: 6 },
   bubble: {
     maxWidth: '85%',
-    backgroundColor: C.accent,
-    borderRadius: 20,
+    backgroundColor: ME_BUBBLE,
+    borderRadius: 22,
     borderCurve: 'continuous',
     paddingHorizontal: 14,
     paddingVertical: 9,

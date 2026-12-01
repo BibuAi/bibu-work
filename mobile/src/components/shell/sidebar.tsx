@@ -109,6 +109,12 @@ export function Sidebar({ width }: { width: number }) {
   ];
   const pinned = (e: Entry) => (e.kind === 'dm' ? e.bot.pinned : e.t.pinned);
   entries.sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || (b.t?.lastActivityAt ?? '').localeCompare(a.t?.lastActivityAt ?? ''));
+  // Pinned Bots sit as big faces on top, like favourites in a messenger. What waits for you
+  // comes first in the list.
+  const pinnedBots = bots.filter((b) => b.pinned && !b.hidden);
+  const listed = entries.filter((e) => !(e.kind === 'dm' && e.bot.pinned));
+  const needs = listed.filter((e) => e.t?.status === 'waiting');
+  const rest = listed.filter((e) => e.t?.status !== 'waiting');
   const inbox = unread + approvals.length;
   const initial = (me?.user.name || me?.user.email || '?').trim().charAt(0).toUpperCase();
 
@@ -160,7 +166,7 @@ export function Sidebar({ width }: { width: number }) {
         : t?.preview || (e.kind === 'dm' ? e.bot.label || 'Schreib eine Nachricht' : e.t.topic || e.members.map((m) => m.name).join(', '));
     const avatar =
       e.kind === 'dm' ? (
-        <BotFace bot={e.bot} size={46} />
+        <BotFace bot={e.bot} size={56} />
       ) : (
         <View style={s.tile}>
           <Text style={s.hash}>#</Text>
@@ -178,6 +184,12 @@ export function Sidebar({ width }: { width: number }) {
             <Text style={s.rowTitle} numberOfLines={1}>
               {title}
             </Text>
+            {e.kind === 'dm' && !!e.bot.label && (
+              <Text style={s.rowRole} numberOfLines={1}>
+                {e.bot.label}
+              </Text>
+            )}
+            <View style={{ flex: 1 }} />
             {t && !working && <Text style={s.time}>{relTime(t.lastActivityAt)}</Text>}
           </View>
           <Text style={[s.preview, working && { color: C.accent }, waiting && { color: C.orange }]} numberOfLines={1}>
@@ -235,7 +247,25 @@ export function Sidebar({ width }: { width: number }) {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 110 }} showsVerticalScrollIndicator={false}>
-        {entries.map(row)}
+        {pinnedBots.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pins}>
+            {pinnedBots.map((b) => (
+              <Pressable key={b.id} onPress={() => openDM(b).catch(() => {})} onLongPress={() => botActions(b)} style={({ pressed }) => [s.pin, pressed && { opacity: 0.7 }]}>
+                <View>
+                  <BotFace bot={b} size={66} />
+                  {busy.has(b.id) && <View style={[s.live, s.pinLive]} />}
+                </View>
+                <Text style={s.pinName} numberOfLines={1}>
+                  {b.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
+        {needs.length > 0 && <Text style={[s.section, s.sectionFirst]}>Braucht dich</Text>}
+        {needs.map(row)}
+        {needs.length > 0 && rest.length > 0 && <Text style={s.section}>Chats</Text>}
+        {rest.map(row)}
         <Text style={s.section}>Mehr</Text>
         <NavItem icon="point.3.connected.trianglepath.dotted" label="Workflows" onPress={() => router.push('/workflows')} />
         <NavItem icon="clock.arrow.circlepath" label="Automatisierungen" onPress={() => router.push('/automations')} />
@@ -291,11 +321,17 @@ const s = StyleSheet.create({
   },
   pressed: { backgroundColor: C.fill },
   itemText: { flex: 1, fontSize: 18, fontWeight: '500', color: C.label },
-  entry: { paddingVertical: 8, gap: 13 },
+  entry: { paddingVertical: 7, gap: 13, minHeight: 72 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowTitle: { flex: 1, fontSize: 17, fontWeight: '600', color: C.label },
-  preview: { fontSize: 14.5, color: C.secondary, marginTop: 1 },
-  tile: { width: 46, height: 46, borderRadius: 14, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { flexShrink: 1, fontSize: 17.5, fontWeight: '600', color: C.label },
+  rowRole: { flexShrink: 2, fontSize: 15.5, color: C.secondary },
+  preview: { fontSize: 15.5, color: C.secondary, marginTop: 2 },
+  pins: { paddingHorizontal: 14, gap: 14, paddingBottom: 10 },
+  pin: { width: 74, alignItems: 'center', gap: 6 },
+  pinName: { fontSize: 13, fontWeight: '500', color: C.label, maxWidth: 74 },
+  pinLive: { right: 2, bottom: 2, width: 16, height: 16, borderRadius: 8 },
+  sectionFirst: { marginTop: 6 },
+  tile: { width: 56, height: 56, borderRadius: 18, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
   hash: { fontSize: 22, fontWeight: '800', color: C.secondary },
   tileAv: { position: 'absolute', right: -5, bottom: -5, borderRadius: 12, backgroundColor: C.background, padding: 1.5 },
   live: { position: 'absolute', right: 0, bottom: 0, width: 13, height: 13, borderRadius: 7, backgroundColor: C.accent, borderWidth: 2.5, borderColor: C.background },
