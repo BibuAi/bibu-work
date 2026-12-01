@@ -260,7 +260,7 @@ export async function runJob(jobId: string): Promise<void> {
       const unread = await db
         .select()
         .from(inbox)
-        .where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt)))
+        .where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt), eq(inbox.queued, false)))
         .orderBy(asc(inbox.createdAt));
       if (unread.length) {
         await db.update(inbox).set({ readAt: new Date(), jobId }).where(inArray(inbox.id, unread.map((u) => u.id)));
@@ -353,7 +353,7 @@ export async function runJob(jobId: string): Promise<void> {
         }
       }
       if (step.toolCalls.length === 0) {
-        const newMail = await db.select({ id: inbox.id }).from(inbox).where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt)));
+        const newMail = await db.select({ id: inbox.id }).from(inbox).where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt), eq(inbox.queued, false)));
         if (newMail.length) continue;
         if (run && wf && run.currentStep < wf.steps.length - 1) {
           if ((await enterStep(run.currentStep + 1)) === "inline") continue;

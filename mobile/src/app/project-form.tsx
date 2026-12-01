@@ -31,6 +31,7 @@ export default function BotForm() {
   const [accessory, setAccessory] = useState(existing?.accessory ?? 'none');
   const [priv, setPriv] = useState(existing?.private ?? false);
   const [screen, setScreen] = useState(existing?.screen ?? false);
+  const [queue, setQueue] = useState(existing?.busyMode === 'queue');
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -40,7 +41,7 @@ export default function BotForm() {
     }
     setBusy(true);
     try {
-      const body = { name: name.trim(), label: label.trim(), color, eyes, shape, accessory, instructions, screen };
+      const body = { name: name.trim(), label: label.trim(), color, eyes, shape, accessory, instructions, screen, busyMode: queue ? 'queue' : 'steer' };
       const b = existing
         ? await api<BotDTO>(`/bots/${existing.id}`, { method: 'PATCH', body })
         : await api<BotDTO>('/bots', { body: { ...body, private: priv } });
@@ -175,6 +176,20 @@ export default function BotForm() {
             onValueChange={(v) => {
               haptic.select();
               setScreen(v);
+            }}
+          />
+        </View>
+        <View style={s.toggle}>
+          <SymbolView name="tray.full" size={18} tintColor={C.secondary} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.toggleText}>Erst fertig arbeiten</Text>
+            <Text style={s.toggleSub}>Schreibst du, während der Bot arbeitet, kommt deine Nachricht danach dran. Aus: er liest sie beim nächsten Schritt.</Text>
+          </View>
+          <Switch
+            value={queue}
+            onValueChange={(v) => {
+              haptic.select();
+              setQueue(v);
             }}
           />
         </View>

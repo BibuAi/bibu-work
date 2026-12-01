@@ -174,6 +174,8 @@ export const projects = pgTable(
     screen: boolean("screen").notNull().default(false),
     /** Turns since the last memory review of this Bot. */
     reviewTurns: integer("review_turns").notNull().default(0),
+    /** Messages while the Bot works: steer (read at the next checkpoint) or queue (after the turn). */
+    busyMode: text("busy_mode").$type<"steer" | "queue">().notNull().default("steer"),
     networkMode: text("network_mode").$type<"none" | "list" | "open">(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -288,6 +290,8 @@ export const inbox = pgTable(
     jobId: text("job_id"),
     messageId: text("message_id"),
     text: text("text").notNull(),
+    /** Waits until the running turn is over and then starts a new one. */
+    queued: boolean("queued").notNull().default(false),
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: createdAt(),
   },

@@ -156,6 +156,9 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             setData((d) => (d && !d.messages.some((m) => m.id === e.message.id) ? { ...d, messages: [...d.messages, e.message] } : d));
             if (e.message.role === "assistant" && e.message.kind !== "notice") setStreamingId(e.message.id);
             break;
+          case "message.deleted":
+            setData((d) => (d ? { ...d, messages: d.messages.filter((m) => m.id !== e.messageId) } : d));
+            break;
           case "message.updated":
             setData((d) => (d ? { ...d, messages: d.messages.map((m) => (m.id === e.message.id ? e.message : m)) } : d));
             for (const p of e.message.parts) if (p.type === "tool-call") for (const id of p.fileIds ?? []) void fetchFile(id);

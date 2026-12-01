@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { approvals, files, inbox, jobs, threads } from "@bibu/db";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { approvals, files, inbox, jobs, messages, threads } from "@bibu/db";
 import type { JobKind, MessagePart, ProviderId } from "@bibu/shared";
 import { db, sysDb } from "../db";
 import { assertNotKilled, killState } from "../services/killswitch";
@@ -7,7 +7,7 @@ import { approvalDTO, setApprovalResume } from "../services/approvals";
 import { bus } from "../bus";
 import { log } from "../log";
 import { enqueueJob } from "../queue";
-import { jobDTO, threadDTO } from "../services/dto";
+import { jobDTO, messageDTO, threadDTO } from "../services/dto";
 import { budgetState } from "../services/budget";
 import { getModelSettings } from "../services/settings";
 import { resolveModel } from "../models/registry";
@@ -129,7 +129,7 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
     for (const b of members) {
       const running = await activeJobFor(opts.threadId, b.id);
       if (running) {
-        await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
+        await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text, queued: b.busyMode === "queue" });
         if (running.status === "paused") await resumeJob(opts.userId, running.id).catch(() => undefined);
         first ??= running.id;
       } else if (answer.some((x) => x.id === b.id)) {
@@ -141,6 +141,13 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
   }
 
   const running = await activeJob(opts.threadId);
+  // This Bot wants to finish first: the message waits and starts the next turn afterwards. Until
+  // then it can be changed or deleted.
+  if (running && members[0]?.busyMode === "queue" && running.status !== "paused") {
+    const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
+    await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text, queued: true });
+    return { message: m, jobId: running.id, mode: "queued" as const };
+  }
   if (running && (running.status === "running" || running.status === "queued" || running.status === "waiting")) {
     const m = await addMessage({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, role: "user", kind: "steering", parts });
     await db.insert(inbox).values({ userId: opts.userId, threadId: opts.threadId, jobId: running.id, messageId: m.id, text: opts.text });
@@ -159,6 +166,54 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
 }
 
 type Bot = Awaited<ReturnType<typeof getBots>>[number];
+
+/** After a turn: messages that waited for it become normal messages and start the next turn. */
+export async function startQueued(userId: string, job: typeof jobs.$inferSelect): Promise<void> {
+  const waiting = await db
+    .select()
+    .from(inbox)
+    .where(and(eq(inbox.jobId, job.id), eq(inbox.queued, true), isNull(inbox.readAt)))
+    .orderBy(asc(inbox.createdAt));
+  if (!waiting.length) return;
+  const now = Date.now();
+  await db.update(inbox).set({ readAt: new Date() }).where(inArray(inbox.id, waiting.map((w) => w.id)));
+  for (const [i, w] of waiting.entries()) {
+    if (!w.messageId) continue;
+    const [m] = await db
+      .update(messages)
+      .set({ kind: "chat", jobId: null, createdAt: new Date(now + i) })
+      .where(and(eq(messages.id, w.messageId), eq(messages.userId, userId)))
+      .returning();
+    if (m) bus.thread(job.threadId, { type: "message.updated", message: messageDTO(m) });
+  }
+  const last = waiting[waiting.length - 1]!;
+  await createJob({ userId, threadId: job.threadId, kind: "chat", title: titleFrom(last.text || "Aufgabe"), botId: job.botId });
+}
+
+/** A message that still waits can be changed, sent right away, or taken back. */
+export async function editQueued(userId: string, threadId: string, messageId: string, change: { text?: string; now?: boolean; remove?: boolean }): Promise<boolean> {
+  const [row] = await db
+    .select()
+    .from(inbox)
+    .where(and(eq(inbox.userId, userId), eq(inbox.threadId, threadId), eq(inbox.messageId, messageId), isNull(inbox.readAt)));
+  if (!row) return false;
+  if (change.remove) {
+    await db.delete(inbox).where(eq(inbox.id, row.id));
+    await db.delete(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId)));
+    bus.thread(threadId, { type: "message.deleted", messageId });
+    return true;
+  }
+  if (change.text !== undefined) {
+    const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId)));
+    if (!m) return false;
+    const parts = [...m.parts.filter((p) => p.type !== "text"), { type: "text" as const, text: change.text }];
+    const [u] = await db.update(messages).set({ parts }).where(eq(messages.id, m.id)).returning();
+    await db.update(inbox).set({ text: change.text }).where(eq(inbox.id, row.id));
+    if (u) bus.thread(threadId, { type: "message.updated", message: messageDTO(u) });
+  }
+  if (change.now) await db.update(inbox).set({ queued: false }).where(eq(inbox.id, row.id));
+  return true;
+}
 
 /** Which Bots of a group chat should answer a message: the ones named with @Name, otherwise a
  *  short call without tools decides from the roles and the last messages. On any problem all

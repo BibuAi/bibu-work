@@ -3,13 +3,13 @@ import { streamSSE } from "hono/streaming";
 import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
-import { CreateThreadInput, JobControlInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
+import { CreateThreadInput, JobControlInput, QueueEditInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
 import { createChat, dmFor, ensureDefaultBot, getBot, getBots } from "../../services/bots";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
 import { checkpointDTO, jobDTO, messageDTO, threadDTO } from "../../services/dto";
-import { activeJobs, BudgetBlockedError, cancelJob, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
+import { activeJobs, BudgetBlockedError, cancelJob, editQueued, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
 import { getThread } from "../../agent/threads";
 import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
 import { runnerHub } from "../../runner/hub";
@@ -176,6 +176,20 @@ threadRoutes.post("/:id/messages", async (c) => {
     if (err instanceof BudgetBlockedError) throw new HTTPException(402, { message: err.message });
     throw err;
   }
+});
+
+/** A message waiting for a working Bot: change it, send it right away, or take it back. */
+threadRoutes.patch("/:id/queue/:mid", async (c) => {
+  const u = c.get("user");
+  const input = await body(c, QueueEditInput.partial().extend({ now: z.boolean().optional() }));
+  const ok = await editQueued(u.id, c.req.param("id"), c.req.param("mid"), { text: input.text, now: input.now });
+  if (!ok) throw new HTTPException(409, { message: "Die Nachricht wurde schon gelesen." });
+  return c.json({ ok: true });
+});
+threadRoutes.delete("/:id/queue/:mid", async (c) => {
+  const ok = await editQueued(c.get("user").id, c.req.param("id"), c.req.param("mid"), { remove: true });
+  if (!ok) throw new HTTPException(409, { message: "Die Nachricht wurde schon gelesen." });
+  return c.json({ ok: true });
 });
 
 threadRoutes.post("/:id/messages/:mid/react", async (c) => {

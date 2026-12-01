@@ -56,6 +56,8 @@ export function reduceThread(d: ThreadDetail | null, e: ThreadEvent): ThreadDeta
       const m = (e as { message: MessageDTO }).message;
       return d.messages.some((x) => x.id === m.id) ? d : { ...d, messages: [...d.messages, m] };
     }
+    case 'message.deleted':
+      return { ...d, messages: d.messages.filter((m) => m.id !== (e as unknown as { messageId: string }).messageId) };
     case 'message.updated': {
       const m = (e as { message: MessageDTO }).message;
       const exists = d.messages.some((x) => x.id === m.id);

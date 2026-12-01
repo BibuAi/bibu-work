@@ -142,6 +142,8 @@ export type ProjectDTO = {
   model: string | null;
   /** Its VM has a desktop the Bot can control. */
   screen: boolean;
+  /** New messages while it works: read at the next checkpoint, or wait until the turn is over. */
+  busyMode: "steer" | "queue";
   networkMode: "none" | "list" | "open" | null;
   createdAt: string;
 };
@@ -181,6 +183,7 @@ export type ThreadEvent =
   | { type: "terminal"; toolCallId: string; stream: "stdout" | "stderr" | "cmd"; data: string; at: string }
   | { type: "box.status"; status: "starting" | "running" | "stopped"; runnerId: string | null }
   | { type: "browser"; url: string; title: string; screenshotFileId: string | null }
+  | { type: "message.deleted"; messageId: string }
   | { type: "screen.frame"; data: string; at: string }
   | { type: "screen.state"; active: boolean; expiresAt: string | null; reason: string | null }
   | { type: "files.changed" }

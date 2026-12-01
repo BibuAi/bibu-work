@@ -4,7 +4,7 @@ import type { MessagePart } from "@bibu/shared";
 import { db } from "../db";
 import { log } from "../log";
 import { getBot, getBots, mentionedBots } from "../services/bots";
-import { activeJobFor, createJob, startBotTurn } from "./jobs";
+import { activeJobFor, createJob, startBotTurn, startQueued } from "./jobs";
 import { countTurnForReview } from "./memory-review";
 import { addMessage, getThread } from "./threads";
 
@@ -85,6 +85,8 @@ export async function afterTurn(userId: string, jobId: string, status: "paused" 
     if (!job) return;
     // A Bot that was written to directly (message_bot) answers the Bot that asked.
     await replyToAsker(userId, job, status);
+    // Messages that waited for this turn start the next one.
+    await startQueued(userId, job);
     // The memory keeps itself up to date every few turns.
     if (status === "done" && job.botId) await countTurnForReview(userId, job.botId, job.threadId);
   } catch (err) {

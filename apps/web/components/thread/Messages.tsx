@@ -15,7 +15,7 @@ import { BotAvatar } from "../BotAvatar";
 import { botVars } from "@/lib/bibu";
 import type { BotDTO } from "@/lib/types";
 import { Dialog, Menu, useContextMenu, type MenuItem } from "../ui";
-import { post } from "@/lib/api";
+import { del, patch, post } from "@/lib/api";
 import { REACTIONS } from "@bibu/shared";
 import { HtmlCard } from "./HtmlCard";
 import { Glyph, ToolGlyph } from "./ToolGlyph";
@@ -275,14 +275,44 @@ function UserParts({ m, files, onOpen, className }: { m: MessageDTO; files: Map<
   );
 }
 
-function SteerView({ p, pending, files, onOpen, streamingId }: { p: SteerPiece; pending: boolean; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; streamingId: string | null }) {
+function SteerView({ p, pending, files, onOpen, streamingId, threadId, bot }: { p: SteerPiece; pending: boolean; files: Map<string, FileDTO>; onOpen: (t: OpenTarget) => void; streamingId: string | null; threadId: string; bot: BotDTO | null }) {
+  const queued = bot?.busyMode === "queue";
+  const [editing, setEditing] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const text = p.m.parts.map((x) => (x.type === "text" ? x.text : "")).join("\n");
+  const call = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
   return (
     <div className="steer">
       <div className="steer-msg">
-        <UserParts m={p.m} files={files} onOpen={onOpen} />
+        {editing !== null ? (
+          <div className="queue-edit">
+            <textarea className="fld area" value={editing} autoFocus onChange={(e) => setEditing(e.target.value)} />
+            <div className="row-gap">
+              <button className="btn sm" onClick={() => setEditing(null)}>Abbrechen</button>
+              <button className="btn solid sm" disabled={!editing.trim()} onClick={() => void call(async () => { await patch(`/threads/${threadId}/queue/${p.m.id}`, { text: editing }); setEditing(null); })}>Speichern</button>
+            </div>
+          </div>
+        ) : (
+          <UserParts m={p.m} files={files} onOpen={onOpen} />
+        )}
         <div className={`steer-state${pending ? " pending" : ""}`}>
-          {pending ? <><i className="steer-dot" />Liest BibuWork am nächsten Prüfpunkt</> : <><Icon name="check" />Während der Arbeit übernommen</>}
+          {pending ? <><i className="steer-dot" />{queued ? `Wartet, bis ${bot?.name ?? "der Bot"} fertig ist` : `Liest ${bot?.name ?? "der Bot"} beim nächsten Schritt`}</> : <><Icon name="check" />Während der Arbeit übernommen</>}
+          {pending && editing === null && (
+            <span className="queue-acts">
+              <button onClick={() => setEditing(text)} title="Ändern">Ändern</button>
+              {queued && <button onClick={() => void call(() => patch(`/threads/${threadId}/queue/${p.m.id}`, { now: true }))} title="Beim nächsten Schritt lesen">Jetzt</button>}
+              <button onClick={() => void call(() => del(`/threads/${threadId}/queue/${p.m.id}`))} title="Zurücknehmen">Löschen</button>
+            </span>
+          )}
         </div>
+        {error && <div className="errline">{error}</div>}
       </div>
       {p.reply && <Reply m={p.reply} streamingId={streamingId} />}
     </div>
@@ -476,7 +506,7 @@ function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, thread
           p.kind === "seg" ? (
             <SegView key={p.key} seg={p} live={p === lastSeg ? live : null} doneLabel={doneLabel(p)} {...segProps} />
           ) : p.kind === "steer" ? (
-            <SteerView key={p.key} p={p} pending={active && !p.read} files={files} onOpen={onOpen} streamingId={streamingId} />
+            <SteerView key={p.key} p={p} pending={active && !p.read} files={files} onOpen={onOpen} streamingId={streamingId} threadId={threadId} bot={bot} />
           ) : p.kind === "reply" ? (
             <Reply key={p.key} m={p.m} streamingId={streamingId} />
           ) : (

@@ -54,6 +54,7 @@ export type ProjectDTO = {
   provider: ProviderId | null;
   model: string | null;
   screen: boolean;
+  busyMode?: 'steer' | 'queue';
   networkMode: 'none' | 'list' | 'open' | null;
   createdAt: string;
 };

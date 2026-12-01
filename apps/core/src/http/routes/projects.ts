@@ -34,7 +34,7 @@ projectRoutes.post("/", async (c) => {
   const input = await body(c, BotInput);
   const [p] = await db
     .insert(projects)
-    .values({ userId: u.id, name: input.name, instructions: input.instructions, private: input.private, label: input.label, color: input.color, eyes: input.eyes, shape: input.shape, accessory: input.accessory, screen: input.screen })
+    .values({ userId: u.id, name: input.name, instructions: input.instructions, private: input.private, label: input.label, color: input.color, eyes: input.eyes, shape: input.shape, accessory: input.accessory, screen: input.screen, busyMode: input.busyMode })
     .returning();
   if (!p) throw new Error("Bot konnte nicht angelegt werden");
   changed(u.id);

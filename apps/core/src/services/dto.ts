@@ -86,6 +86,7 @@ export const projectDTO = (p: typeof projects.$inferSelect): ProjectDTO => ({
   provider: p.provider ?? null,
   model: p.model ?? null,
   screen: p.screen,
+  busyMode: p.busyMode,
   networkMode: p.networkMode ?? null,
   createdAt: p.createdAt.toISOString(),
 });

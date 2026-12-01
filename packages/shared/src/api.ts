@@ -76,6 +76,7 @@ export const BotInput = ProjectInput.extend({
   shape: z.enum(["ball", "cube", "capsule", "blob", "egg"]).default("ball"),
   accessory: z.enum(["none", "antenna", "cap", "crown", "headphones", "sprout", "bow"]).default("none"),
   screen: z.boolean().default(false),
+  busyMode: z.enum(["steer", "queue"]).default("steer"),
 });
 
 export const UpdateProjectInput = ProjectInput.omit({ private: true })
@@ -92,10 +93,14 @@ export const UpdateProjectInput = ProjectInput.omit({ private: true })
     provider: ProviderId.nullable(),
     model: z.string().trim().max(120).nullable(),
     screen: z.boolean(),
+    busyMode: z.enum(["steer", "queue"]),
     networkMode: z.enum(["none", "list", "open"]).nullable(),
   })
   .partial();
 export const UpdateBotInput = UpdateProjectInput;
+
+/** Changing a message that still waits for a working Bot. */
+export const QueueEditInput = z.object({ text: z.string().trim().min(1).max(20_000) });
 
 export const MemoryInput = z.object({
   text: z.string().trim().min(1).max(2000),

@@ -11,9 +11,9 @@ import { BrandMark } from "../BrandMark";
 import { useApp } from "../AppContext";
 import { Dialog, useConfirm } from "../ui";
 
-type Draft = { name: string; label: string; color: string; eyes: string; shape: string; accessory: string; instructions: string; private: boolean; screen: boolean };
+type Draft = { name: string; label: string; color: string; eyes: string; shape: string; accessory: string; instructions: string; private: boolean; screen: boolean; busyMode: "steer" | "queue" };
 
-const blank: Draft = { name: "", label: "", color: "blue", eyes: "square", shape: "ball", accessory: "none", instructions: "", private: false, screen: false };
+const blank: Draft = { name: "", label: "", color: "blue", eyes: "square", shape: "ball", accessory: "none", instructions: "", private: false, screen: false, busyMode: "steer" };
 
 /** Create a Bot, or edit one: name, role, face (colour and eyes) and its job. */
 export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO | null; onClose: () => void }) {
@@ -27,7 +27,7 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (bot) setD({ name: bot.name, label: bot.label, color: bot.color, eyes: bot.eyes, shape: bot.shape, accessory: bot.accessory, instructions: bot.instructions, private: bot.private, screen: bot.screen });
+    if (bot) setD({ name: bot.name, label: bot.label, color: bot.color, eyes: bot.eyes, shape: bot.shape, accessory: bot.accessory, instructions: bot.instructions, private: bot.private, screen: bot.screen, busyMode: bot.busyMode ?? "steer" });
     else {
       // A colour no other Bot has yet, if there is one.
       const used = new Set(bots.map((b) => b.color));
@@ -43,11 +43,11 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
     setError(null);
     try {
       if (bot) {
-        await patch(`/bots/${bot.id}`, { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, shape: d.shape, accessory: d.accessory, instructions: d.instructions, screen: d.screen });
+        await patch(`/bots/${bot.id}`, { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, shape: d.shape, accessory: d.accessory, instructions: d.instructions, screen: d.screen, busyMode: d.busyMode });
         await reloadProjects();
         onClose();
       } else {
-        const created = await post<BotDTO>("/bots", { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, shape: d.shape, accessory: d.accessory, instructions: d.instructions, private: d.private, screen: d.screen });
+        const created = await post<BotDTO>("/bots", { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, shape: d.shape, accessory: d.accessory, instructions: d.instructions, private: d.private, screen: d.screen, busyMode: d.busyMode });
         await reloadProjects();
         const dm = await post<ThreadDTO>(`/bots/${created.id}/dm`, {});
         onClose();
@@ -172,6 +172,13 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
               placeholder="Was macht der Bot, welche Quellen nutzt er, was darf er nicht ohne Rückfrage? Das bekommt er in jedem Chat."
               onChange={(e) => set({ instructions: e.target.value })}
             />
+          </label>
+          <label className="fld-l">
+            <span>Wenn du schreibst, während der Bot arbeitet</span>
+            <select className="fld" value={d.busyMode} onChange={(e) => set({ busyMode: e.target.value as Draft["busyMode"] })}>
+              <option value="steer">Liest es beim nächsten Schritt und passt die Arbeit an</option>
+              <option value="queue">Arbeitet erst fertig, dann kommt die Nachricht dran</option>
+            </select>
           </label>
           <label className="check-row">
             <input type="checkbox" checked={d.screen} onChange={(e) => set({ screen: e.target.checked })} />
