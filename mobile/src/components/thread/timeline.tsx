@@ -210,7 +210,7 @@ function liveHead(work: WorkItem[], live: NonNullable<Live>): { text: string; gl
 function WorkBlock({ seg, live, doneLabel }: { seg: Seg; live: Live; doneLabel: string }) {
   const [open, setOpen] = useState(workOpenDefault);
   // While the Bot works its status sits above the chat bar; afterwards the work is one line.
-  if (live || !seg.work.some((w) => w.kind !== 'note')) return null;
+  if (live || !seg.work.some((w) => w.kind === 'step')) return null;
   const icons = [...new Set(seg.work.filter((w): w is Extract<WorkItem, { kind: 'step' }> => w.kind === 'step').map((w) => toolIcon(w.c)))].slice(0, 3);
   return (
     <Animated.View layout={layout}>
@@ -362,7 +362,7 @@ export function NoticeRow({ part }: { part: NoticePart }) {
           <Text style={s.threadHash}>#</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={s.threadKicker}>Neuer Thread</Text>
+          <Text style={s.threadKicker}>Neuer Chat</Text>
           <Text style={s.threadTitle} numberOfLines={1}>
             {part.text}
           </Text>
@@ -459,6 +459,7 @@ export function JobGroup({
   files,
   isLast = false,
   bot = null,
+  allText = false,
 }: {
   jobId: string | null;
   ms: MessageDTO[];
@@ -468,6 +469,8 @@ export function JobGroup({
   isLast?: boolean;
   /** In a group chat: the Bot that answered, shown above the answer. */
   bot?: BotDTO | null;
+  /** Show all text of the work (a subagent's run). */
+  allText?: boolean;
 }) {
   const own = job && jobId && job.id === jobId ? job : null;
   const active = !!own && ['running', 'queued', 'paused', 'waiting'].includes(own.status);
@@ -475,7 +478,7 @@ export function JobGroup({
     active && own
       ? { state: own.status === 'paused' ? 'paused' : own.status === 'waiting' ? 'waiting' : 'running' }
       : null;
-  const pieces = buildPieces(ms);
+  const pieces = buildPieces(ms, allText);
   const segs = pieces.filter((p): p is Seg => p.kind === 'seg');
   const lastSeg = segs[segs.length - 1] ?? null;
   const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
@@ -495,7 +498,7 @@ export function JobGroup({
     .filter(Boolean)
     .join('\n\n');
   // Nothing to show yet while the Bot starts: the status above the chat bar says it works.
-  const visible = pieces.some((p) => p.kind !== 'seg' || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind !== 'note')));
+  const visible = pieces.some((p) => p.kind !== 'seg' || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind === 'step')));
   if (!visible) return null;
   return (
     <View style={{ gap: 14 }}>

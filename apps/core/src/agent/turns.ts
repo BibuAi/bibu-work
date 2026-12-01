@@ -14,6 +14,19 @@ import { addMessage, getThread } from "./threads";
 const MAX_CHAIN = 8;
 
 async function finalText(jobId: string): Promise<string> {
+  // What the Bot said in the chat (send_message); older runs without it: its last text.
+  const said = await db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.jobId, jobId), eq(messages.kind, "say")))
+    .orderBy(desc(messages.createdAt))
+    .limit(20);
+  if (said.length)
+    return said
+      .reverse()
+      .map((r) => r.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n"))
+      .join("\n")
+      .trim();
   const rows = await db
     .select()
     .from(messages)

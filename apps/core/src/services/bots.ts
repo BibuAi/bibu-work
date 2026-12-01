@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { projects, threads } from "@bibu/db";
 import { db } from "../db";
 import { bus } from "../bus";
@@ -10,8 +10,6 @@ import { projectDTO, threadDTO } from "./dto";
 
 export type BotRow = typeof projects.$inferSelect;
 type ThreadRow = typeof threads.$inferSelect;
-
-export const QUICK_CHAT_DAYS = 7;
 
 export async function ensurePrimaryBot(userId: string): Promise<BotRow> {
   const [found] = await db.select().from(projects).where(and(eq(projects.userId, userId), eq(projects.primary, true))).limit(1);
@@ -61,13 +59,14 @@ export function mentionedBots(text: string, bots: BotRow[]): BotRow[] {
 export async function createChat(opts: {
   userId: string;
   bot: BotRow;
-  kind: "dm" | "thread" | "quick";
+  kind: "dm" | "chat" | "sub";
   title?: string;
   topic?: string;
   /** The Bot that started the thread, when not the user. */
   createdByBot?: string | null;
   extraBotIds?: string[];
   permissionMode?: ThreadRow["permissionMode"];
+  parentThreadId?: string | null;
   provider?: ThreadRow["provider"];
   model?: string | null;
 }): Promise<ThreadRow> {
@@ -79,10 +78,11 @@ export async function createChat(opts: {
       projectId: opts.bot.id,
       kind: opts.kind,
       botIds: [opts.bot.id, ...extra],
-      title: opts.title || (opts.kind === "dm" ? opts.bot.name : "Neuer Thread"),
+      title: opts.title || (opts.kind === "dm" ? opts.bot.name : "Neuer Chat"),
       topic: opts.topic ?? "",
       createdByBot: opts.createdByBot ?? null,
-      permissionMode: opts.permissionMode === "screen" ? "screen" : "full",
+      permissionMode: "full",
+      parentThreadId: opts.parentThreadId ?? null,
       provider: opts.provider ?? opts.bot.provider ?? null,
       model: opts.model ?? opts.bot.model ?? null,
     })
@@ -103,15 +103,12 @@ export async function dmFor(userId: string, bot: BotRow): Promise<ThreadRow> {
   return found ?? createChat({ userId, bot, kind: "dm" });
 }
 
-/** Quick chats older than a week disappear. */
-export async function pruneQuickChats(userId: string): Promise<string[]> {
-  const cutoff = new Date(Date.now() - QUICK_CHAT_DAYS * 24 * 3600 * 1000);
-  const gone = await db
-    .delete(threads)
-    .where(and(eq(threads.userId, userId), eq(threads.kind, "quick"), lt(threads.lastActivityAt, cutoff), eq(threads.status, "idle")))
-    .returning({ id: threads.id });
-  for (const g of gone) bus.user(userId, { type: "thread.deleted", threadId: g.id });
-  return gone.map((g) => g.id);
+/** Sets the newest message of a chat for the chat list. */
+export async function setPreview(userId: string, threadId: string, text: string): Promise<void> {
+  const flat = text.replace(/\s+/g, " ").trim().slice(0, 140);
+  if (!flat) return;
+  const [t] = await db.update(threads).set({ preview: flat, lastActivityAt: new Date() }).where(eq(threads.id, threadId)).returning();
+  if (t) bus.user(userId, { type: "thread.updated", thread: threadDTO(t) });
 }
 
 /** Removes a Bot from every chat it was added to. Chats it is the home Bot of are handled by the caller. */

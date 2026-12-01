@@ -82,14 +82,14 @@ export function ThreadScreen({
   initialId,
   projectId: initialProject,
   initialDraft,
-  kind: newKind = 'thread',
+  kind: newKind = 'chat',
 }: {
   initialId: string | null;
   projectId?: string;
   /** Text to put into the chat bar right away (used by "Neuer Chat von hier"). */
   initialDraft?: string;
   /** For a new chat: a normal chat or a quick chat. */
-  kind?: 'thread' | 'quick';
+  kind?: 'chat';
 }) {
   const { me } = useAuth();
   const { threads, bots, models, upsertThread, removeThread } = useData();
@@ -184,7 +184,7 @@ export function ThreadScreen({
   };
 
   const rename = () =>
-    Alert.prompt(thread?.kind === 'thread' ? 'Thema ändern' : 'Umbenennen', undefined, (t) => t?.trim() && patch({ title: t.trim() }), 'plain-text', thread?.title);
+    Alert.prompt(thread?.kind === 'chat' ? 'Thema ändern' : 'Umbenennen', undefined, (t) => t?.trim() && patch({ title: t.trim() }), 'plain-text', thread?.title);
 
   const remove = () =>
     Alert.alert('Chat löschen?', 'Der Verlauf wird gelöscht.', [
@@ -249,6 +249,9 @@ export function ThreadScreen({
   const thinking = working && lastGroup?.type !== 'job';
   const approvals = (detail?.approvals ?? []).filter((a) => a.status === 'pending');
   const workingBot = job ? (bots.find((b) => b.id === (job.botId ?? thread?.projectId)) ?? project ?? null) : null;
+  // Subagents started from this chat during the running turn.
+  const subs = threadId && active && job?.startedAt ? threads.filter((t) => t.kind === 'sub' && t.parentThreadId === threadId && t.createdAt >= job.startedAt!) : [];
+  const subsRunning = subs.filter((x) => x.status === 'running' || x.status === 'waiting' || x.status === 'paused').length;
 
   const spacer = useAnimatedStyle(() => ({ height: Math.max(keyboard.height.value, insets.bottom) }));
   // The chat bar floats over the list; the list reserves its height (plus keyboard) at the end,
@@ -322,22 +325,24 @@ export function ThreadScreen({
         files={files}
         isLast={item.key === lastJobKey}
         bot={group ? (bots.find((b) => b.id === answeredBy) ?? null) : null}
+        allText={isSub}
       />
     );
   };
 
   const empty = !detail || detail.messages.length === 0;
-  const title = thread ? (thread.kind === 'dm' ? (project?.name ?? thread.title) : thread.title) : chatKind === 'quick' ? 'Schnellchat' : 'Neuer Thread';
+  const isSub = thread?.kind === 'sub';
+  const title = thread ? (thread.kind === 'dm' ? (project?.name ?? thread.title) : thread.title) : 'Neuer Chat';
   const subtitle = thread
     ? thread.kind === 'dm'
       ? project?.label || (project?.primary ? 'Haupt-Bot' : 'Privater Chat')
-      : thread.kind === 'thread' && thread.topic.trim()
-        ? thread.topic
-        : group
-        ? members.map((m) => m.name).join(', ')
-        : thread.kind === 'quick'
-          ? `Schnellchat mit ${project?.name ?? 'Bot'}`
-          : (project?.name ?? '')
+      : thread.kind === 'sub'
+        ? `Subagent von ${project?.name ?? 'Bibu'}`
+        : thread.kind === 'chat' && thread.topic.trim()
+          ? thread.topic
+          : group
+            ? members.map((m) => m.name).join(', ')
+            : (project?.name ?? '')
     : `mit ${project?.name ?? 'Bibu'}`;
   const firstName = (me?.user.name ?? '').trim().split(/\s+/)[0] ?? '';
   const recent = undefined as ThreadDTO | undefined;
@@ -359,20 +364,16 @@ export function ThreadScreen({
           <Text style={s.emptyTitle}>
             {chatKind === 'dm'
               ? `${greeting(firstName)}, hier ist ${project?.name ?? 'Bibu'}`
-              : chatKind === 'quick'
-                ? `Kurze Frage an ${project?.name ?? 'Bibu'}?`
-                : thread?.kind === 'thread'
-                  ? thread.title
-                  : greeting(firstName)}
+              : thread?.kind === 'chat'
+                ? thread.title
+                : greeting(firstName)}
           </Text>
           <Text style={s.emptyText}>
             {chatKind === 'dm'
               ? 'Euer privater Chat läuft einfach weiter. Wichtiges merkt sich der Bot.'
-              : chatKind === 'quick'
-                ? 'Schnellchats verschwinden nach 7 Tagen, außer du behältst sie.'
-                : thread?.kind === 'thread'
-                  ? `${thread.topic.trim() ? `${thread.topic.trim()}. ` : ''}${group ? `Mit ${members.map((m) => m.name).join(', ')}. Sprich einzelne Bots mit @Name an.` : `Mit ${project?.name ?? 'Bibu'}.`}`
-                  : `Neuer Thread mit ${project?.name ?? 'Bibu'}. Schreib, worum es gehen soll.`}
+              : thread?.kind === 'chat'
+                ? `${thread.topic.trim() ? `${thread.topic.trim()}. ` : ''}${group ? `Mit ${members.map((m) => m.name).join(', ')}. Jeder Bot liest mit, @Name spricht einen direkt an.` : `Mit ${project?.name ?? 'Bibu'}.`}`
+                : `Neuer Chat mit ${project?.name ?? 'Bibu'}. Schreib, worum es gehen soll.`}
           </Text>
         </Animated.View>
       ) : (
@@ -424,6 +425,7 @@ export function ThreadScreen({
           onPress={() => {
             if (!project) return;
             haptic.tap();
+            if (isSub && thread?.parentThreadId) return openThread(thread.parentThreadId);
             if (group && thread) router.push({ pathname: '/new-chat', params: { thread: thread.id } });
             else router.push({ pathname: '/project/[id]', params: { id: project.id } });
           }}>
@@ -454,7 +456,6 @@ export function ThreadScreen({
               <Button label="Job abbrechen" systemImage="stop" role="destructive" onPress={() => jobAction('cancel')} />
             )}
             {active && <Divider />}
-            {thread.kind === 'quick' && <Button label="Als Thread behalten" systemImage="checkmark" onPress={() => patch({ kind: 'thread' })} />}
             {thread.kind === 'dm' && project && (
               <Button label={`${project.name} bearbeiten`} systemImage="pencil" onPress={() => router.push({ pathname: '/project-form', params: { id: project.id } })} />
             )}
@@ -468,7 +469,7 @@ export function ThreadScreen({
                 onPress={() => patch({ pinned: !thread.pinned })}
               />
             )}
-            {thread.kind !== 'dm' && <Button label={thread.kind === 'thread' ? 'Thema ändern' : 'Umbenennen'} systemImage="pencil" onPress={rename} />}
+            {thread.kind !== 'dm' && <Button label={thread.kind === 'chat' ? 'Thema ändern' : 'Umbenennen'} systemImage="pencil" onPress={rename} />}
             <Button label="Neuer Thread" systemImage="square.and.pencil" onPress={() => newChat(thread.projectId ?? undefined)} />
             <Divider />
             <Button label={thread.kind === 'dm' ? 'Verlauf löschen' : 'Löschen'} systemImage="trash" role="destructive" onPress={remove} />
@@ -523,6 +524,26 @@ export function ThreadScreen({
             </Pressable>
           </Animated.View>
         )}
+        {subs.length > 0 && (
+          <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.subsWrap}>
+            <Text style={s.subsTitle}>{subsRunning ? `Wartet auf ${subsRunning === 1 ? 'einen Subagent' : `${subsRunning} Subagents`}` : 'Subagents fertig'}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {subs.map((x) => {
+                const running = x.status === 'running' || x.status === 'waiting' || x.status === 'paused';
+                return (
+                  <Pressable key={x.id} onPress={() => openThread(x.id)}>
+                    <GlassView isInteractive style={s.subChip}>
+                      {running ? <ActivityIndicator size="small" /> : <SymbolView name={x.status === 'error' ? 'exclamationmark.triangle' : 'checkmark.circle.fill'} size={14} tintColor={x.status === 'error' ? C.red : C.green} />}
+                      <Text style={s.subChipText} numberOfLines={1}>
+                        {x.title}
+                      </Text>
+                    </GlassView>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Animated.View>
+        )}
         {active && job && (
           <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(140)} style={s.statusWrap}>
             <Pressable
@@ -557,6 +578,9 @@ export function ThreadScreen({
             ))}
           </ScrollView>
         )}
+        {isSub ? (
+          <Text style={s.subNote}>Das ist die Arbeit eines Subagents. Er meldet sein Ergebnis an {project?.name ?? 'den Bot'} im Chat zurück.</Text>
+        ) : (
         <Composer
           ref={composerRef}
           onSend={send}
@@ -572,6 +596,7 @@ export function ThreadScreen({
           modelName={modelName}
           onModel={setModel}
         />
+        )}
         </View>
         <Animated.View style={spacer} />
       </View>
@@ -605,6 +630,11 @@ const s = StyleSheet.create({
   topTitle: { fontSize: 17, fontWeight: '600', color: C.label },
   topSub: { fontSize: 12.5, color: C.secondary },
   mentions: { paddingHorizontal: 12, gap: 8, paddingBottom: 8 },
+  subsWrap: { marginHorizontal: 12, marginBottom: 8, gap: 6 },
+  subsTitle: { fontSize: 13, fontWeight: '600', color: C.secondary, marginLeft: 4 },
+  subChip: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 34, paddingHorizontal: 12, borderRadius: 17, maxWidth: 220 },
+  subChipText: { fontSize: 14, fontWeight: '500', color: C.label, flexShrink: 1 },
+  subNote: { fontSize: 14, color: C.secondary, textAlign: 'center', marginHorizontal: 24, marginBottom: 12 },
   statusWrap: { alignSelf: 'flex-start', marginLeft: 12, marginBottom: 8, maxWidth: '88%' },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 38, paddingLeft: 8, paddingRight: 14, borderRadius: 19 },
   statusName: { fontSize: 14.5, fontWeight: '700', color: C.label },

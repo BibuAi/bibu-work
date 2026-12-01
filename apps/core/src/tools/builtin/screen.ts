@@ -47,7 +47,7 @@ export function xdo(input: Input): string | { error: string } {
 async function snapshot(ctx: ToolContext): Promise<{ fileId: string; size: number } | null> {
   const runner = await ctx.box();
   const rel = `.bibu/screen/${Date.now()}.jpg`;
-  const r = await runner.exec(ctx.threadId, `mkdir -p /workspace/.bibu/screen && DISPLAY=${DISPLAY} import -window root -resize '1280x800>' -quality 60 /workspace/${rel} && stat -c %s /workspace/${rel}`, {
+  const r = await runner.exec(ctx.boxKey, `mkdir -p /workspace/.bibu/screen && DISPLAY=${DISPLAY} import -window root -resize '1280x800>' -quality 60 /workspace/${rel} && stat -c %s /workspace/${rel}`, {
     timeoutSec: 30,
     signal: ctx.signal,
   });
@@ -74,7 +74,7 @@ export const screenTool = defineTool({
     const runner = await ctx.box();
     if (!runner.info.capabilities.includes("screen")) return { output: "Der Runner dieses Threads hat keinen Bildschirm.", isError: true };
     if (input.action === "start") {
-      const s = await startScreenSession({ userId: ctx.userId, threadId: ctx.threadId, runner });
+      const s = await startScreenSession({ userId: ctx.userId, threadId: ctx.threadId, boxKey: ctx.boxKey, runner });
       const shot = await snapshot(ctx);
       return { output: `Bildschirm Sitzung läuft bis ${s.expiresAt}. Der aktuelle Screenshot ist angehängt.`, summary: "gestartet", fileIds: shot ? [shot.fileId] : [] };
     }
@@ -82,7 +82,7 @@ export const screenTool = defineTool({
     if (input.action !== "screenshot") {
       const cmd = xdo(input);
       if (typeof cmd !== "string") return { output: cmd.error, isError: true };
-      const r = await runner.exec(ctx.threadId, `export DISPLAY=${DISPLAY}; ${cmd} && sleep 0.6`, { timeoutSec: 60, signal: ctx.signal });
+      const r = await runner.exec(ctx.boxKey, `export DISPLAY=${DISPLAY}; ${cmd} && sleep 0.6`, { timeoutSec: 60, signal: ctx.signal });
       if (r.exitCode !== 0) return { output: `Aktion fehlgeschlagen: ${r.stderr.slice(0, 500)}`, isError: true };
     }
     const shot = await snapshot(ctx);

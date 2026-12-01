@@ -369,6 +369,22 @@ export async function stopBox(threadId: string): Promise<boolean> {
   return true;
 }
 
+/** Pauses a VM after a long time without use: the container stops but stays, with everything
+ *  installed in it. The next call starts it again (ensureBox). */
+export async function pauseBox(key: string): Promise<boolean> {
+  const info = await findContainer(key);
+  if (!info || info.State !== "running") return false;
+  try {
+    await docker.getContainer(info.Id).stop({ t: 10 });
+  } catch (err) {
+    log.warn({ err, key }, "Box Pause fehlgeschlagen");
+    return false;
+  }
+  events.onStatus(key, "stopped");
+  log.info({ key }, "Box pausiert");
+  return true;
+}
+
 export async function boxStatus(threadId: string) {
   const info = await findContainer(threadId);
   const lu = lastUsed.get(threadId);
@@ -412,7 +428,7 @@ export function startIdleReaper(): NodeJS.Timeout {
           lastUsed.set(b.threadId, Date.now());
           continue;
         }
-        if (Date.now() - lu > limit) await stopBox(b.threadId);
+        if (b.running && Date.now() - lu > limit) await pauseBox(b.threadId);
       }
       await removeOrphanNetworks();
     } catch (err) {

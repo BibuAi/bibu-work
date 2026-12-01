@@ -22,7 +22,7 @@ function BotPick({ bot, on, onToggle, home }: { bot: BotDTO; on: boolean; onTogg
   );
 }
 
-/** A new thread: a topic and the Bots in it. The first chosen Bot is its home. */
+/** A new chat: a topic and the Bots in it. The first chosen Bot is its home. */
 export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClose: () => void; preset?: string[] }) {
   const { bots, toast } = useApp();
   const router = useRouter();
@@ -43,10 +43,10 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
   async function create() {
     const [home, ...rest] = picked;
     if (!home) return toast("Wähl mindestens einen Bot.");
-    if (!title.trim()) return toast("Gib dem Thread ein Thema.");
+    if (!title.trim()) return toast("Gib dem Chat ein Thema.");
     setBusy(true);
     try {
-      const t = await post<ThreadDTO>("/threads", { projectId: home, kind: "thread", title: title.trim(), topic: topic.trim() || undefined, botIds: rest });
+      const t = await post<ThreadDTO>("/threads", { projectId: home, kind: "chat", title: title.trim(), topic: topic.trim() || undefined, botIds: rest });
       onClose();
       router.push(`/t/${t.id}`);
     } catch (err) {
@@ -59,7 +59,7 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
   return (
     <Dialog
       open={open}
-      title="Neuer Thread"
+      title="Neuer Chat"
       onClose={onClose}
       width={480}
       footer={
@@ -68,7 +68,7 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
             Abbrechen
           </button>
           <button className="btn solid" type="button" disabled={busy || !picked.length || !title.trim()} onClick={() => void create()}>
-            Thread starten
+            Chat starten
           </button>
         </>
       }>
@@ -95,7 +95,7 @@ export function NewChatDialog({ open, onClose, preset }: { open: boolean; onClos
                 <BotPick key={b.id} bot={b} on={picked.includes(b.id)} home={picked[0] === b.id && picked.length > 1} onToggle={() => toggle(b.id)} />
               ))}
           </div>
-          <span className="muted small">Mit mehreren Bots sprichst du einzelne mit @Name an. Bots können auch selbst Threads anlegen, wenn ein Thema eigenständig wird.</span>
+          <span className="muted small">Jeder Bot im Chat liest mit und antwortet, wenn er etwas beitragen kann. Mit @Name sprichst du einen Bot direkt an.</span>
         </div>
         <button type="submit" hidden />
       </form>
@@ -171,11 +171,6 @@ export function useBotNav() {
       } catch (err) {
         toast(err instanceof Error ? err.message : "Öffnen fehlgeschlagen");
       }
-    },
-    /** The chat is created with the first message, so an unused quick chat leaves nothing behind. */
-    quickChat: (bot: Pick<BotDTO, "id">) => {
-      router.push(`/q/${bot.id}`);
-      close();
     },
   };
 }

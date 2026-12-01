@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { auditLog, files, jobCheckpoints, jobs, messages, projects, terminalLog, threads } from "@bibu/db";
 import { approvalDTO, pendingApprovals } from "../../services/approvals";
 import { CreateThreadInput, JobControlInput, SendMessageInput, ThreadBotsInput, ThreadOrderInput, UpdateThreadInput, modeAllows, workspaceFor, type ThreadEvent } from "@bibu/shared";
-import { createChat, dmFor, ensurePrimaryBot, getBot, getBots, pruneQuickChats } from "../../services/bots";
+import { createChat, dmFor, ensurePrimaryBot, getBot, getBots } from "../../services/bots";
 import { db } from "../../db";
 import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
@@ -16,7 +16,7 @@ import { runnerHub } from "../../runner/hub";
 import { closeBrowserSession } from "../../services/browser";
 import { storeUpload, toFileDTO, mediaTypeFor, fileHeaders, registerAgentFile } from "../../services/files";
 import { storeForThread, type WorkspaceStore } from "../../services/store";
-import { NoRunnerError } from "../../services/workspace";
+import { NoRunnerError, stopBotBox } from "../../services/workspace";
 import { log } from "../../log";
 import { z } from "zod";
 import { markdownToDocx } from "../../services/docx";
@@ -29,7 +29,6 @@ export const threadRoutes = router();
 threadRoutes.get("/", async (c) => {
   const u = c.get("user");
   await ensurePrimaryBot(u.id);
-  await pruneQuickChats(u.id);
   const rows = await db.select().from(threads).where(eq(threads.userId, u.id)).orderBy(desc(threads.lastActivityAt));
   return c.json(rows.map(threadDTO));
 });
@@ -44,7 +43,7 @@ threadRoutes.post("/", async (c) => {
   const t = await createChat({
     userId: u.id,
     bot,
-    kind: input.kind ?? "thread",
+    kind: "chat",
     title: input.title,
     topic: input.topic,
     extraBotIds: input.botIds,
@@ -107,7 +106,6 @@ threadRoutes.patch("/:id", async (c) => {
     if (!p) notFound("Bot");
     if (t.kind === "dm" && input.projectId !== t.projectId) bad("Ein privater Chat bleibt bei seinem Bot.");
   }
-  if (input.kind && t.kind !== "quick") bad("Nur Schnellchats lassen sich als Thread behalten.");
   if (input.permissionMode === "screen") await assertScreenAllowed(u.id);
   if (input.permissionMode && !modeAllows(t.permissionMode, input.permissionMode)) {
     await db.insert(auditLog).values({
@@ -134,7 +132,6 @@ threadRoutes.patch("/:id", async (c) => {
     });
   }
   const projectChanged = input.projectId !== undefined && input.projectId !== t.projectId;
-  if (projectChanged && t.runnerId) await runnerHub.get(t.runnerId)?.stopBox(t.id).catch(() => undefined);
   const [updated] = await db
     .update(threads)
     .set({
@@ -157,7 +154,6 @@ threadRoutes.delete("/:id", async (c) => {
   if (!t) notFound("Thread");
   const j = await activeJob(t.id);
   if (j) await cancelJob(u.id, j.id).catch(() => undefined);
-  if (t.runnerId) await runnerHub.get(t.runnerId)?.stopBox(t.id).catch(() => undefined);
   await closeBrowserSession(t.id);
   await db.delete(threads).where(and(eq(threads.id, t.id), eq(threads.userId, u.id)));
   if (!t.projectId) {
@@ -251,9 +247,11 @@ threadRoutes.get("/:id/box", async (c) => {
   const u = c.get("user");
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
-  const runner = runnerHub.get(t.runnerId);
-  if (!runner) return c.json({ running: false, runner: null });
-  const s = await runner.boxStatus(t.id).catch(() => null);
+  // The VM of the chat's home Bot.
+  const bot = t.projectId ? await getBot(u.id, t.projectId) : null;
+  const runner = runnerHub.get(bot?.runnerId ?? null);
+  if (!runner || !bot) return c.json({ running: false, runner: null });
+  const s = await runner.boxStatus(bot.id).catch(() => null);
   return c.json({ running: s?.running ?? false, lastUsedAt: s?.lastUsedAt ?? null, runner: { id: runner.info.id, name: runner.info.name, labels: runner.info.labels } });
 });
 
@@ -261,7 +259,7 @@ threadRoutes.post("/:id/box/stop", async (c) => {
   const u = c.get("user");
   const t = await getThread(u.id, c.req.param("id"));
   if (!t) notFound("Thread");
-  await runnerHub.get(t.runnerId)?.stopBox(t.id);
+  if (t.projectId) await stopBotBox(u.id, t.projectId);
   return c.json({ ok: true });
 });
 

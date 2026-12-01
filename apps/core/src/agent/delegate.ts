@@ -5,7 +5,8 @@ import { workspaceFor, type ToolCallPart, type WorkflowStep } from "@bibu/shared
 import { db } from "../db";
 import { bus } from "../bus";
 import { threadDTO } from "../services/dto";
-import { ensureThreadBox, runnerForThread } from "../services/workspace";
+import { ensureBotBox, runnerForThread } from "../services/workspace";
+import { ensurePrimaryBot } from "../services/bots";
 import { executeTool } from "../tools/execute";
 import { shellTool } from "../tools/builtin/shell";
 import type { ToolDef } from "../tools/types";
@@ -77,13 +78,14 @@ async function runScript(opts: { userId: string; child: typeof threads.$inferSel
       jobId: opts.parentJobId,
       projectId: child.projectId,
       botId: child.projectId,
+      boxKey: child.projectId ?? (await ensurePrimaryBot(userId)).id,
       mode: "full",
       workspace: workspaceFor(userId, child),
       toolCallId,
       signal: opts.signal,
       emit: (e) => bus.thread(child.id, e),
       runner: () => runnerForThread(child.id, userId),
-      box: () => ensureThreadBox(child.id, userId),
+      box: async () => ensureBotBox(userId, child.projectId ?? (await ensurePrimaryBot(userId)).id),
     },
     { toolCallId, toolName: "shell", input },
     tools,

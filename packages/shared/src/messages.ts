@@ -31,10 +31,11 @@ export type NoticePart = {
 export type MessagePart = TextPart | ReasoningPart | ToolCallPart | FilePart | HtmlPart | NoticePart;
 
 export type MessageRole = "user" | "assistant";
-export type MessageKind = "chat" | "steering" | "reception" | "workflow-step" | "trigger" | "notice" | "summary" | "bot";
+/** say: a chat message a Bot wrote with send_message (what the user sees as its bubble). */
+export type MessageKind = "chat" | "steering" | "reception" | "workflow-step" | "trigger" | "notice" | "summary" | "bot" | "say";
 
-/** dm: the one private chat with a Bot. thread: a conversation about one topic with one or more Bots, started by the user or a Bot. quick: a short chat that goes away after a few days. */
-export type ChatKind = "dm" | "thread" | "quick";
+/** dm: the one private chat with a Bot. chat: a chat about a topic with one or more Bots, started by the user or a Bot. sub: the hidden work of a subagent, below the chat it was started from. */
+export type ChatKind = "dm" | "chat" | "sub";
 
 export type MessageDTO = {
   id: string;
@@ -95,6 +96,8 @@ export type ThreadDTO = {
   topic: string;
   /** The Bot that started the thread, null when the user did. */
   createdByBot: string | null;
+  /** The newest message, for the chat list. */
+  preview: string;
   permissionMode: "text" | "browser" | "full" | "screen";
   provider: "chatgpt" | "anthropic" | "openai" | null;
   model: string | null;
@@ -126,6 +129,9 @@ export type ProjectDTO = {
   permissionMode: "text" | "browser" | "full" | "screen" | null;
   provider: "chatgpt" | "anthropic" | "openai" | null;
   model: string | null;
+  /** Its VM has a desktop the Bot can control. */
+  screen: boolean;
+  networkMode: "none" | "list" | "open" | null;
   createdAt: string;
 };
 

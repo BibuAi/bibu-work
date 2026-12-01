@@ -9,7 +9,7 @@ import { SearchDialog } from "./SearchDialog";
 import { middleClick, Resizer } from "./Resizer";
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { bots, sideOpen, setSideOpen, panel, panelOpen, setPanelOpen, panelMax, setPanelMax, toasts, dismissToast, setSearchOpen } = useApp();
+  const { sideOpen, setSideOpen, panel, panelOpen, setPanelOpen, panelMax, setPanelMax, toasts, dismissToast, setSearchOpen } = useApp();
   const hasPanel = Boolean(panel);
   const router = useRouter();
 
@@ -38,16 +38,11 @@ export function Shell({ children }: { children: ReactNode }) {
         e.preventDefault();
         setSideOpen(true);
         window.dispatchEvent(new CustomEvent("bibu:new-chat"));
-      } else if (k === "j" && !e.altKey && !e.shiftKey) {
-        // Quick chat with the main Bot.
-        e.preventDefault();
-        const main = bots.find((b) => b.primary);
-        if (main) router.push(`/q/${main.id}`);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [bots, router, setSearchOpen, setSideOpen, sideOpen, hasPanel, panelOpen, setPanelOpen, panelMax, setPanelMax]);
+  }, [router, setSearchOpen, setSideOpen, sideOpen, hasPanel, panelOpen, setPanelOpen, panelMax, setPanelMax]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);

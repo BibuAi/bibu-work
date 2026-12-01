@@ -35,7 +35,7 @@ export async function saveScreenSettings(next: ScreenSettings): Promise<void> {
 export const DISPLAY = ":99";
 export const SCREENSHOT_CMD = `DISPLAY=${DISPLAY} import -window root -resize '1280x800>' -quality 60 jpg:- | base64 -w0`;
 
-type Session = { userId: string; threadId: string; expiresAt: number; timer: NodeJS.Timeout; runner: RunnerClient; busy: boolean };
+type Session = { userId: string; threadId: string; boxKey: string; expiresAt: number; timer: NodeJS.Timeout; runner: RunnerClient; busy: boolean };
 const sessions = new Map<string, Session>();
 
 export function screenSession(threadId: string): { active: boolean; expiresAt: string | null } {
@@ -68,7 +68,7 @@ async function frame(s: Session): Promise<void> {
   }
   s.busy = true;
   try {
-    const r = await s.runner.exec(s.threadId, SCREENSHOT_CMD, { timeoutSec: 20 });
+    const r = await s.runner.exec(s.boxKey, SCREENSHOT_CMD, { timeoutSec: 20 });
     if (r.exitCode === 0 && r.stdout) bus.thread(s.threadId, { type: "screen.frame", data: r.stdout.trim(), at: new Date().toISOString() });
   } catch (err) {
     log.warn({ err: err instanceof Error ? err.message : err, threadId: s.threadId }, "Bildschirm Bild fehlgeschlagen");
@@ -77,7 +77,7 @@ async function frame(s: Session): Promise<void> {
   }
 }
 
-export async function startScreenSession(opts: { userId: string; threadId: string; runner: RunnerClient }): Promise<{ expiresAt: string }> {
+export async function startScreenSession(opts: { userId: string; threadId: string; boxKey: string; runner: RunnerClient }): Promise<{ expiresAt: string }> {
   stopScreenSession(opts.threadId, "neu gestartet");
   const cfg = await getScreenSettings();
   const expiresAt = Date.now() + cfg.sessionMinutes * 60_000;

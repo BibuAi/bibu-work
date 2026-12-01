@@ -129,7 +129,7 @@ export async function pluginToolsFor(userId: string): Promise<ToolDef[]> {
             const runner = await ctx.box();
             if (!runner.info.capabilities.includes("shared-data")) throw new Error("Plugins laufen nur auf einem Runner, der die Daten mit dem Core teilt.");
             const payload = JSON.stringify(input);
-            const r = await runner.exec(ctx.threadId, t.command, {
+            const r = await runner.exec(ctx.boxKey, t.command, {
               cwd: undefined,
               timeoutSec: t.timeoutSec ?? 300,
               env: { ...boxRunEnv(ctx.threadId, ctx.userId, t.timeoutSec ?? 300), BIBU_INPUT: payload, BIBU_PLUGIN_DIR: `/plugins/${p.name}` },

@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   await initPush();
   await startQueue();
 
-  await boss.work<{ jobId: string }>(QUEUES.agentRun, { localConcurrency: 8 }, async ([job]) => {
+  await boss.work<{ jobId: string }>(QUEUES.agentRun, { localConcurrency: 16 }, async ([job]) => {
     if (job) await withJobOwner(sysDb, job.data.jobId, () => runJob(job.data.jobId));
   });
   await boss.work<{ automationId: string; payload: Record<string, unknown> | null }>(QUEUES.automationRun, { localConcurrency: 4 }, async ([job]) => {

@@ -20,10 +20,10 @@ export function sortBots(list: BotDTO[]): BotDTO[] {
 
 type Toast = { id: number; text: string; action?: { label: string; fn: () => void } };
 
-export type Prefs = { fs: "Klein" | "Normal" | "Groß"; autoOpen: boolean; sideMode: "projects" | "flat"; pTag: boolean; bibu: string; bibuMotion: boolean };
+export type Prefs = { fs: "Klein" | "Normal" | "Groß"; autoOpen: boolean; sideMode: "projects" | "flat"; pTag: boolean; bibu: string; bibuMotion: boolean; theme: "system" | "light" | "dark" };
 export type Wakeup = { id: string; threadId: string; at: string; note: string; createdBy: "user" | "agent" };
 
-const defaultPrefs: Prefs = { fs: "Normal", autoOpen: false, sideMode: "projects", pTag: true, bibu: "ink", bibuMotion: true };
+const defaultPrefs: Prefs = { fs: "Normal", autoOpen: false, sideMode: "projects", pTag: true, bibu: "ink", bibuMotion: true, theme: "system" };
 const FS: Record<Prefs["fs"], string> = { Klein: "14px", Normal: "15px", Groß: "16.5px" };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -112,6 +112,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [prefs.fs]);
 
   useEffect(() => applyBibu(prefs.bibu, prefs.bibuMotion), [prefs.bibu, prefs.bibuMotion]);
+
+  // Light, dark or system. The choice is also kept on its own key, so the page can set it before
+  // the first paint (see THEME_SCRIPT in app/layout.tsx).
+  useEffect(() => {
+    const root = document.documentElement;
+    if (prefs.theme === "system") delete root.dataset.theme;
+    else root.dataset.theme = prefs.theme;
+    try {
+      if (prefs.theme === "system") localStorage.removeItem("bibu.theme");
+      else localStorage.setItem("bibu.theme", prefs.theme);
+    } catch {
+      return;
+    }
+  }, [prefs.theme]);
 
   const setPrefs = useCallback((p: Partial<Prefs>) => {
     setPrefsState((cur) => {

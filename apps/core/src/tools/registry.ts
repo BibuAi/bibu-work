@@ -4,9 +4,9 @@ import { shellTool } from "./builtin/shell";
 import { listFilesTool, readFileTool, shareFileTool, writeFileTool } from "./builtin/files";
 import { webFetchTool, webSearchTool } from "./builtin/web";
 import { browserTool } from "./builtin/browser";
-import { exportDocxTool, renderHtmlTool } from "./builtin/output";
-import { rememberTool, requestModeTool, scheduleWakeupTool } from "./builtin/agent";
-import { createThreadTool, listBotsTool, messageBotTool, updateBotTool } from "./builtin/bots";
+import { exportDocxTool } from "./builtin/output";
+import { rememberTool, scheduleWakeupTool } from "./builtin/agent";
+import { createBotTool, createChatTool, deleteBotTool, listBotsTool, sendMessageTool, spawnSubagentsTool, updateBotTool } from "./builtin/bots";
 import { sendEmailTool } from "./builtin/mail";
 import { screenTool } from "./builtin/screen";
 import { readSkillFileTool, useSkillTool } from "./builtin/skills";
@@ -16,26 +16,30 @@ import { enabledSkills } from "../services/skills";
 import { log } from "../log";
 
 export const builtinTools: ToolDef[] = [
+  sendMessageTool,
   readFileTool,
   writeFileTool,
   listFilesTool,
   shareFileTool,
   webFetchTool,
   webSearchTool,
-  renderHtmlTool,
   exportDocxTool,
   rememberTool,
   scheduleWakeupTool,
   listBotsTool,
-  messageBotTool,
+  createChatTool,
+  createBotTool,
   updateBotTool,
-  createThreadTool,
-  requestModeTool,
+  deleteBotTool,
+  spawnSubagentsTool,
   sendEmailTool,
   browserTool,
   shellTool,
   screenTool,
 ];
+
+/** Subagents only work and report back: no chat messages, no new chats, no subagents of their own. */
+export const notForSubagents = new Set(["send_message", "create_chat", "spawn_subagents", "create_bot", "delete_bot", "schedule_wakeup"]);
 
 const privateBlocked = new Set(["web_fetch", "web_search", "browser", "send_email"]);
 

@@ -4,7 +4,7 @@ export type PermissionMode = 'text' | 'browser' | 'full' | 'screen';
 export type ProviderId = 'chatgpt' | 'anthropic' | 'openai';
 
 /** dm: the one private chat with a Bot. chat: a chat with one or more Bots. quick: a short chat that goes away after 7 days. */
-export type ChatKind = 'dm' | 'thread' | 'quick';
+export type ChatKind = 'dm' | 'chat' | 'sub';
 
 export type ThreadDTO = {
   id: string;
@@ -18,6 +18,8 @@ export type ThreadDTO = {
   topic: string;
   /** The Bot that started the thread, null when the user did. */
   createdByBot: string | null;
+  /** The newest message, for the chat list. */
+  preview: string;
   permissionMode: PermissionMode;
   provider: ProviderId | null;
   model: string | null;
@@ -49,6 +51,8 @@ export type ProjectDTO = {
   permissionMode: PermissionMode | null;
   provider: ProviderId | null;
   model: string | null;
+  screen: boolean;
+  networkMode: 'none' | 'list' | 'open' | null;
   createdAt: string;
 };
 
@@ -102,7 +106,7 @@ export type MessageDTO = {
   /** Which Bot wrote this answer, or for kind "bot" which Bot sent the message. */
   botId?: string | null;
   role: 'user' | 'assistant';
-  kind: 'chat' | 'steering' | 'reception' | 'workflow-step' | 'trigger' | 'notice' | 'summary' | 'bot';
+  kind: 'chat' | 'steering' | 'reception' | 'workflow-step' | 'trigger' | 'notice' | 'summary' | 'bot' | 'say';
   parts: MessagePart[];
   model: string | null;
   createdAt: string;

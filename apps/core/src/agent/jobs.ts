@@ -16,7 +16,7 @@ import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, title
 import { runModelStep } from "./step";
 import { recordUsage } from "./usage";
 import { toModelPrompt } from "./convert";
-import { ensurePrimaryBot, getBots, mentionedBots } from "../services/bots";
+import { ensurePrimaryBot, getBots, mentionedBots, setPreview } from "../services/bots";
 
 /** Adds Bots to the turns of a group chat: they answer one after the other. */
 export async function queueTurns(userId: string, threadId: string, botIds: string[]): Promise<void> {
@@ -86,9 +86,12 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
     }
   }
 
-  // Group chats: @Name picks who answers. Without a name, the home Bot answers.
+  if (opts.text.trim()) await setPreview(opts.userId, opts.threadId, `Du: ${opts.text}`);
+  // Group chats: every Bot reads along and decides itself whether to answer. Bots named with
+  // @Name go first, then the home Bot, then the others, one after the other.
   const members = await getBots(opts.userId, thread.botIds.length ? thread.botIds : thread.projectId ? [thread.projectId] : []);
-  const named = members.length > 1 ? mentionedBots(opts.text, members) : [];
+  const mentioned = members.length > 1 ? mentionedBots(opts.text, members) : [];
+  const named = members.length > 1 ? [...mentioned, ...members.filter((m) => !mentioned.includes(m))] : [];
 
   const running = await activeJob(opts.threadId);
   const runningBot = running ? (running.botId ?? thread.projectId) : null;
@@ -121,7 +124,7 @@ export async function submitUserMessage(opts: { userId: string; threadId: string
 async function reception(userId: string, threadId: string, job: typeof jobs.$inferSelect, text: string): Promise<void> {
   const t = await getThread(userId, threadId);
   const resolved = await resolveModel(userId, `reception-${threadId}`, { provider: t?.provider, model: t?.model });
-  const history = (await threadHistory(threadId)).filter((m) => m.kind === "chat" || m.kind === "steering").slice(-8);
+  const history = (await threadHistory(threadId)).filter((m) => (m.kind === "chat" && m.role === "user") || m.kind === "say" || m.kind === "steering").slice(-8);
   const textOnly = history.map((m) => ({ ...m, parts: m.parts.filter((p) => p.type === "text") }));
   const system = [
     "Du bist der Empfang von BibuWork. Der eigentliche Agent arbeitet gerade an einem Job und wird nicht unterbrochen.",

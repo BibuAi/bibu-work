@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { GlassView } from 'expo-glass-effect';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import { useEffect, useState } from 'react';
 import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,7 +11,7 @@ import { BotFace, BotStack } from '@/components/bot-face';
 import { PressRow } from '@/components/press-row';
 import { useData } from '@/lib/data';
 import { haptic } from '@/lib/haptics';
-import { relTime, STATUS } from '@/lib/format';
+import { relTime } from '@/lib/format';
 import { useNav } from '@/lib/nav';
 import { C } from '@/lib/theme';
 import type { BotDTO, ThreadDTO } from '@/lib/types';
@@ -88,58 +87,34 @@ export function threadActions(
   );
 }
 
-type Tab = 'bots' | 'threads';
-let lastTab: Tab = 'bots';
+/** One entry of the list: the private chat with a Bot (maybe not opened yet) or a chat. */
+type Entry = { key: string; kind: 'dm'; bot: BotDTO; t: ThreadDTO | null } | { key: string; kind: 'chat'; t: ThreadDTO; members: BotDTO[] };
 
-/** Picks a Bot from an action sheet (for quick chats), the main Bot first. */
-export function pickBot(bots: BotDTO[], title: string, onPick: (b: BotDTO) => void) {
-  const shown = bots.filter((b) => !b.hidden);
-  if (shown.length === 1 && shown[0]) return onPick(shown[0]);
-  haptic.tap();
-  ActionSheetIOS.showActionSheetWithOptions(
-    { title, options: [...shown.map((b) => (b.primary ? `${b.name} (Haupt-Bot)` : b.name)), 'Abbrechen'], cancelButtonIndex: shown.length },
-    (i) => {
-      const b = shown[i];
-      if (b) onPick(b);
-    },
-  );
-}
-
+// The sidebar is one list like a messenger: the private chat with every Bot and the chats about
+// topics, mixed and sorted by their newest message.
 export function Sidebar({ width }: { width: number }) {
   const insets = useSafeAreaInsets();
   const { me } = useAuth();
   const { threads, bots, unread, approvals } = useData();
   const { current, openThread, newChat } = useNav();
-  const [tab, setTabState] = useState<Tab>(lastTab);
-  const setTab = (t: Tab) => {
-    haptic.select();
-    lastTab = t;
-    setTabState(t);
-  };
-  const currentThread = threads.find((t) => t.id === current.id);
-  // Follow the open chat: a private chat belongs to Bots, everything else to Threads.
-  useEffect(() => {
-    if (!currentThread) return;
-    const t: Tab = currentThread.kind === 'dm' ? 'bots' : 'threads';
-    lastTab = t;
-    setTabState(t);
-  }, [currentThread?.id, currentThread?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const visible = threads.filter((t) => !t.parentThreadId);
-  const chats = visible.filter((t) => t.kind === 'thread');
-  const pinned = chats.filter((t) => t.pinned);
-  const others = chats.filter((t) => !t.pinned);
-  const quick = visible.filter((t) => t.kind === 'quick');
-  const dmOf = new Map<string, ThreadDTO>();
-  for (const t of threads) if (t.kind === 'dm' && t.projectId && !dmOf.has(t.projectId)) dmOf.set(t.projectId, t);
+  const dms = new Map<string, ThreadDTO>();
+  for (const t of threads) if (t.kind === 'dm' && t.projectId && !dms.has(t.projectId)) dms.set(t.projectId, t);
   const busy = new Set(threads.filter((t) => t.status === 'running' && t.projectId).map((t) => t.projectId as string));
-  const shownBots = bots.filter((b) => !b.hidden);
+  const entries: Entry[] = [
+    ...bots.filter((b) => !b.hidden).map<Entry>((b) => ({ key: `b-${b.id}`, kind: 'dm', bot: b, t: dms.get(b.id) ?? null })),
+    ...threads
+      .filter((t) => t.kind === 'chat' && !t.parentThreadId)
+      .map<Entry>((t) => ({ key: t.id, kind: 'chat', t, members: t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b) })),
+  ];
+  const pinned = (e: Entry) => (e.kind === 'dm' ? e.bot.pinned || e.bot.primary : e.t.pinned);
+  entries.sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || (b.t?.lastActivityAt ?? '').localeCompare(a.t?.lastActivityAt ?? ''));
   const inbox = unread + approvals.length;
   const initial = (me?.user.name || me?.user.email || '?').trim().charAt(0).toUpperCase();
 
   const openDM = async (b: BotDTO) => {
     haptic.tap();
-    const known = dmOf.get(b.id);
+    const known = dms.get(b.id);
     if (known) return openThread(known.id);
     try {
       const t = await api<ThreadDTO>(`/bots/${b.id}/dm`, { body: {} });
@@ -152,87 +127,76 @@ export function Sidebar({ width }: { width: number }) {
   const botActions = (b: BotDTO) => {
     haptic.firm();
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: b.name, message: b.label || undefined, options: ['Privater Chat', 'Schnellchat', 'Neuer Thread mit Bot', 'Bot ansehen', 'Bearbeiten', 'Abbrechen'], cancelButtonIndex: 5 },
+      { title: b.name, message: b.label || undefined, options: ['Privater Chat', 'Neuer Chat mit Bot', 'Bot ansehen', 'Bearbeiten', 'Abbrechen'], cancelButtonIndex: 4 },
       (i) => {
         if (i === 0) openDM(b).catch(() => {});
-        if (i === 1) newChat(b.id, undefined, 'quick');
-        if (i === 2) newChat(b.id);
-        if (i === 3) router.push({ pathname: '/project/[id]', params: { id: b.id } });
-        if (i === 4) router.push({ pathname: '/project-form', params: { id: b.id } });
+        if (i === 1) newChat(b.id);
+        if (i === 2) router.push({ pathname: '/project/[id]', params: { id: b.id } });
+        if (i === 3) router.push({ pathname: '/project-form', params: { id: b.id } });
       },
     );
   };
 
-  const chatRow = (t: ThreadDTO) => {
-    const st = STATUS[t.status];
-    const selected = current.id === t.id;
-    const members = t.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
-    const starter = t.createdByBot ? bots.find((b) => b.id === t.createdByBot) : null;
-    const sub = t.topic.trim() || (starter ? `von ${starter.name}` : members.map((m) => m.name).join(', '));
-    if (t.kind === 'quick')
-      return (
-        <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
-          <PressRow rowStyle={[s.item, s.quickItem, selected && s.pressed]} pressedStyle={s.pressed}>
-            <View>
-              <BotFace bot={members[0]} size={22} />
-              {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
-            </View>
-            <Text style={s.quickText} numberOfLines={1}>
-              {t.title}
+  const createNew = () => {
+    haptic.tap();
+    ActionSheetIOS.showActionSheetWithOptions({ options: ['Neuer Chat', 'Neuer Bot', 'Abbrechen'], cancelButtonIndex: 2 }, (i) => {
+      if (i === 0) router.push('/new-chat');
+      if (i === 1) router.push('/project-form');
+    });
+  };
+
+  const row = (e: Entry) => {
+    const t = e.t;
+    const selected = !!t && current.id === t.id;
+    const working = (e.kind === 'dm' && busy.has(e.bot.id)) || t?.status === 'running';
+    const waiting = t?.status === 'waiting' || t?.status === 'paused';
+    const title = e.kind === 'dm' ? e.bot.name : e.t.title;
+    const preview = working
+      ? 'arbeitet …'
+      : waiting
+        ? t?.status === 'waiting'
+          ? 'wartet auf deine Freigabe'
+          : 'pausiert'
+        : t?.preview || (e.kind === 'dm' ? e.bot.label || (e.bot.primary ? 'Haupt-Bot' : 'Schreib eine Nachricht') : e.t.topic || e.members.map((m) => m.name).join(', '));
+    const avatar =
+      e.kind === 'dm' ? (
+        <BotFace bot={e.bot} size={46} />
+      ) : (
+        <View style={s.tile}>
+          <Text style={s.hash}>#</Text>
+          <View style={s.tileAv}>{e.members.length > 1 ? <BotStack bots={e.members} size={16} max={2} /> : <BotFace bot={e.members[0]} size={17} />}</View>
+        </View>
+      );
+    const inner = (
+      <>
+        <View>
+          {avatar}
+          {working && <View style={s.live} />}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={s.rowTop}>
+            <Text style={s.rowTitle} numberOfLines={1}>
+              {title}
             </Text>
+            {t && !working && <Text style={s.time}>{relTime(t.lastActivityAt)}</Text>}
+          </View>
+          <Text style={[s.preview, working && { color: C.accent }, waiting && { color: C.orange }]} numberOfLines={1}>
+            {preview}
+          </Text>
+        </View>
+      </>
+    );
+    if (e.kind === 'chat')
+      return (
+        <ChatMenu key={e.key} thread={e.t} onOpen={() => openThread(e.t.id)} onRemoved={() => current.id === e.t.id && newChat()}>
+          <PressRow rowStyle={[s.item, s.entry, selected && s.pressed]} pressedStyle={s.pressed}>
+            {inner}
           </PressRow>
         </ChatMenu>
       );
     return (
-      <ChatMenu key={t.id} thread={t} onOpen={() => openThread(t.id)} onRemoved={() => current.id === t.id && newChat()}>
-        <PressRow rowStyle={[s.item, s.botItem, selected && s.pressed]} pressedStyle={s.pressed}>
-          <View style={s.topic}>
-            <Text style={s.topicHash}>#</Text>
-            <View style={s.topicAv}>
-              {members.length > 1 ? <BotStack bots={members} size={15} max={2} /> : <BotFace bot={members[0]} size={16} />}
-            </View>
-            {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.botName} numberOfLines={1}>
-              {t.title}
-            </Text>
-            {!!sub && (
-              <Text style={s.botSub} numberOfLines={1}>
-                {sub}
-              </Text>
-            )}
-          </View>
-          {t.pinned && <SymbolView name="pin.fill" size={12} tintColor={C.tertiary} />}
-        </PressRow>
-      </ChatMenu>
-    );
-  };
-
-  const botRow = (b: BotDTO) => {
-    const dm = dmOf.get(b.id);
-    const selected = !!dm && current.id === dm.id;
-    const working = busy.has(b.id);
-    const st = dm ? STATUS[dm.status] : undefined;
-    return (
-      <Pressable
-        key={b.id}
-        onPress={() => openDM(b).catch(() => {})}
-        onLongPress={() => botActions(b)}
-        style={({ pressed }) => [s.item, s.botItem, (pressed || selected) && s.pressed]}>
-        <View>
-          <BotFace bot={b} size={38} />
-          {st && <View style={[s.dot, { backgroundColor: st.color }]} />}
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.botName} numberOfLines={1}>
-            {b.name}
-          </Text>
-          <Text style={[s.botSub, working && { color: C.accent }]} numberOfLines={1}>
-            {working ? 'arbeitet …' : b.label || (b.primary ? 'Haupt-Bot' : 'Bot')}
-          </Text>
-        </View>
-        {dm && !working && <Text style={s.time}>{relTime(dm.lastActivityAt)}</Text>}
+      <Pressable key={e.key} onPress={() => openDM(e.bot).catch(() => {})} onLongPress={() => botActions(e.bot)} style={({ pressed }) => [s.item, s.entry, (pressed || selected) && s.pressed]}>
+        {inner}
       </Pressable>
     );
   };
@@ -240,7 +204,7 @@ export function Sidebar({ width }: { width: number }) {
   return (
     <View style={[s.root, { width, paddingTop: insets.top + 8 }]}>
       <View style={s.head}>
-        <Text style={s.title}>BibuWork</Text>
+        <Text style={s.title}>Chats</Text>
         <View style={s.headButtons}>
           <Pressable
             accessibilityLabel={inbox ? `Mitteilungen, ${inbox} neu` : 'Mitteilungen'}
@@ -270,31 +234,8 @@ export function Sidebar({ width }: { width: number }) {
         </View>
       </View>
 
-      <View style={s.tabs}>
-        {(['bots', 'threads'] as const).map((t) => (
-          <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
-            <Text style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'bots' ? 'Bots' : 'Threads'}</Text>
-          </Pressable>
-        ))}
-      </View>
-
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 110 }} showsVerticalScrollIndicator={false}>
-        {tab === 'bots' ? (
-          <>
-            {shownBots.map(botRow)}
-            <NavItem icon="plus" label="Neuer Bot" onPress={() => router.push('/project-form')} />
-          </>
-        ) : (
-          <>
-            <NavItem icon="square.and.pencil" label="Neuer Thread" onPress={() => router.push('/new-chat')} />
-            {pinned.length > 0 && <Text style={s.section}>Angeheftet</Text>}
-            {pinned.map(chatRow)}
-            {others.length > 0 && <Text style={s.section}>Threads</Text>}
-            {others.slice(0, 60).map(chatRow)}
-            {quick.length > 0 && <Text style={s.section}>Schnellchats</Text>}
-            {quick.map(chatRow)}
-          </>
-        )}
+        {entries.map(row)}
         <Text style={s.section}>Mehr</Text>
         <NavItem icon="point.3.connected.trianglepath.dotted" label="Workflows" onPress={() => router.push('/workflows')} />
         <NavItem icon="clock.arrow.circlepath" label="Automatisierungen" onPress={() => router.push('/automations')} />
@@ -311,15 +252,9 @@ export function Sidebar({ width }: { width: number }) {
             <Text style={s.avatarText}>{initial}</Text>
           </GlassView>
         </Pressable>
-        <Pressable
-          onPress={() => pickBot(bots, 'Schnellchat mit', (b) => newChat(b.id, undefined, 'quick'))}
-          onLongPress={() => {
-            const main = bots.find((b) => b.primary);
-            if (main) newChat(main.id, undefined, 'quick');
-          }}
-          style={({ pressed }) => [s.newBtn, pressed && { opacity: 0.85 }]}>
-          <SymbolView name="sparkles" size={17} tintColor={C.background} weight="semibold" />
-          <Text style={s.newText}>Schnellchat</Text>
+        <Pressable onPress={createNew} style={({ pressed }) => [s.newBtn, pressed && { opacity: 0.85 }]}>
+          <SymbolView name="square.and.pencil" size={17} tintColor={C.background} weight="semibold" />
+          <Text style={s.newText}>Neu</Text>
         </Pressable>
       </View>
     </View>
@@ -356,6 +291,14 @@ const s = StyleSheet.create({
   },
   pressed: { backgroundColor: C.fill },
   itemText: { flex: 1, fontSize: 18, fontWeight: '500', color: C.label },
+  entry: { paddingVertical: 8, gap: 13 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowTitle: { flex: 1, fontSize: 17, fontWeight: '600', color: C.label },
+  preview: { fontSize: 14.5, color: C.secondary, marginTop: 1 },
+  tile: { width: 46, height: 46, borderRadius: 14, borderCurve: 'continuous', backgroundColor: C.fill, alignItems: 'center', justifyContent: 'center' },
+  hash: { fontSize: 22, fontWeight: '800', color: C.secondary },
+  tileAv: { position: 'absolute', right: -5, bottom: -5, borderRadius: 12, backgroundColor: C.background, padding: 1.5 },
+  live: { position: 'absolute', right: 0, bottom: 0, width: 13, height: 13, borderRadius: 7, backgroundColor: C.accent, borderWidth: 2.5, borderColor: C.background },
   botItem: { paddingVertical: 9, gap: 14 },
   quickItem: { paddingVertical: 9 },
   quickText: { flex: 1, fontSize: 16, color: C.secondary },

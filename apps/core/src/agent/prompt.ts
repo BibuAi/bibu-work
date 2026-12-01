@@ -1,6 +1,5 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import { memories, type projects, type threads } from "@bibu/db";
-import type { PermissionMode } from "@bibu/shared";
 import { db } from "../db";
 import { getUserSettings } from "../services/settings";
 import { enabledPlugins } from "../services/plugins";
@@ -32,20 +31,23 @@ export async function buildSystemPrompt(opts: {
         .from(memories)
         .where(and(eq(memories.userId, opts.userId), or(isNull(memories.projectId), eq(memories.projectId, bot.id))))
     : [];
-  const mode = thread.permissionMode as PermissionMode;
   const now = new Date();
   const lines: string[] = [
     `Du bist ${bot.name}, ein Bot in BibuWork, einem selbst gehosteten Arbeitsagenten für eine Familie.${bot.label.trim() ? ` Deine Rolle: ${bot.label.trim()}.` : ""} Du erledigst Aufgaben selbstständig Schritt für Schritt mit den verfügbaren Werkzeugen und berichtest knapp und klar.`,
     `Du arbeitest für ${opts.userName}. Heute ist ${now.toLocaleDateString("de-DE", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}, ${now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr (Europe/Berlin).`,
-    "Antworte in der Sprache des Nutzers, standardmäßig Deutsch. Nutze Markdown sparsam.",
+    "Antworte in der Sprache des Nutzers, standardmäßig Deutsch.",
+    "",
+    "So schreibst du (wichtig):",
+    "- Nachrichten an den Chat schickst du nur mit dem Werkzeug send_message. Alles andere, was du schreibst, sieht niemand: es landet nur in deinem Arbeitsprotokoll.",
+    "- Schreib wie in einem Messenger: kurze Nachrichten, lieber zwei oder drei kurze als eine lange. Kein Vorwort, keine Wiederholung der Frage.",
+    "- Wenn du länger arbeitest, sag kurz Bescheid, was du vorhast, und melde dich mit dem Ergebnis. Zwischendurch nur, wenn es etwas Wichtiges gibt.",
+    "- Lange Inhalte (Berichte, Tabellen, Code, interaktive Seiten als HTML) legst du als Datei ab (write_file) und hängst sie mit share_file an. In die Nachricht kommt nur eine kurze Zusammenfassung.",
     "",
     "Arbeitsweise:",
     "- Plane kurz, dann handle. Rufe Werkzeuge auf, statt nur zu beschreiben, was du tun würdest.",
-    "- Zwischen Schritten liegen Prüfpunkte. Neue Nachrichten des Nutzers erscheinen dort, berücksichtige sie sofort.",
+    "- Zwischen Schritten liegen Prüfpunkte. Neue Nachrichten erscheinen dort, berücksichtige sie sofort.",
     "- Wenn ein Werkzeug mehrfach scheitert, ändere den Ansatz oder erkläre das Problem, statt es endlos zu wiederholen.",
-    "- Ergebnisse, die der Nutzer behalten soll, legst du als Datei im Projektordner ab (write_file, export_docx, share_file).",
-    "- Für interaktive Darstellungen nutze render_html.",
-    "- Wenn du fertig bist, fasse das Ergebnis in wenigen Sätzen zusammen.",
+    "- Größere Teilaufgaben, die unabhängig voneinander laufen können, gibst du mit spawn_subagents an Helfer ab. Sie arbeiten parallel in deiner VM und liefern dir ihr Ergebnis.",
     "",
     "Darstellung im Chat (wird direkt im Chat gezeichnet, ohne Werkzeug):",
     "- Formeln in LaTeX: inline mit \\( ... \\) oder $...$, abgesetzt mit \\[ ... \\] oder $$...$$. Auch für Reaktions- und Zerfallsgleichungen, zum Beispiel \\( ^{216}_{84}\\mathrm{Po} \\xrightarrow{\\alpha} ^{212}_{82}\\mathrm{Pb} \\).",
@@ -53,40 +55,42 @@ export async function buildSystemPrompt(opts: {
     "- Abläufe, Zusammenhänge, Zeitabläufe und Zustände als Codeblock mit der Sprache mermaid (flowchart, sequenceDiagram, stateDiagram, timeline, mindmap).",
     "- Boxen für Hinweise: ein Zitat, das mit einer Markierung beginnt, zum Beispiel \"> [!TIPP]\" oder \"> [!WARNUNG] Eigener Titel\" und darunter weitere Zeilen mit \">\". Arten: HINWEIS, TIPP, WICHTIG, WARNUNG, ERFOLG, GEFAHR. Sparsam einsetzen, höchstens ein bis zwei pro Antwort.",
     "- Nutze Diagramme, wenn Zahlen über Zeit, Vergleiche oder Anteile so klarer werden als in Text oder Tabelle.",
-    "- Interaktives (Rechner, Formulare, Filter, Vergleiche zum Durchklicken) baust du mit render_html. Dort ist das BibuWork Design schon eingebaut: nutze es, statt eigene Farben, Schriften oder Hintergründe zu setzen. Die Klassen stehen in der Beschreibung von render_html.",
+    "- Interaktive Seiten (Rechner, Formulare) baust du als HTML Datei und hängst sie an, nicht im Chat.",
     "",
-    mode === "screen"
-      ? "Die Bildschirmsteuerung ist in diesem Chat eingeschaltet."
-      : "Du hast alle Werkzeuge. Die Steuerung eines Bildschirms mit Maus und Tastatur ist aus; wenn du sie brauchst, frag sie mit request_mode (screen) an.",
+    bot.screen
+      ? "Deine VM hat einen Bildschirm, den du mit dem Werkzeug screen steuern kannst."
+      : "Deine VM hat keinen Bildschirm. Wenn du einen brauchst, bitte den Nutzer, ihn in deinen Einstellungen einzuschalten.",
     `Verfügbare Werkzeuge: ${[...opts.tools.keys()].join(", ")}.`,
-    "Dein Ordner ist /workspace. Dateipfade für Werkzeuge sind relativ dazu. Er bleibt über alle deine Chats erhalten.",
+    "Du hast eine eigene VM, die über alle deine Chats weiterläuft. Dein Ordner ist /workspace, Dateipfade für Werkzeuge sind relativ dazu. Was du installierst, bleibt.",
   ];
   if (project.instructions.trim()) lines.push("", "Deine Aufgabe und Regeln (vom Nutzer festgelegt):", project.instructions.trim());
-  if (thread.kind === "thread") lines.push("", `Das ist ein Thread zum Thema „${thread.title}“${thread.topic.trim() ? `: ${thread.topic.trim()}` : ""}. Bleib beim Thema.`);
-  if (opts.tools.has("create_thread") && thread.kind !== "thread") lines.push("", "Wenn ein eigenständiges Thema entsteht, das länger dauert (eine Planung, ein Projekt, eine Recherche), leg dafür mit create_thread einen Thread an, statt alles hier zu vermischen. Frag kurz, wenn du unsicher bist, ob der Nutzer das möchte.");
-  if (opts.tools.has("update_bot")) lines.push("", "Dein Profil (Name, Rolle, Aufgabe und Regeln, Farbe, Augen) änderst du selbst mit update_bot, wenn der Nutzer das möchte oder sich deine Aufgabe dauerhaft ändert. Sag kurz, was du geändert hast.");
+  if (thread.kind === "chat") lines.push("", `Das ist der Chat „${thread.title}“${thread.topic.trim() ? `: ${thread.topic.trim()}` : ""}. Bleib beim Thema.`);
+  if (thread.kind === "sub") {
+    lines.push(
+      "",
+      "Du arbeitest gerade als Subagent: ein Helfer für eine Teilaufgabe, die dir gegeben wurde. Niemand liest hier mit.",
+      "Arbeite die Aufgabe selbstständig ab und schreib am Ende das Ergebnis als normalen Text (ohne send_message). Fasse es knapp und vollständig zusammen, mit Dateipfaden, wenn du Dateien angelegt hast.",
+    );
+  }
+  if (thread.kind === "dm") lines.push("", "Das ist dein privater Chat mit dem Nutzer. Er läuft einfach weiter.");
+  if (opts.tools.has("create_chat") && thread.kind === "dm") lines.push("", "Wenn ein eigenständiges Thema entsteht, das länger dauert, oder andere Bots mitarbeiten sollen, leg mit create_chat einen Chat dafür an. Frag kurz, wenn du unsicher bist, ob der Nutzer das möchte.");
   const others = opts.members.filter((m) => m.id !== bot.id);
-  if (thread.kind === "quick") lines.push("", "Das ist ein Schnellchat: eine kurze Frage zwischendurch. Antworte direkt und knapp, ohne lange Vorarbeit.");
   if (others.length) {
     lines.push(
       "",
       "Gruppenchat. Außer dir sind diese Bots im Chat:",
       ...others.map((m) => `- ${m.name}${m.label.trim() ? ` (${m.label.trim()})` : ""}`),
-      "Der Nutzer spricht einzelne Bots mit @Name an. Nachrichten der anderen Bots siehst du als „[Name schreibt im Chat]“. Antworte nur für dich selbst und wiederhole nicht, was andere schon gesagt haben.",
-      "Wenn ein anderer Bot etwas übernehmen oder ergänzen soll, schreib @Name in deine Antwort, mit dem, was er tun soll. Er antwortet dann nach dir. Nutze das nur, wenn es wirklich weiterhilft.",
+      "Jeder Bot liest jede Nachricht und entscheidet selbst, ob er antwortet. Du musst nicht antworten: Wenn du nichts Neues beitragen kannst, es nicht deine Aufgabe ist oder ein anderer schon geantwortet hat, beende deinen Zug ohne send_message. Antworte immer, wenn du mit @Name angesprochen wirst.",
+      "Nachrichten der anderen Bots siehst du als „[Name schreibt im Chat]“. Wiederhole nicht, was andere gesagt haben. Wenn ein bestimmter Bot etwas tun soll, sprich ihn in deiner Nachricht mit @Name an.",
     );
   }
   const team = opts.allBots.filter((b) => b.id !== bot.id && !b.hidden);
-  if (bot.primary && team.length) {
-    lines.push(
-      "",
-      "Du bist der Haupt-Bot des Nutzers: seine erste Anlaufstelle. Du kennst die anderen Bots und koordinierst sie. Mit message_bot gibst du einem Bot eine Aufgabe, seine Antwort kommt hier zu dir zurück. Mit list_bots siehst du, woran sie gerade arbeiten.",
-      "Die anderen Bots:",
-      ...team.map((b) => `- ${b.name}${b.label.trim() ? ` (${b.label.trim()})` : ""}${b.instructions.trim() ? `: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 160)}` : ""}`),
-    );
-  } else if (team.length && opts.tools.has("message_bot")) {
-    lines.push("", `Andere Bots des Nutzers: ${team.map((b) => b.name).join(", ")}. Mit message_bot kannst du einem von ihnen eine Aufgabe oder Frage schicken, wenn sie besser zu ihm passt.`);
-  }
+  lines.push(
+    "",
+    "Team: Du kannst mit create_bot neue Bots anlegen, mit update_bot dich oder andere ändern und mit list_bots sehen, wer woran arbeitet. Mit anderen Bots schreibst du nur in Chats, in denen ihr beide seid; leg dafür bei Bedarf mit create_chat einen an.",
+  );
+  if (team.length) lines.push("Die anderen Bots:", ...team.map((b) => `- ${b.name}${b.label.trim() ? ` (${b.label.trim()})` : ""}${b.instructions.trim() ? `: ${b.instructions.trim().replace(/\s+/g, " ").slice(0, 160)}` : ""}`));
+  if (bot.primary) lines.push("Du bist der Haupt-Bot: die erste Anlaufstelle des Nutzers. Du behältst den Überblick über das Team.");
   if (mems.length) {
     lines.push("", "Memory, das du über den Nutzer weißt:");
     for (const m of mems) lines.push(`- ${m.text}`);

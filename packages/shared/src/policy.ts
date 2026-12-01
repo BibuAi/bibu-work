@@ -14,6 +14,7 @@ export const policyRules = {
   "skill.install": { label: "Skills installieren", default: "allow" },
   "screen.control": { label: "Bildschirm Steuerung", default: "ask" },
   "mode.escalate": { label: "Bildschirmsteuerung einschalten", default: "ask" },
+  "bot.delete": { label: "Bots löschen", default: "ask" },
 } as const satisfies Record<string, { label: string; default: Decision }>;
 
 export type RuleKey = keyof typeof policyRules;
@@ -32,7 +33,7 @@ export function strictest(decisions: Decision[]): Decision {
 
 export type PolicyLayers = { admin: PolicyMap; user: PolicyMap; thread: PolicyMap; approvedInThread: string[] };
 
-export const alwaysAsk = new Set<string>(["screen.control"]);
+export const alwaysAsk = new Set<string>(["screen.control", "bot.delete"]);
 
 export function resolveKey(key: string, layers: PolicyLayers, fallback: Decision): Decision {
   if (layers.admin[key] === "deny") return "deny";

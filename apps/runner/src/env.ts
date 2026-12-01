@@ -13,7 +13,8 @@ const Env = z.object({
   BOX_MOUNT_MODE: z.enum(["volume", "bind"]).default("volume"),
   BIBU_DATA_VOLUME: z.string().default("bibu-data"),
   HOST_DATA_DIR: z.string().optional(),
-  BOX_IDLE_MINUTES: z.coerce.number().default(15),
+  // A Bot's VM is paused (stopped, not removed) after a day without use.
+  BOX_IDLE_MINUTES: z.coerce.number().default(1440),
   BOX_MEMORY_MB: z.coerce.number().default(2048),
   BOX_CPUS: z.coerce.number().default(2),
   BOX_USER: z.string().default("1000:1000"),

@@ -167,6 +167,9 @@ export const projects = pgTable(
     permissionMode: text("permission_mode").$type<"text" | "browser" | "full" | "screen">(),
     provider: text("provider").$type<"chatgpt" | "anthropic" | "openai">(),
     model: text("model"),
+    // The Bot's own VM: a desktop (screen) is off until switched on; internet access of the VM.
+    screen: boolean("screen").notNull().default(false),
+    networkMode: text("network_mode").$type<"none" | "list" | "open">(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -179,10 +182,12 @@ export const threads = pgTable(
     id: id(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
-    kind: text("kind").$type<ChatKind>().notNull().default("thread"),
+    kind: text("kind").$type<ChatKind>().notNull().default("chat"),
     // Threads are about one topic: a short description, and which Bot started it (null: the user).
     topic: text("topic").notNull().default(""),
     createdByBot: text("created_by_bot"),
+    // The newest message for the chat list.
+    preview: text("preview").notNull().default(""),
     // All Bots in the chat, the home Bot (projectId: folder and box) first.
     botIds: jsonb("bot_ids").$type<string[]>().notNull().default([]),
     // Bots that answer next in a group chat, after the one that is working.

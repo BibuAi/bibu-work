@@ -54,7 +54,8 @@ export type Piece = Seg | SteerPiece | { kind: "notice"; key: string; part: Noti
 
 const INLINE_NOTES = new Set<NoticePart["kind"]>(["paused", "resumed", "checkpoint"]);
 
-export function buildPieces(ms: MessageDTO[]): Piece[] {
+/** allText: show every text as a bubble (the work of a subagent, where nothing is sent). */
+export function buildPieces(ms: MessageDTO[], allText = false): Piece[] {
   const pieces: Piece[] = [];
   let seg: Seg | null = null;
   const close = (at: string) => {
@@ -104,12 +105,18 @@ export function buildPieces(ms: MessageDTO[]): Piece[] {
       if (p.type === "reasoning") {
         const r = ri++;
         thoughtSections(p.text).forEach((t, i) => s.work.push({ kind: "thought", key: `${m.id}-r${r}-${i}`, t }));
+      } else if (p.type === "tool-call" && p.toolName === "send_message") {
+        // The message itself shows as a bubble (kind "say"), not as a work step.
+        continue;
       } else if (p.type === "tool-call") {
         s.work.push({ kind: "step", key: p.toolCallId, c: p });
         for (const id of p.fileIds ?? []) if (!s.fileIds.includes(id)) s.fileIds.push(id);
       } else if (p.type === "text") {
         const key = `${m.id}-t${ti++}`;
-        if (p.text) s.body.push({ kind: "text", key, text: p.text, messageId: m.id });
+        // Only what a Bot sent with send_message (kind "say") is a chat bubble; any other text is
+        // its internal notes and goes into the work log.
+        if (p.text && (m.kind === "say" || allText)) s.body.push({ kind: "text", key, text: p.text, messageId: m.id });
+        else if (p.text.trim()) thoughtSections(p.text).forEach((t, i) => s.work.push({ kind: "thought", key: `${key}-${i}`, t }));
       } else if (p.type === "html") s.body.push({ kind: "html", key: `h-${p.id}`, part: p });
     }
   }

@@ -226,7 +226,8 @@ type SegProps = {
 function SegView({ seg, live, doneLabel, files, onOpen, streamingId, autoOpen, onShowBrowser }: SegProps) {
   const [open, setOpen] = useState(autoOpen);
   // While the Bot works, its status sits above the chat bar; afterwards the work is one line.
-  const showHead = live === null && seg.work.some((w) => w.kind !== "note");
+  // Only real work (tool calls) gets a line; a Bot that just answered or stayed silent does not.
+  const showHead = live === null && seg.work.some((w) => w.kind === "step");
   const tools = [...new Set(seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step").map((w) => w.c.toolName))].slice(0, 3);
   const browserCalls = seg.work.filter((w): w is Extract<WorkItem, { kind: "step" }> => w.kind === "step" && w.c.toolName === "browser" && (w.c.input as { action?: string } | null)?.action !== "close");
   const lastBrowser = browserCalls[browserCalls.length - 1];
@@ -343,7 +344,7 @@ function NoticeRow({ part }: { part: NoticePart }) {
       <Link className="thread-card" href={`/t/${part.threadId}`}>
         <span className="thread-card-mark">#</span>
         <span className="thread-card-t">
-          <span className="thread-card-k">Neuer Thread</span>
+          <span className="thread-card-k">Neuer Chat</span>
           <b>{part.text}</b>
         </span>
         <Icon name="chev" className="thread-card-go" />
@@ -366,6 +367,7 @@ type JobProps = {
   onShowBrowser: () => void;
   bots: BotDTO[];
   group: boolean;
+  allText?: boolean;
 };
 
 const TOOL_MOOD: Record<string, BotMood> = {
@@ -429,17 +431,17 @@ function AnswerMark({ active, mood, eyes }: { active: boolean; mood: BotMood; ey
   );
 }
 
-function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser, bots, group }: JobProps) {
+function JobBlock({ jobId, ms, job, files, onOpen, streamingId, autoOpen, threadId, onRetry, onShowBrowser, bots, group, allText }: JobProps) {
   const own = job !== null && jobId !== null && job.id === jobId ? job : null;
   const botId = ms.find((m) => m.role === "assistant" && m.botId)?.botId ?? own?.botId ?? null;
   const bot = botId ? (bots.find((b) => b.id === botId) ?? null) : null;
   const active = own !== null && (own.status === "running" || own.status === "queued" || own.status === "paused" || own.status === "waiting");
   const live: Live = active && own ? { state: own.status === "paused" ? "paused" : own.status === "waiting" ? "waiting" : "running", since: own.startedAt } : null;
-  const pieces = useMemo(() => buildPieces(ms), [ms]);
+  const pieces = useMemo(() => buildPieces(ms, allText), [ms, allText]);
   const segs = pieces.filter((p): p is Seg => p.kind === "seg");
   const lastSeg = segs[segs.length - 1] ?? null;
   // Nothing to show yet while the Bot starts: the status above the chat bar says it works.
-  const visible = pieces.some((p) => p.kind !== "seg" || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind !== "note")) || p.work.some((w) => w.kind === "step" && w.c.toolName === "browser"));
+  const visible = pieces.some((p) => p.kind !== "seg" || p.body.length > 0 || p.fileIds.length > 0 || (!active && p.work.some((w) => w.kind === "step")) || p.work.some((w) => w.kind === "step" && w.c.toolName === "browser"));
   const lastMessageAt = ms[ms.length - 1]?.createdAt ?? null;
   const doneLabel = (s: Seg): string => {
     const isLast = s === lastSeg;
@@ -547,6 +549,7 @@ function SummaryRow({ m }: { m: MessageDTO }) {
 export function MessageList({
   bots,
   group,
+  allText = false,
   messages,
   job,
   files,
@@ -559,6 +562,8 @@ export function MessageList({
 }: {
   bots: BotDTO[];
   group: boolean;
+  /** Show all text of the work (a subagent's run). */
+  allText?: boolean;
   messages: MessageDTO[];
   job: JobDTO | null;
   files: Map<string, FileDTO>;
@@ -575,7 +580,7 @@ export function MessageList({
   const lastUserText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
   const busy = job !== null && (job.status === "running" || job.status === "queued" || job.status === "paused" || job.status === "waiting");
   const pending = busy && job !== null && !groups.some((g) => g.type === "job" && g.jobId === job.id);
-  const shared = { job, files, onOpen, streamingId, autoOpen, threadId, onShowBrowser, bots, group };
+  const shared = { job, files, onOpen, streamingId, autoOpen: autoOpen || allText, threadId, onShowBrowser, bots, group, allText };
   return (
     <>
       {groups.map((g, gi) => {

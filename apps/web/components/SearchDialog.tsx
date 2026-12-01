@@ -44,11 +44,11 @@ export function SearchDialog() {
     const out: Item[] = [];
     const pName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? "";
     const ts = remote ? remote.threads : threads.slice(0, 6);
-    for (const t of ts) out.push({ group: "Threads", icon: "chat", title: t.title, sub: pName(t.projectId), run: go(`/t/${t.id}`) });
+    for (const t of ts) out.push({ group: "Chats", icon: "chat", title: t.title, sub: pName(t.projectId), run: go(`/t/${t.id}`) });
     const ps = remote ? remote.projects : [];
     for (const p of ps) out.push({ group: "Bots", icon: "chat", title: p.name, sub: "", run: go(`/p/${p.id}`) });
     const actions: Array<[string, IconName, () => void]> = [
-      ["Neuer Thread", "plus", go("/")],
+      ["Neuer Chat", "plus", () => { close(); window.dispatchEvent(new CustomEvent("bibu:new-chat")); }],
       ["Workflows", "flow", go("/workflows")],
       ["Automatisierungen", "clock", go("/automations")],
       ["Monitor", "monitor", go("/monitor")],

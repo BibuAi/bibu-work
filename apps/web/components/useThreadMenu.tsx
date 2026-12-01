@@ -41,7 +41,7 @@ export function useThreadMenu(opts: { onBots?: (t: ThreadDTO) => void; onEditBot
   const { confirm, node: confirmNode } = useConfirm();
 
   const rename = (t: ThreadDTO) =>
-    t.kind === "thread"
+    t.kind === "chat"
       ? setForm({
           title: "Thema bearbeiten",
           ok: "Speichern",
@@ -95,10 +95,7 @@ export function useThreadMenu(opts: { onBots?: (t: ThreadDTO) => void; onEditBot
     const home = bots.find((b) => b.id === t.projectId) ?? null;
     return [
       ...(dm && home && opts.onEditBot ? [{ label: `${home.name} bearbeiten`, icon: "edit" as const, onClick: () => opts.onEditBot?.(home.id) }] : []),
-      ...(!dm ? [{ label: t.kind === "thread" ? "Thema bearbeiten" : "Umbenennen", icon: "edit" as const, onClick: () => rename(t) }] : []),
-      ...(t.kind === "quick"
-        ? [{ label: "Als Thread behalten", icon: "check" as const, onClick: () => void patch(`/threads/${t.id}`, { kind: "thread" }).then(() => toast("Der Chat bleibt jetzt unter Threads")) }]
-        : []),
+      ...(!dm ? [{ label: t.kind === "chat" ? "Thema bearbeiten" : "Umbenennen", icon: "edit" as const, onClick: () => rename(t) }] : []),
       ...(!dm && opts.onBots ? [{ label: "Bots im Chat…", icon: "users" as const, onClick: () => opts.onBots?.(t) }] : []),
       ...(!dm ? [{ label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin" as const, onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) }] : []),
       { label: "Link kopieren", icon: "link", onClick: () => void navigator.clipboard?.writeText(`${location.origin}/t/${t.id}`).then(() => toast("Link kopiert")) },

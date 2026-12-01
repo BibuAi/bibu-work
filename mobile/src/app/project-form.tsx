@@ -27,6 +27,7 @@ export default function BotForm() {
   const [color, setColor] = useState(existing?.color ?? BOT_COLORS.find((c) => c.id !== 'ink' && !used.has(c.id))?.id ?? 'blue');
   const [eyes, setEyes] = useState(existing?.eyes ?? 'square');
   const [priv, setPriv] = useState(existing?.private ?? false);
+  const [screen, setScreen] = useState(existing?.screen ?? false);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -36,7 +37,7 @@ export default function BotForm() {
     }
     setBusy(true);
     try {
-      const body = { name: name.trim(), label: label.trim(), color, eyes, instructions };
+      const body = { name: name.trim(), label: label.trim(), color, eyes, instructions, screen };
       const b = existing
         ? await api<BotDTO>(`/bots/${existing.id}`, { method: 'PATCH', body })
         : await api<BotDTO>('/bots', { body: { ...body, private: priv } });
@@ -128,6 +129,20 @@ export default function BotForm() {
         />
         <Text style={s.foot}>Der Bot kann das auch selbst ändern, sag ihm einfach im Chat, wie er heißen oder was er machen soll.</Text>
 
+        <View style={s.toggle}>
+          <SymbolView name="display" size={18} tintColor={C.secondary} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.toggleText}>Bildschirm in der VM</Text>
+            <Text style={s.toggleSub}>Der Bot kann einen Desktop mit Maus und Tastatur bedienen. Jede Sitzung braucht deine Freigabe.</Text>
+          </View>
+          <Switch
+            value={screen}
+            onValueChange={(v) => {
+              haptic.select();
+              setScreen(v);
+            }}
+          />
+        </View>
         {!existing && (
           <View style={s.toggle}>
             <SymbolView name="lock" size={18} tintColor={C.secondary} />

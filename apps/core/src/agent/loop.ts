@@ -5,10 +5,10 @@ import { db } from "../db";
 import { bus } from "../bus";
 import { log } from "../log";
 import { ModelConfigError, resolveModel } from "../models/registry";
-import { toolsForThread } from "../tools/registry";
+import { notForSubagents, toolsForThread } from "../tools/registry";
 import { executeTool } from "../tools/execute";
 import type { ToolContext } from "../tools/types";
-import { ensureThreadBox, isPrivateThread, runnerForThread } from "../services/workspace";
+import { ensureBotBox, runnerForBot } from "../services/workspace";
 import { screenAllowed, stopScreenSession } from "../services/screen";
 import { budgetState } from "../services/budget";
 import { getModelSettings } from "../services/settings";
@@ -16,7 +16,7 @@ import { notify } from "../services/notify";
 import { killState, setKillAbort } from "../services/killswitch";
 import { approvalForCall } from "../services/approvals";
 import { checkpointDTO, jobDTO } from "../services/dto";
-import { workspaceFor } from "@bibu/shared";
+import { projectWorkspace } from "@bibu/shared";
 import { buildSystemPrompt } from "./prompt";
 import { toModelPrompt } from "./convert";
 import { runModelStep } from "./step";
@@ -24,7 +24,7 @@ import { recordUsage } from "./usage";
 import { addMessage, addNotice, getThread, setThreadStatus, threadHistory, updateMessageParts } from "./threads";
 import { workflowStepText } from "./workflow-text";
 import { isDelegated, runDelegatedStep, type DelegatedResult } from "./delegate";
-import { ensurePrimaryBot, getBot, listBots } from "../services/bots";
+import { ensurePrimaryBot, getBot, listBots, setPreview } from "../services/bots";
 import { compactIfNeeded } from "./compact";
 import { afterTurn } from "./turns";
 
@@ -109,28 +109,33 @@ export async function runJob(jobId: string): Promise<void> {
       throw err;
     }
     const provider = resolved.provider as ProviderId;
-    // No permission modes any more: every Bot has all tools. Only screen control is switched on
-    // per chat (request_mode), because it needs a desktop box.
-    const effectiveMode = (m: typeof thread.permissionMode) => (m === "screen" ? "screen" : "full");
-    let mode: typeof thread.permissionMode = effectiveMode(thread.permissionMode);
+    // No permission modes: every Bot has all tools. Screen control needs a VM with a desktop,
+    // switched on in the Bot's settings. The tools run in the answering Bot's own VM.
+    const mode: typeof thread.permissionMode = bot.screen ? "screen" : "full";
     let liveThread = thread;
-    const privat = await isPrivateThread(threadId, userId);
-    let tools = await toolsForThread(userId, mode, { privat, screen: await screenAllowed(userId) });
-    const workspace = workspaceFor(userId, thread);
+    const privat = bot.private;
+    const loadTools = async () => {
+      const all = await toolsForThread(userId, mode, { privat, screen: bot.screen && (await screenAllowed(userId)) });
+      if (thread.kind === "sub") for (const name of notForSubagents) all.delete(name);
+      return all;
+    };
+    const tools = await loadTools();
+    const workspace = projectWorkspace(userId, bot.id);
 
     const makeCtx = (toolCallId: string): ToolContext => ({
       userId,
       threadId,
       jobId,
-      projectId: thread.projectId,
+      projectId: bot.id,
       botId: bot.id,
+      boxKey: bot.id,
       mode,
       workspace,
       toolCallId,
       signal: abort.signal,
       emit: (e) => bus.thread(threadId, e),
-      runner: () => runnerForThread(threadId, userId),
-      box: () => ensureThreadBox(threadId, userId),
+      runner: () => runnerForBot(userId, bot.id),
+      box: () => ensureBotBox(userId, bot.id),
     });
 
     const runCalls = async (calls: ToolCallPart[], parts: MessagePart[], messageId: string): Promise<{ errors: number; waiting: boolean }> => {
@@ -248,13 +253,7 @@ export async function runJob(jobId: string): Promise<void> {
       if (budget.exceeded) throw new StopLoop("paused", budget.reason);
 
       const fresh = await getThread(userId, threadId);
-      if (fresh) {
-        liveThread = fresh;
-        if (effectiveMode(fresh.permissionMode) !== mode) {
-          mode = effectiveMode(fresh.permissionMode);
-          tools = await toolsForThread(userId, mode, { privat, screen: await screenAllowed(userId) });
-        }
-      }
+      if (fresh) liveThread = fresh;
 
       const unread = await db
         .select()
@@ -342,6 +341,13 @@ export async function runJob(jobId: string): Promise<void> {
         throw new StopLoop("paused", `Wiederholungsschleife: derselbe Werkzeugaufruf ${monitor.maxRepeatedCalls} Mal hintereinander.`);
       }
 
+      if (step.toolCalls.length === 0 && thread.kind !== "sub") {
+        const said = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.jobId, jobId), eq(messages.kind, "say"))).limit(1);
+        if (!said.length && thread.kind === "dm" && textOut) {
+          await addMessage({ userId, threadId, jobId, botId: bot.id, role: "assistant", kind: "say", parts: [{ type: "text", text: textOut }] });
+          await setPreview(userId, threadId, `${bot.name}: ${textOut}`);
+        }
+      }
       if (step.toolCalls.length === 0) {
         const newMail = await db.select({ id: inbox.id }).from(inbox).where(and(eq(inbox.threadId, threadId), isNull(inbox.readAt)));
         if (newMail.length) continue;
@@ -401,7 +407,16 @@ export async function runJob(jobId: string): Promise<void> {
   } else {
     await setThreadStatus(userId, threadId, "idle");
     const secs = finished?.startedAt ? Math.round((Date.now() - finished.startedAt.getTime()) / 1000) : 0;
-    await notify({ userId, kind: "done", title: `Fertig: ${title}`, body: `${bot.name} hat es in ${secs} s und ${finished?.step ?? 0} Schritten erledigt.`, threadId, jobId });
+    // Tell the user what the Bot said, like a messenger; silent turns stay silent.
+    const [lastSay] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.jobId, jobId), eq(messages.kind, "say")))
+      .orderBy(desc(messages.createdAt))
+      .limit(1);
+    const sayText = lastSay?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+    if (sayText && thread.kind !== "sub") await notify({ userId, kind: "done", title: thread.kind === "dm" ? bot.name : `${bot.name} in ${title}`, body: sayText.slice(0, 300), threadId, jobId });
+    else if (!sayText && thread.kind !== "sub" && secs > 120) await notify({ userId, kind: "done", title: `Fertig: ${title}`, body: `${bot.name} hat in ${secs} s gearbeitet.`, threadId, jobId });
   }
   await afterTurn(userId, jobId, finalStatus);
 }

@@ -9,6 +9,8 @@ export type ToolContext = {
   projectId: string | null;
   /** The Bot that is working. */
   botId: string | null;
+  /** The VM the tools run in: the working Bot's box. */
+  boxKey: string;
   mode: PermissionMode;
   workspace: string;
   toolCallId: string;

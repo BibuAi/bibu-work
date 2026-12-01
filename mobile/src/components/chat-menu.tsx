@@ -66,11 +66,6 @@ export function ChatMenu({
       }}>
       <Link.Trigger>{children}</Link.Trigger>
       <Link.Menu title={thread.title}>
-        {thread.kind === 'quick' ? (
-          <Link.MenuAction icon="checkmark" onPress={() => patch({ kind: 'thread' })}>
-            Als Thread behalten
-          </Link.MenuAction>
-        ) : null}
         {!dm ? (
           <Link.MenuAction icon={thread.pinned ? 'pin.slash' : 'pin'} onPress={() => patch({ pinned: !thread.pinned })}>
             {thread.pinned ? 'Loslösen' : 'Anheften'}
@@ -78,7 +73,7 @@ export function ChatMenu({
         ) : null}
         {!dm ? (
           <Link.MenuAction icon="pencil" onPress={rename}>
-            {thread.kind === 'thread' ? 'Thema ändern' : 'Umbenennen'}
+            {thread.kind === 'chat' ? 'Thema ändern' : 'Umbenennen'}
           </Link.MenuAction>
         ) : null}
         {!dm && thread.botIds.length <= 1 && bots.length > 1 ? (

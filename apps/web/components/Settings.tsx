@@ -25,7 +25,7 @@ type ChatgptStatus = {
 
 const KEYS: Array<[string, string]> = [
   ["Suchen", "Strg K"],
-  ["Neuer Thread", "Strg N"],
+  ["Neuer Chat", "Strg N"],
   ["Seitenleiste ein- und ausblenden", "Strg B"],
   ["Nachricht senden", "Enter"],
   ["Neue Zeile", "Umschalt Enter"],
@@ -402,7 +402,7 @@ function PolicyPane() {
   }
   return (
     <>
-      <p className="dlg-sub">Bei kritischen Aufrufen fragt BibuWork vorher nach. Hier legst du fest, was erlaubt, erfragt oder verboten ist. Regeln im Thread gehen vor, Verbote des Admins gelten immer. Unbeantwortete Anfragen gelten nach {data.approvalTimeoutMinutes} Minuten als abgelehnt.</p>
+      <p className="dlg-sub">Bei externen Aktionen (Verbindungen, Plugins, Senden) fragt BibuWork vorher nach. Hier legst du fest, was erlaubt, erfragt oder verboten ist. Regeln im Chat gehen vor, Verbote des Admins gelten immer. Unbeantwortete Anfragen gelten nach {data.approvalTimeoutMinutes} Minuten als abgelehnt.</p>
       <PolicyEditor rules={rules} value={data.user} inherited={inherited} inheritLabel="Vorgabe" onChange={(n) => void save(n)} />
       <div className="pref">
         <div>
@@ -424,6 +424,10 @@ function LookPane() {
   return (
     <div>
       <div className="pref">
+        <div><div className="pref-t">Erscheinungsbild</div><div className="pref-s">Hell, dunkel oder wie dein Gerät eingestellt ist</div></div>
+        <Seg value={prefs.theme} options={[["system", "System"], ["light", "Hell"], ["dark", "Dunkel"]]} onChange={(v) => setPrefs({ theme: v })} />
+      </div>
+      <div className="pref">
         <div><div className="pref-t">Schriftgröße</div><div className="pref-s">Gilt für die gesamte Oberfläche auf diesem Gerät</div></div>
         <Seg value={prefs.fs} options={[["Klein", "Klein"], ["Normal", "Normal"], ["Groß", "Groß"]]} onChange={(v) => setPrefs({ fs: v })} />
       </div>
@@ -437,7 +441,7 @@ function LookPane() {
 
 
 const SECTIONS: Record<string, { sub: string; render: () => React.ReactNode }> = {
-  general: { sub: "Dein Konto, der Standard Mode für neue Threads und Memory.", render: () => <GeneralPane /> },
+  general: { sub: "Dein Konto und Memory.", render: () => <GeneralPane /> },
   passkeys: { sub: "Anmelden mit Fingerabdruck, Gesicht oder Geräte-PIN statt Passwort.", render: () => <PasskeyPane /> },
   model: { sub: "Wie sich BibuWork mit dem Modell verbindet. Schlüssel bleiben verschlüsselt im Core und gelangen nie in eine Box.", render: () => <ModelPane /> },
   policy: { sub: "Was der Agent einfach tun darf, wofür er fragt und was verboten ist.", render: () => <PolicyPane /> },

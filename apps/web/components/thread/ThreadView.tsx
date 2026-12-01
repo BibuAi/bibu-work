@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -47,9 +48,9 @@ function applyDelta(list: MessageDTO[], id: string, delta: string, kind: "text" 
   });
 }
 
-export function ThreadView({ threadId, projectId: initialProject, kind: newKind = "thread" }: { threadId?: string; projectId?: string; kind?: "thread" | "quick" }) {
+export function ThreadView({ threadId, projectId: initialProject, kind: newKind = "chat" }: { threadId?: string; projectId?: string; kind?: "chat" }) {
   const router = useRouter();
-  const { me, bots, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
+  const { me, bots, threads: allThreads, setPanel, panelOpen, setPanelOpen, toast, reloadMe, openSettings, prefs, markSeen, wakeups, reloadWakeups } = useApp();
   const [editBot, setEditBot] = useState<BotDTO | null>(null);
   const [botsFor, setBotsFor] = useState<ThreadDTO | null>(null);
   const threadMenu = useThreadMenu({ onBots: setBotsFor, onEditBot: (id) => setEditBot(bots.find((b) => b.id === id) ?? null) });
@@ -239,6 +240,13 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
         ];
   const job = data?.job ?? null;
   const working = job !== null && ["queued", "running", "paused", "waiting"].includes(job.status);
+  const isSub = thread?.kind === "sub";
+  // Subagents started from this chat during the running turn.
+  const subs = useMemo(
+    () => (threadId && working && job?.startedAt ? allThreads.filter((t) => t.kind === "sub" && t.parentThreadId === threadId && t.createdAt >= job.startedAt!) : []),
+    [allThreads, threadId, working, job?.startedAt],
+  );
+  const subsRunning = subs.filter((s) => s.status === "running" || s.status === "waiting" || s.status === "paused").length;
   const workingBot = working && job ? (bots.find((b) => b.id === (job.botId ?? thread?.projectId)) ?? project) : null;
   const status = working && job && data ? workStatus(data.messages.filter((m) => m.jobId === job.id), job) : null;
 
@@ -370,7 +378,20 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
           </button>
         }
       >
-        {thread ? (
+        {thread && isSub ? (
+          <span className="title-btn with-av static">
+            {thread.parentThreadId && (
+              <button className="icon-btn" onClick={() => router.push(`/t/${thread.parentThreadId}`)} aria-label="Zurück zum Chat" title="Zurück zum Chat">
+                <Icon name="chev" className="back-chev" />
+              </button>
+            )}
+            <BotAvatar bot={project} size={24} />
+            <span className="title-col">
+              <span className="title">{thread.title}</span>
+              <span className="title-sub">Subagent von {project?.name ?? "Bibu"}</span>
+            </span>
+          </span>
+        ) : thread ? (
           <Menu
             items={threadMenu.itemsFor(thread)}
             trigger={({ onClick, open }) => (
@@ -387,13 +408,11 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
                   <span className="title-sub">
                     {thread.kind === "dm"
                       ? project?.label || (project?.primary ? "Haupt-Bot" : "Privater Chat")
-                      : thread.kind === "thread" && thread.topic.trim()
+                      : thread.kind === "chat" && thread.topic.trim()
                         ? thread.topic
                         : group
                         ? members.map((m) => m.name).join(", ")
-                        : thread.kind === "quick"
-                          ? `Schnellchat mit ${project?.name ?? "Bot"}`
-                          : (project?.name ?? "")}
+                        : (project?.name ?? "")}
                   </span>
                 </span>
                 <Icon name="chev" />
@@ -405,7 +424,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             <span className="title-btn with-av static">
               <BotAvatar bot={project} size={24} />
               <span className="title-col">
-                <span className="title">{newKind === "quick" ? "Schnellchat" : "Neuer Thread"}</span>
+                <span className="title">Neuer Chat</span>
                 <span className="title-sub">mit {project?.name ?? "Bibu"}</span>
               </span>
             </span>
@@ -428,20 +447,16 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               title={
                 thread?.kind === "dm"
                   ? `Hallo ${me?.user.name.split(" ")[0] ?? ""}, hier ist ${project?.name ?? "Bibu"}`
-                  : (thread?.kind ?? newKind) === "quick"
-                    ? `Kurze Frage an ${project?.name ?? "Bibu"}?`
-                    : thread?.kind === "thread"
+                  : thread?.kind === "chat"
                       ? thread.title
-                      : `Neuer Thread mit ${project?.name ?? "Bibu"}`
+                      : `Neuer Chat mit ${project?.name ?? "Bibu"}`
               }
               sub={
                 thread?.kind === "dm"
                   ? `${project?.label ? `${project.label}. ` : ""}Das ist euer privater Chat, er läuft einfach weiter. ${project?.name ?? "Bibu"} merkt sich, was wichtig ist.`
-                  : (thread?.kind ?? newKind) === "quick"
-                    ? "Ein Schnellchat ist für zwischendurch. Er verschwindet nach 7 Tagen, außer du behältst ihn."
-                    : thread?.kind === "thread"
+                  : thread?.kind === "chat"
                       ? `${thread.topic.trim() ? `${thread.topic.trim()}. ` : ""}${group ? `Mit ${members.map((m) => m.name).join(", ")}. Sprich einzelne Bots mit @Name an.` : `Mit ${project?.name ?? "Bibu"}.`}`
-                      : "Ein Thread ist eine Unterhaltung zu einem Thema. Schreib, worum es gehen soll."
+                      : "Ein Chat zu einem Thema. Schreib, worum es gehen soll."
               }
             />
           ) : (
@@ -449,6 +464,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               <MessageList
                 bots={bots}
                 group={group}
+                allText={isSub}
                 messages={data.messages}
                 job={job}
                 files={files}
@@ -502,6 +518,22 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               </button>
             </div>
           )}
+          {subs.length > 0 && (
+            <div className="subs-bar">
+              <span className="subs-t">{subsRunning ? `Wartet auf ${subsRunning === 1 ? "einen Subagent" : `${subsRunning} Subagents`}` : "Subagents fertig"}</span>
+              <div className="subs-list">
+                {subs.map((s) => {
+                  const running = s.status === "running" || s.status === "waiting" || s.status === "paused";
+                  return (
+                    <Link key={s.id} className={`sub-chip${running ? " live" : ""}`} href={`/t/${s.id}`} title="Verlauf öffnen">
+                      {running ? <span className="spin" /> : s.status === "error" ? <Icon name="alert" /> : <Icon name="check" />}
+                      <span>{s.title}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {working && workingBot && data && job && (
             <div className="bot-status" style={botVars(workingBot)} role="status" aria-live="polite">
               <Bot size={24} eyes={workingBot.eyes} mood={botMood(data.messages.filter((m) => m.jobId === job.id), job, streamingId)} />
@@ -509,6 +541,9 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
               <span className="bot-status-t" key={status?.text}>{status?.text ?? "denkt nach"}</span>
             </div>
           )}
+          {isSub ? (
+            <p className="sub-note">Das ist die Arbeit eines Subagents. Er meldet sein Ergebnis an {project?.name ?? "den Bot"} im Chat zurück.</p>
+          ) : (
           <Composer
             disabled={Boolean(blockReason) || Boolean(threadId && !data)}
             disabledReason={killReason ? "Kill Switch aktiv" : blockReason ? "Budget erreicht" : null}
@@ -552,6 +587,7 @@ export function ThreadView({ threadId, projectId: initialProject, kind: newKind 
             onSend={send}
             onControl={(a) => void control(a)}
           />
+          )}
           <p className={`hint${job?.status === "waiting" ? " show" : ""}`}>{(job?.botId ? bots.find((b) => b.id === job.botId)?.name : project?.name) ?? "BibuWork"} wartet auf deine Freigabe.</p>
         </div>
       </div>

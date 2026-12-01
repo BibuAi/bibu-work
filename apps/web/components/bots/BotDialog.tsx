@@ -10,9 +10,9 @@ import { BrandMark } from "../BrandMark";
 import { useApp } from "../AppContext";
 import { Dialog, useConfirm } from "../ui";
 
-type Draft = { name: string; label: string; color: string; eyes: string; instructions: string; private: boolean };
+type Draft = { name: string; label: string; color: string; eyes: string; instructions: string; private: boolean; screen: boolean };
 
-const blank: Draft = { name: "", label: "", color: "blue", eyes: "square", instructions: "", private: false };
+const blank: Draft = { name: "", label: "", color: "blue", eyes: "square", instructions: "", private: false, screen: false };
 
 /** Create a Bot, or edit one: name, role, face (colour and eyes) and its job. */
 export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO | null; onClose: () => void }) {
@@ -26,7 +26,7 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (bot) setD({ name: bot.name, label: bot.label, color: bot.color, eyes: bot.eyes, instructions: bot.instructions, private: bot.private });
+    if (bot) setD({ name: bot.name, label: bot.label, color: bot.color, eyes: bot.eyes, instructions: bot.instructions, private: bot.private, screen: bot.screen });
     else {
       // A colour no other Bot has yet, if there is one.
       const used = new Set(bots.map((b) => b.color));
@@ -42,11 +42,11 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
     setError(null);
     try {
       if (bot) {
-        await patch(`/bots/${bot.id}`, { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, instructions: d.instructions });
+        await patch(`/bots/${bot.id}`, { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, instructions: d.instructions, screen: d.screen });
         await reloadProjects();
         onClose();
       } else {
-        const created = await post<BotDTO>("/bots", { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, instructions: d.instructions, private: d.private });
+        const created = await post<BotDTO>("/bots", { name: d.name.trim(), label: d.label.trim(), color: d.color, eyes: d.eyes, instructions: d.instructions, private: d.private, screen: d.screen });
         await reloadProjects();
         const dm = await post<ThreadDTO>(`/bots/${created.id}/dm`, {});
         onClose();
@@ -160,6 +160,13 @@ export function BotDialog({ open, bot, onClose }: { open: boolean; bot: BotDTO |
               placeholder="Was macht der Bot, welche Quellen nutzt er, was darf er nicht ohne Rückfrage? Das bekommt er in jedem Chat."
               onChange={(e) => set({ instructions: e.target.value })}
             />
+          </label>
+          <label className="check-row">
+            <input type="checkbox" checked={d.screen} onChange={(e) => set({ screen: e.target.checked })} />
+            <span>
+              Bildschirm in der VM
+              <span className="muted small"> · der Bot kann einen Desktop mit Maus und Tastatur bedienen; jede Sitzung braucht deine Freigabe</span>
+            </span>
           </label>
           {!bot && (
             <label className="check-row">

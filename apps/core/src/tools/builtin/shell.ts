@@ -56,7 +56,7 @@ export const shellTool = defineTool({
     const term = terminalWriter(ctx);
     term.write("cmd", `$ ${input.command}\n`);
     try {
-      const r = await runner.exec(ctx.threadId, input.command, {
+      const r = await runner.exec(ctx.boxKey, input.command, {
         cwd: input.cwd,
         timeoutSec: input.timeoutSec,
         env: boxRunEnv(ctx.threadId, ctx.userId, input.timeoutSec),

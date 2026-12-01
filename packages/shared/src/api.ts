@@ -18,7 +18,7 @@ export const CreateInviteInput = z.object({
   expiresInDays: z.number().int().min(1).max(60).default(7),
 });
 
-export const ChatKindInput = z.enum(["dm", "thread", "quick"]);
+export const ChatKindInput = z.enum(["dm", "chat"]);
 
 export const CreateThreadInput = z.object({
   projectId: z.string().nullable().optional(),
@@ -40,8 +40,6 @@ export const UpdateThreadInput = z.object({
   provider: ProviderId.nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
   networkMode: z.enum(["none", "list", "open"]).nullable().optional(),
-  /** Turns a quick chat into a thread. */
-  kind: z.literal("thread").optional(),
   topic: z.string().trim().max(500).optional(),
 });
 
@@ -75,6 +73,7 @@ export const BotInput = ProjectInput.extend({
   label: z.string().trim().max(60).default(""),
   color: BotColorInput.default("blue"),
   eyes: BotEyesInput.default("square"),
+  screen: z.boolean().default(false),
 });
 
 export const UpdateProjectInput = ProjectInput.omit({ private: true })
@@ -88,6 +87,8 @@ export const UpdateProjectInput = ProjectInput.omit({ private: true })
     permissionMode: PermissionMode.nullable(),
     provider: ProviderId.nullable(),
     model: z.string().trim().max(120).nullable(),
+    screen: z.boolean(),
+    networkMode: z.enum(["none", "list", "open"]).nullable(),
   })
   .partial();
 export const UpdateBotInput = UpdateProjectInput;

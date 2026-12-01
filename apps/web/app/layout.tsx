@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import "./refresh.css";
+import "./theme.css";
 
 export const metadata: Metadata = {
   title: "BibuWork",
@@ -10,12 +11,24 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F6F7F8", colorScheme: "light" };
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F7F9" },
+    { media: "(prefers-color-scheme: dark)", color: "#0D0D11" },
+  ],
+  colorScheme: "light dark",
+};
+
+// Light, dark or the system's choice (Settings › Darstellung), set before the first paint.
+const THEME_SCRIPT = `try{var t=localStorage.getItem("bibu.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="de">
+    <html lang="de" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link

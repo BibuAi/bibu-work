@@ -9,6 +9,7 @@ export const threadDTO = (t: typeof threads.$inferSelect): ThreadDTO => ({
   title: t.title,
   topic: t.topic,
   createdByBot: t.createdByBot ?? null,
+  preview: t.preview,
   permissionMode: t.permissionMode,
   provider: t.provider,
   model: t.model,
@@ -81,6 +82,8 @@ export const projectDTO = (p: typeof projects.$inferSelect): ProjectDTO => ({
   permissionMode: p.permissionMode ?? null,
   provider: p.provider ?? null,
   model: p.model ?? null,
+  screen: p.screen,
+  networkMode: p.networkMode ?? null,
   createdAt: p.createdAt.toISOString(),
 });
 

@@ -102,10 +102,6 @@ export default function ProjectPage() {
           <Text style={s.newChatText}>Privater Chat</Text>
         </Pressable>
         <View style={s.twoBtns}>
-          <Pressable onPress={() => newChat(project.id, undefined, 'quick')} style={({ pressed }) => [s.smallBtn, pressed && { opacity: 0.8 }]}>
-            <SymbolView name="sparkles" size={16} tintColor={C.accent} />
-            <Text style={s.smallBtnText}>Schnellchat</Text>
-          </Pressable>
           <Pressable onPress={() => newChat(project.id)} style={({ pressed }) => [s.smallBtn, pressed && { opacity: 0.8 }]}>
             <SymbolView name="square.and.pencil" size={16} tintColor={C.accent} />
             <Text style={s.smallBtnText}>Neuer Chat</Text>

@@ -6,7 +6,8 @@ import type { CSSProperties } from "react";
 export type BibuColor = { id: string; name: string; ball: string; eye: string };
 
 export const BIBU_COLORS: BibuColor[] = [
-  { id: "ink", name: "Tinte", ball: "#17131F", eye: "#FFFFFF" },
+  // Ink turns light in dark mode (see app/theme.css), so the Bot stays visible on black.
+  { id: "ink", name: "Tinte", ball: "var(--ink-ball, #17131F)", eye: "var(--ink-eye, #FFFFFF)" },
   { id: "blue", name: "Blau", ball: "#2563EB", eye: "#FFFFFF" },
   { id: "lila", name: "Lila", ball: "#7C3AED", eye: "#FFFFFF" },
   { id: "mint", name: "Minze", ball: "#10B981", eye: "#FFFFFF" },

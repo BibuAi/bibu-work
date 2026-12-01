@@ -8,7 +8,7 @@ import { haptic } from './haptics';
 // Chat-app style navigation: the start screen shows one chat at a time, a sidebar slides in from
 // the left. Other pages (projects, notifications, account, search) are pushed on top of it.
 
-type Current = { id: string | null; projectId?: string; draft?: string; kind?: 'thread' | 'quick'; nonce: number };
+type Current = { id: string | null; projectId?: string; draft?: string; kind?: 'chat'; nonce: number };
 
 // drawer: 1 = sidebar open (left), 0 = chat, -1 = workspace panel open (right).
 type NavState = {
@@ -20,7 +20,7 @@ type NavState = {
   closeDrawer: () => void;
   openThread: (id: string) => void;
   /** Opens a fresh chat, optionally with a Bot, text already in the bar, or as a quick chat. */
-  newChat: (projectId?: string, draft?: string, kind?: 'thread' | 'quick') => void;
+  newChat: (projectId?: string, draft?: string, kind?: 'chat') => void;
   /** Called by the chat once a new thread was created, so the selection follows it. */
   adopt: (id: string) => void;
 };
@@ -62,7 +62,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
   );
 
   const newChat = useCallback(
-    (projectId?: string, draft?: string, kind?: 'thread' | 'quick') => {
+    (projectId?: string, draft?: string, kind?: 'chat') => {
       haptic.tap();
       setCurrent((c) => ({ id: null, projectId, draft, kind, nonce: c.nonce + 1 }));
       backToChat();
