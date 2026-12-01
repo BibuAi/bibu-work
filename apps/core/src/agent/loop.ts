@@ -97,6 +97,8 @@ export async function runJob(jobId: string): Promise<void> {
   // A reaction is an answer too: then plain text is not turned into a message.
   let reacted = false;
   const recentCalls: string[] = [];
+  // What the provider counted for the last call: when it nears the window, the chat is summarized.
+  let lastInputTokens = 0;
   let finalStatus: "paused" | "waiting" | "cancelled" | "done" | "failed";
   let finalReason: string | null;
 
@@ -272,10 +274,12 @@ export async function runJob(jobId: string): Promise<void> {
       const stepNo = current.step + 1;
       const system = await buildSystemPrompt({ userId, userName: owner?.name ?? "den Nutzer", thread: liveThread, tools, bot, members: membersOf(liveThread), allBots });
       let history = await threadHistory(threadId);
-      const compacted = await compactIfNeeded({ userId, threadId, jobId, rows: history, model: resolved.model, modelId: resolved.modelId, userName: owner?.name ?? "Nutzer", botNames, signal: abort.signal });
+      const compacted = await compactIfNeeded({ userId, threadId, jobId, rows: history, model: resolved.model, modelId: resolved.modelId, userName: owner?.name ?? "Nutzer", botNames, signal: abort.signal, lastInputTokens });
       if (compacted) {
-        await recordUsage({ userId, threadId, jobId, projectId: bot.id, provider, model: resolved.modelId, usage: compacted });
+        if (compacted.usage) await recordUsage({ userId, threadId, jobId, projectId: bot.id, provider, model: resolved.modelId, usage: compacted.usage });
         history = await threadHistory(threadId);
+        lastInputTokens = 0;
+        if (compacted.tooLong) throw new StopLoop("paused", "Der Verlauf ist auch zusammengefasst noch zu lang für das Modell. Starte einen neuen Chat oder wähle ein Modell mit größerem Kontext.");
       }
       // Messages waiting in the inbox of any Bot's job in this chat are shown at that job's checkpoint.
       const pending = await db.select({ messageId: inbox.messageId }).from(inbox).where(and(eq(inbox.threadId, threadId), eq(inbox.jobId, jobId), isNull(inbox.readAt)));
@@ -301,6 +305,7 @@ export async function runJob(jobId: string): Promise<void> {
       const parts: MessagePart[] = step.parts;
       await updateMessageParts(threadId, msg.id, parts);
       const stepCost = await recordUsage({ userId, threadId, jobId, projectId: bot.id, provider, model: resolved.modelId, usage: step.usage });
+      lastInputTokens = step.usage.inputTokens + step.usage.cachedInputTokens;
       current =
         (await updateJob(jobId, {
           step: stepNo,

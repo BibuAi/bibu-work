@@ -10,7 +10,10 @@ import { bus } from "../../bus";
 import { body, notFound, router, bad } from "../context";
 import { checkpointDTO, jobDTO, messageDTO, threadDTO } from "../../services/dto";
 import { activeJobs, BudgetBlockedError, cancelJob, editQueued, pauseJob, resumeJob, submitUserMessage } from "../../agent/jobs";
-import { getThread } from "../../agent/threads";
+import { getThread, threadHistory } from "../../agent/threads";
+import { compactIfNeeded } from "../../agent/compact";
+import { recordUsage } from "../../agent/usage";
+import { resolveModel } from "../../models/registry";
 import { assertScreenAllowed, screenSession, stopScreenSession } from "../../services/screen";
 import { runnerHub } from "../../runner/hub";
 import { closeBrowserSession } from "../../services/browser";
@@ -176,6 +179,31 @@ threadRoutes.post("/:id/messages", async (c) => {
     if (err instanceof BudgetBlockedError) throw new HTTPException(402, { message: err.message });
     throw err;
   }
+});
+
+/** Summarize the chat now: the model then only sees the summary and the newest messages. */
+threadRoutes.post("/:id/compact", async (c) => {
+  const u = c.get("user");
+  const thread = await getThread(u.id, c.req.param("id"));
+  if (!thread) notFound("Thread");
+  if ((await activeJobs(thread.id)).length) throw new HTTPException(409, { message: "Erst wenn kein Bot mehr arbeitet." });
+  const resolved = await resolveModel(u.id, `compact-${thread.id}`, { provider: thread.provider, model: thread.model });
+  const bots = await getBots(u.id, thread.botIds);
+  const rows = await threadHistory(thread.id);
+  const res = await compactIfNeeded({
+    userId: u.id,
+    threadId: thread.id,
+    jobId: null,
+    rows,
+    model: resolved.model,
+    modelId: resolved.modelId,
+    userName: u.name,
+    botNames: new Map(bots.map((b) => [b.id, b.name])),
+    signal: AbortSignal.timeout(180_000),
+    force: true,
+  });
+  if (res?.usage) await recordUsage({ userId: u.id, threadId: thread.id, jobId: null, projectId: thread.projectId, provider: resolved.provider, model: resolved.modelId, usage: res.usage });
+  return c.json({ ok: Boolean(res) });
 });
 
 /** A message waiting for a working Bot: change it, send it right away, or take it back. */

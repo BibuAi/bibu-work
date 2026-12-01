@@ -13,8 +13,21 @@ import { runModelStep, type StepUsage } from "./step";
 
 type Row = typeof messages.$inferSelect;
 
-/** About 90k tokens of history since the last summary. */
+/** Without a known window: about 90k tokens of history since the last summary. */
 const LIMIT_CHARS = 360_000;
+/** Summarize when the history fills this share of the model's context window. */
+const FILL = 0.8;
+
+/** The context window of a model in tokens, from its name. Unknown models count as 128k. */
+export function contextWindow(modelId: string): number {
+  const m = modelId.toLowerCase();
+  if (/gpt-4\.1|gemini|1m/.test(m)) return 1_000_000;
+  if (/gpt-5|codex/.test(m)) return 272_000;
+  if (/claude|sonnet|opus|haiku/.test(m)) return 200_000;
+  if (/o3|o4/.test(m)) return 200_000;
+  if (/gpt-4o|gpt-4-turbo|llama|qwen|mistral|deepseek/.test(m)) return 128_000;
+  return 128_000;
+}
 /** The newest messages stay as they are. */
 const KEEP = 14;
 const TRANSCRIPT_MAX = 240_000;
@@ -80,29 +93,42 @@ const compacting = new Set<string>();
 export async function compactIfNeeded(opts: {
   userId: string;
   threadId: string;
-  jobId: string;
+  jobId: string | null;
   rows: Row[];
   model: LanguageModelV4;
   modelId: string;
   userName: string;
   botNames: Map<string, string>;
   signal: AbortSignal;
-}): Promise<StepUsage | null> {
+  /** Input tokens of the last model call in this job, as the provider counted them. */
+  lastInputTokens?: number;
+  /** Summarize now, whatever the size (the user asked for it). */
+  force?: boolean;
+}): Promise<{ usage: StepUsage | null; tooLong: boolean } | null> {
   const active = sinceSummary(opts.rows);
   const size = active.reduce((n, r) => n + rowSize(r), 0);
-  if (size < LIMIT_CHARS || active.length < 6 || compacting.has(opts.threadId)) return null;
+  // Real tokens when the provider told us, otherwise about four characters per token.
+  const window = contextWindow(opts.modelId);
+  const limitChars = Math.min(LIMIT_CHARS * 3, Math.round(window * FILL * 4));
+  const full = (opts.lastInputTokens ?? 0) >= window * FILL || size >= limitChars;
+  if ((!full && !opts.force) || active.length < 4 || compacting.has(opts.threadId)) return null;
   compacting.add(opts.threadId);
   try {
-    return await summarize(opts, active);
+    const usage = await summarize(opts, active, limitChars);
+    // Did it help? If the history is still too long, the job should stop instead of going round.
+    const after = sinceSummary([...opts.rows, ...(usage.summary ? [usage.summary] : [])].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()));
+    const left = after.reduce((n, r) => n + rowSize(r), 0);
+    return { usage: usage.usage, tooLong: !opts.force && left >= limitChars };
   } finally {
     compacting.delete(opts.threadId);
   }
 }
 
 async function summarize(
-  opts: { userId: string; threadId: string; jobId: string; model: LanguageModelV4; modelId: string; userName: string; botNames: Map<string, string>; signal: AbortSignal },
+  opts: { userId: string; threadId: string; jobId: string | null; model: LanguageModelV4; modelId: string; userName: string; botNames: Map<string, string>; signal: AbortSignal },
   active: Row[],
-): Promise<StepUsage | null> {
+  limitChars: number,
+): Promise<{ usage: StepUsage | null; summary: Row | null }> {
 
   // Keep the newest messages, but at most about a third of the limit, so the next summary is far
   // away. Cut before a user message, so a tool call never loses its result.
@@ -110,7 +136,7 @@ async function summarize(
   let kept = 0;
   while (keepFrom > 1 && active.length - keepFrom < KEEP) {
     const size = rowSize(active[keepFrom - 1]!);
-    if (kept + size > LIMIT_CHARS / 3 && active.length - keepFrom >= 2) break;
+    if (kept + size > limitChars / 3 && active.length - keepFrom >= 2) break;
     kept += size;
     keepFrom--;
   }
@@ -122,10 +148,10 @@ async function summarize(
       break;
     }
   }
-  if (cut <= 0) return null;
+  if (cut <= 0) return { usage: null, summary: null };
   const older = active.slice(0, cut);
   const first = active[cut];
-  if (!first) return null;
+  if (!first) return { usage: null, summary: null };
 
   const step = await runModelStep({
     model: opts.model,
@@ -154,7 +180,13 @@ async function summarize(
     .trim();
   if (step.error || !text) {
     log.warn({ threadId: opts.threadId, err: step.error }, "Zusammenfassung fehlgeschlagen");
-    return step.usage;
+    return { usage: step.usage, summary: null };
+  }
+  // A summary that is hardly shorter than what it replaces would not help.
+  const olderSize = older.reduce((n, r) => n + rowSize(r), 0);
+  if (text.length > olderSize * 0.7) {
+    log.warn({ threadId: opts.threadId, olderSize, summary: text.length }, "Zusammenfassung bringt nichts, verworfen");
+    return { usage: step.usage, summary: null };
   }
   const [m] = await db
     .insert(messages)
@@ -170,5 +202,5 @@ async function summarize(
     })
     .returning();
   if (m) bus.thread(opts.threadId, { type: "message.created", message: messageDTO(m) });
-  return step.usage;
+  return { usage: step.usage, summary: m ?? null };
 }

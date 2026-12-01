@@ -99,6 +99,18 @@ export function useThreadMenu(opts: { onBots?: (t: ThreadDTO) => void; onEditBot
       ...(!dm && opts.onBots ? [{ label: "Bots im Chat…", icon: "users" as const, onClick: () => opts.onBots?.(t) }] : []),
       ...(!dm ? [{ label: t.pinned ? "Lospinnen" : "Anpinnen", icon: "pin" as const, onClick: () => void patch(`/threads/${t.id}`, { pinned: !t.pinned }) }] : []),
       { label: "Link kopieren", icon: "link", onClick: () => void navigator.clipboard?.writeText(`${location.origin}/t/${t.id}`).then(() => toast("Link kopiert")) },
+      {
+        label: "Verlauf zusammenfassen",
+        icon: "brain",
+        sub: "Die Bots sehen dann eine Zusammenfassung statt des alten Verlaufs",
+        onClick: () => {
+          toast("Wird zusammengefasst …");
+          void post<{ ok: boolean }>(`/threads/${t.id}/compact`, {}).then(
+            (r) => toast(r.ok ? "Verlauf zusammengefasst" : "Zu wenig Verlauf zum Zusammenfassen"),
+            (err: unknown) => toast(err instanceof Error ? err.message : "Zusammenfassen fehlgeschlagen"),
+          );
+        },
+      },
       ...sleepItems,
       ...(!dm && t.botIds.length <= 1 && bots.length > 1
         ? [
